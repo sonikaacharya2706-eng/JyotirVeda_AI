@@ -17,6 +17,7 @@ interface SpeakOptions {
   pitch?: number;
   lang?: string; // 'kn-IN', 'ml-IN', 'sa-IN', 'te-IN', 'hi-IN', 'ta-IN', 'en-IN'
   withTanpura?: boolean;
+  withOmSound?: boolean; // Gentle, very mild Om resonance during narration (default: true)
   onStart?: () => void;
   onEnd?: () => void;
   onError?: () => void;
@@ -31,6 +32,12 @@ class AudioNarrationService {
     sessionId: number;
   } | null = null;
   private tanpuraSessionId = 0;
+  private omNodes: {
+    oscillators: OscillatorNode[];
+    gainNode: GainNode;
+    filterNode: BiquadFilterNode;
+  } | null = null;
+  private isOmActive = false;
   private currentSourceNode: AudioBufferSourceNode | null = null;
   private activeStreamNodes: AudioBufferSourceNode[] = [];
   private activeStreamAbort: AbortController | null = null;
@@ -195,6 +202,105 @@ class AudioNarrationService {
           /* ignore */
         }
       }, 400);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /**
+   * Generates a gentle, very mild sacred Om resonance (136.1 Hz fundamental + soft harmonics)
+   * with slow meditative breathing modulation so narration feels comforting and uplifting.
+   */
+  public startGentleOmSound(masterVolume = 0.018) {
+    if (this.isOmActive) return;
+    try {
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      const filterNode = ctx.createBiquadFilter();
+      filterNode.type = 'lowpass';
+      filterNode.frequency.setValueAtTime(300, now);
+      filterNode.Q.setValueAtTime(0.7, now);
+
+      const masterGain = ctx.createGain();
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.exponentialRampToValueAtTime(masterVolume, now + 1.0);
+
+      filterNode.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      const oscillators: OscillatorNode[] = [];
+      // Sacred Om (136.1 Hz) + gentle warm harmonics
+      const layers = [
+        { freq: 68.05, gain: 0.25 },  // Soft sub-octave warmth
+        { freq: 136.1, gain: 0.55 },  // Sacred Om fundamental
+        { freq: 204.15, gain: 0.18 }, // Gentle fifth
+        { freq: 272.2, gain: 0.12 },  // Soft upper octave
+      ];
+
+      // Slow meditative breathing LFO (approx 1 breath every 7 seconds)
+      const breathLfo = ctx.createOscillator();
+      const breathLfoGain = ctx.createGain();
+      breathLfo.type = 'sine';
+      breathLfo.frequency.setValueAtTime(0.14, now);
+      breathLfoGain.gain.setValueAtTime(masterVolume * 0.22, now);
+      breathLfo.connect(breathLfoGain);
+      breathLfoGain.connect(masterGain.gain);
+      breathLfo.start(now);
+      oscillators.push(breathLfo);
+
+      for (const layer of layers) {
+        const osc = ctx.createOscillator();
+        const oscGain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(layer.freq, now);
+        oscGain.gain.setValueAtTime(layer.gain, now);
+        osc.connect(oscGain);
+        oscGain.connect(filterNode);
+        osc.start(now);
+        oscillators.push(osc);
+      }
+
+      this.omNodes = { oscillators, gainNode: masterGain, filterNode };
+      this.isOmActive = true;
+    } catch (e) {
+      console.warn('Gentle Om sound init issue:', e);
+    }
+  }
+
+  public stopGentleOmSound() {
+    if (!this.isOmActive || !this.omNodes) return;
+    const nodesToStop = this.omNodes;
+    this.omNodes = null;
+    this.isOmActive = false;
+
+    try {
+      if (this.audioCtx && nodesToStop.gainNode) {
+        const now = this.audioCtx.currentTime;
+        nodesToStop.gainNode.gain.cancelScheduledValues(now);
+        nodesToStop.gainNode.gain.setValueAtTime(
+          Math.max(0.0001, nodesToStop.gainNode.gain.value),
+          now
+        );
+        nodesToStop.gainNode.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+      }
+      setTimeout(() => {
+        nodesToStop.oscillators.forEach((osc) => {
+          try {
+            osc.stop();
+            osc.disconnect();
+          } catch {
+            /* ignore */
+          }
+        });
+        try {
+          nodesToStop.filterNode.disconnect();
+          nodesToStop.gainNode.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }, 600);
     } catch {
       /* ignore */
     }
@@ -460,8 +566,8 @@ class AudioNarrationService {
     }
 
     let idx = 0;
-    const baseRate = options.rate || 0.78;
-    const basePitch = options.pitch || 0.98;
+    const baseRate = options.rate || 0.86;
+    const basePitch = options.pitch || 1.03;
 
     const speakNext = () => {
       if (this.playbackToken !== token || !this.synth) return;
@@ -471,6 +577,7 @@ class AudioNarrationService {
         } else {
           this.isSpeaking = false;
           this.stopTanpuraDrone();
+          this.stopGentleOmSound();
           options.onEnd?.();
         }
         return;
@@ -841,9 +948,11 @@ class AudioNarrationService {
     const shortLang = targetLang.slice(0, 2).toLowerCase();
     this.isSpeaking = true;
 
-    // Keep voice narration crystal-clear and human-forward; tanpura runs only when explicitly opted in
+    // Keep voice narration crystal-clear and human-forward; gentle mild Om sound runs softly underneath by default
     if (options.withTanpura === true) {
       this.startTanpuraDrone(0.035);
+    } else if (options.withOmSound !== false) {
+      this.startGentleOmSound(0.018);
     }
 
     const runQueue = async () => {
@@ -886,6 +995,7 @@ class AudioNarrationService {
         if (options.withTanpura === true) {
           this.stopTanpuraDrone();
         }
+        this.stopGentleOmSound();
         options.onEnd?.();
       }
     };
@@ -950,6 +1060,7 @@ class AudioNarrationService {
 
     this.isSpeaking = false;
     this.stopTanpuraDrone();
+    this.stopGentleOmSound();
   }
 
   public getStatus() {

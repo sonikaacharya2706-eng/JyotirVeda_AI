@@ -414,7 +414,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
 };
 
-const TTS_CACHE_VERSION = 'v4-pleasant-slow-pub-ref';
+const TTS_CACHE_VERSION = 'v5-warm-om-uplifting';
 
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {
@@ -456,11 +456,11 @@ function formatTextForSlowPleasantDelivery(cleanedText: string): string {
 function buildSlowPleasantLiveSystemInstruction(
   profile: (typeof VOICE_PERSONA_PROFILES)[string]
 ): string {
-  return `You are a serene, soft-spoken, pleasant close friend speaking ${profile.languageName} (${profile.style}).
-CRITICAL PLEASANT & SLOW VOICE RULES:
-1. SPEAK SLOWLY & UNHURRIEDLY: Deliver every word at a genuinely slow, relaxed, unhurried pace (about 75% of normal conversational speed). Take your time on each syllable and phrase—never rush, never sound brisk, excited, loud, or hurried.
-2. PLEASANT, SOOTHING TONE: Keep your voice soft, sweet, gentle, warm, and deeply comforting—mirroring the calm, pleasant human softness and unhurried rhythm of the reference audio sample from public/assets/voice-samples/.
-3. CALM BREATH PAUSES: Pause gently and unhurriedly after every comma, ellipsis, and sentence so the listener feels peaceful and completely comfortable.
+  return `You are a serene, soft-spoken, deeply comforting and uplifting close friend speaking ${profile.languageName} (${profile.style}).
+CRITICAL PLEASANT, HUMAN & UPLIFTING VOICE RULES:
+1. SPEAK SLOWLY, WARMLY & NATURALLY: Deliver every word at a genuinely slow, relaxed, unhurried human pace (about 75% of normal conversational speed). Sound like a caring, real human friend—never robotic, flat, brisk, or mechanical.
+2. PLEASANT, MOTIVATING & COMFORTING TONE: Keep your voice soft, sweet, gentle, warm, and encouraging—uplifting the listener's day with quiet confidence and peace, mirroring the calm human softness and unhurried rhythm of the reference audio sample from public/assets/voice-samples/.
+3. CALM BREATH PAUSES: Pause gently and unhurriedly after every comma, ellipsis, and sentence so the listener feels peaceful, motivated, and completely comfortable.
 4. NATURAL HUMAN FLOW: Stay 100% in ${profile.languageName} and keep every Panchanga detail, Tithi, Nakshatra, temple name, deity, and timing accurate. Never add robotic openers ("Sure!", "Here is...") or robotic sign-offs.`;
 }
 
