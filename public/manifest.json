@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "JyotirVeda AI - Context-Aware Panchang & Muhurta System",
+  "short_name": "JyotirVeda",
+  "description": "AI-driven personalized and context-aware Vedic Panchanga information system with location-based auspicious timings, role profiles, calendar popups, speech narration, and Room DAO persistence.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#b45309",
+  "background_color": "#fafaf9",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

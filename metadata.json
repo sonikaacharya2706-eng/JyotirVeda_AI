@@ -1,0 +1,6 @@
+{
+  "name": "JyotirVeda AI - Context-Aware Panchang & Muhurta System",
+  "description": "AI-driven personalized and context-aware Vedic Panchanga information system with location-based auspicious timings, role profiles, calendar popups, speech narration, and Room DAO persistence.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

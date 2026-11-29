@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b45309"/>
+      <stop offset="50%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#b91c1c"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="50%" stop-color="#facc15"/>
+      <stop offset="100%" stop-color="#ca8a04"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="128" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="180" fill="none" stroke="url(#gold)" stroke-width="12" opacity="0.6"/>
+  <circle cx="256" cy="256" r="140" fill="none" stroke="url(#gold)" stroke-width="6" stroke-dasharray="12,12"/>
+  <!-- Compass Rays -->
+  <polygon points="256,76 276,236 256,216 236,236" fill="url(#gold)"/>
+  <polygon points="256,436 276,276 256,296 236,276" fill="#fef3c7"/>
+  <polygon points="76,256 236,276 216,256 236,236" fill="#fef3c7"/>
+  <polygon points="436,256 276,276 296,256 276,236" fill="url(#gold)"/>
+  <!-- Center bindu -->
+  <circle cx="256" cy="256" r="28" fill="#ffffff" stroke="url(#gold)" stroke-width="8"/>
+  <circle cx="256" cy="256" r="12" fill="#b45309"/>
+</svg>

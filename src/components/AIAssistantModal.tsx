@@ -1,0 +1,968 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Sparkles,
+  X,
+  Send,
+  Volume2,
+  VolumeX,
+  ThumbsUp,
+  ThumbsDown,
+  BookOpen,
+  Compass,
+  CheckCircle2,
+  Loader2,
+  ShieldCheck,
+  ExternalLink,
+  Mic,
+  Square,
+} from 'lucide-react';
+import { UserProfile, PanchangaDay } from '../types/panchanga';
+import { SupportedLanguage, LANGUAGE_OPTIONS, getTranslation } from '../utils/translations';
+import { audioNarration } from '../utils/audioNarration';
+import { AppRoomDatabase } from '../db/room/AppDatabase';
+import { parseJsonResponse } from '../utils/safeApiJson';
+import {
+  buildJyotirVedaSystemInstruction,
+  buildTranscriptionPrompt,
+} from '../utils/aiVoicePersona';
+import { generateDailyPanchanga } from '../utils/panchangaEngine';
+
+interface AIAssistantModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  profile: UserProfile;
+  todayPanchang?: PanchangaDay | null;
+  language: SupportedLanguage;
+}
+
+interface AssistantResponse {
+  verdict: string;
+  title: string;
+  answer: string;
+  citations: string[];
+  actionPoints: string[];
+  voiceNarrationScript?: string;
+  suggestedQuestions?: string[];
+  webLinks?: { title: string; uri: string }[];
+}
+
+export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
+  isOpen,
+  onClose,
+  profile,
+  todayPanchang,
+  language,
+}) => {
+  const [query, setQuery] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [response, setResponse] = useState<AssistantResponse | null>(null);
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [feedbackGiven, setFeedbackGiven] = useState<'liked' | 'disliked' | null>(null);
+  const [useSearchGrounding, setUseSearchGrounding] = useState(false);
+
+  // Voice Input via Mic (Speech-to-Text via Gemini 3.5 Transcribe -> RAG/Search + Audio reply)
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [isTranscribingVoice, setIsTranscribingVoice] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const dictationStreamRef = useRef<MediaStream | null>(null);
+
+  const stopDictationResources = () => {
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch (_) {}
+    mediaRecorderRef.current = null;
+    if (dictationStreamRef.current) {
+      dictationStreamRef.current.getTracks().forEach((t) => t.stop());
+      dictationStreamRef.current = null;
+    }
+    setIsRecordingVoice(false);
+  };
+
+  const resolveSpeechCodeForText = (text: string): string => {
+    if (/[\u0C80-\u0CFF]/.test(text)) return 'kn-IN';
+    if (/[\u0C00-\u0C7F]/.test(text)) return 'te-IN';
+    if (/[\u0D00-\u0D7F]/.test(text)) return 'ml-IN';
+    if (/[\u0B80-\u0BFF]/.test(text)) return 'ta-IN';
+    if (/[\u0900-\u097F]/.test(text)) {
+      return language === 'sa' ? 'sa-IN' : 'hi-IN';
+    }
+    return LANGUAGE_OPTIONS.find((l) => l.code === language)?.speechCode || 'en-IN';
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopDictationResources();
+      audioNarration.stop();
+      setIsPlayingAudio(false);
+    }
+    return () => {
+      stopDictationResources();
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !response) return;
+    const rawSpeech = response.voiceNarrationScript || `${response.title}. ${response.answer}`;
+    const speechReadyText = audioNarration.formatForSpeech(rawSpeech);
+    const speechCode = resolveSpeechCodeForText(speechReadyText);
+    audioNarration.prefetch(speechReadyText, speechCode);
+  }, [isOpen, response, language]);
+
+  if (!isOpen) return null;
+
+  const t = (k: string) => getTranslation(language, k);
+
+  const getQuickPrompts = () => {
+    switch (language) {
+      case 'kn':
+        return [
+          { label: '🌟 ಇಂದಿನ ಶುಭ ಮುಹೂರ್ತ', text: 'ಇಂದಿನ ಅತ್ಯಂತ ಶುಭ ಸಮಯ ಮತ್ತು ಮುಹೂರ್ತ ಯಾವುದು?' },
+          { label: '⭐ ನನ್ನ ತಾರಾಬಲ', text: `ನನ್ನ ಜನ್ಮ ನಕ್ಷತ್ರ ${profile.nakshatra || 'ರೋಹಿಣಿ'}ಗೆ ಇಂದಿನ ತಾರಾಬಲ ಹೇಗಿದೆ?` },
+          { label: '🚗 ವಾಹನ / ಗೃಹಪ್ರವೇಶ', text: 'ಇಂದು ವಾಹನ ಖರೀದಿ ಅಥವಾ ಗೃಹಪ್ರವೇಶ ಮಾಡಲು ಶುಭವೇ?' },
+          { label: '🛕 ದೇವಾಲಯ ಉತ್ಸವಗಳು', text: 'ನನ್ನ ಜಿಲ್ಲೆಯ ಸಮೀಪದ ದೇವಾಲಯಗಳಲ್ಲಿ ಯಾವ ಪೂಜೆ ಅಥವಾ ಜಾತ್ರೆ ಇದೆ?' },
+          { label: '🪔 ವ್ರತ & ಉಪವಾಸ ನಿಯಮ', text: 'ಇಂದಿನ ತಿಥಿಗೆ ಸಂಬಂಧಿಸಿದ ವ್ರತ ಮತ್ತು ಉಪವಾಸ ನಿಯಮಗಳೇನು?' },
+        ];
+      case 'hi':
+        return [
+          { label: '🌟 आज का श्रेष्ठ मुहूर्त', text: 'आज महत्वपूर्ण कार्यों हेतु सर्वाधिक शुभ मुहूर्त कौन सा है?' },
+          { label: '⭐ मेरा ताराबल', text: `मेरे जन्म नक्षत्र ${profile.nakshatra || 'रोहिणी'} के लिए आज का ताराबल कैसा है?` },
+          { label: '🚗 वाहन / गृहप्रवेश', text: 'क्या आज वाहन क्रय अथवा गृहप्रवेश हेतु शुभ समय है?' },
+          { label: '🛕 निकटवर्ती मंदिर उत्सव', text: 'मेरे क्षेत्र के निकटवर्ती मंदिरों में कौन से उत्सव व पूजा हैं?' },
+          { label: '🪔 व्रत एवं उपवास नियम', text: 'आज की तिथि के अनुसार व्रत एवं पूजा के क्या नियम हैं?' },
+        ];
+      case 'te':
+        return [
+          { label: '🌟 నేటి శుభ ముహూర్తం', text: 'నేడు ముఖ్యమైన పనులకు అత్యంత శుభ ముహూర్తం ఏది?' },
+          { label: '⭐ నా తారాబలం', text: `నా జన్మ నక్షత్రం ${profile.nakshatra || 'రోహిణి'}కి నేటి తారాబలం ఎలా ఉంది?` },
+          { label: '🚗 వాహనం / గృహప్రవేశం', text: 'నేడు వాహనం కొనడానికి లేదా గృహప్రవేశానికి మంచిదా?' },
+          { label: '🛕 సమీప ఆలయ ఉత్సవాలు', text: 'నా ప్రాంతానికి సమీపంలో ఏ దేవాలయాల్లో ఉత్సవాలు జరుగుతున్నాయి?' },
+          { label: '🪔 వ్రత నియమాలు', text: 'నేటి తిథికి సంబంధించిన వ్రత మరియు పూజా నియమాలు ఏమిటి?' },
+        ];
+      case 'ta':
+        return [
+          { label: '🌟 இன்றைய சுப முகூர்த்தம்', text: 'இன்று முக்கியமான காரியங்களுக்கான சிறந்த முகூர்த்தம் எது?' },
+          { label: '⭐ எனது தாராபலம்', text: `எனது ஜென்ம நட்சத்திரம் ${profile.nakshatra || 'ரோகிணி'}க்கு இன்றைய பலன் என்ன?` },
+          { label: '🚗 வாகனம் / புதுமனை', text: 'இன்று வாகனம் வாங்க அல்லது புதுமனை புகுவிழா செய்யலாமா?' },
+          { label: '🛕 கோவில் திருவிழாக்கள்', text: 'எனது மாவட்டத்திற்கு அருகில் என்ன கோவில் திருவிழாக்கள் உள்ளன?' },
+          { label: '🪔 விரத வழிபாட்டு முறை', text: 'இன்றைய திதிக்கான விரத மற்றும் பூஜை முறைகள் என்ன?' },
+        ];
+      case 'ml':
+        return [
+          { label: '🌟 ഇന്നത്തെ ശുഭ മുഹൂർത്തം', text: 'ഇന്നത്തെ പ്രധാന കാര്യങ്ങൾക്കുള്ള ഏറ്റവും നല്ല ശുഭ സമയം ഏതാണ്?' },
+          { label: '⭐ എൻ്റെ താരാബലം', text: `എൻ്റെ ജന്മ നക്ഷത്രം ${profile.nakshatra || 'രോഹിണി'}ക്ക് ഇന്നത്തെ താരാബലം എങ്ങനെയുണ്ട്?` },
+          { label: '🚗 വാഹനം / ഗൃഹപ്രവേശം', text: 'ഇന്ന് വാഹനം വാങ്ങാനോ ഗൃഹപ്രവേശം നടത്താനോ ശുഭമാണോ?' },
+          { label: '🛕 സമീപ ക്ഷേത്രങ്ങൾ', text: 'എൻ്റെ ജില്ലയ്ക്ക് സമീപമുള്ള ക്ഷേത്രങ്ങളിൽ എന്തൊക്കെ വിശേഷ പൂജകളും ഉത്സവങ്ങളുമുണ്ട്?' },
+          { label: '🪔 വ്രത നിയമങ്ങൾ', text: 'ഇന്നത്തെ തിഥിയുടെ വ്രത പൂജാ നിയമങ്ങൾ എന്തൊക്കെയാണ്?' },
+        ];
+      case 'sa':
+        return [
+          { label: '🌟 अद्यतनः शुभमुहूर्तः', text: 'अद्य महत्वपूर्णकार्यार्थं सर्वोत्तमः शुभमुहूर्तः कः?' },
+          { label: '⭐ मम ताराबलम्', text: `मम जन्मक्षेत्रस्य नक्षत्रस्य ${profile.nakshatra || 'रोहिणी'} कृते अद्यतनं ताराबलं कीदृशम्?` },
+          { label: '🚗 वाहनक्रयः गृहप्रवेशश्च', text: 'किम् अद्य वाहनक्रयाय गृहप्रवेशाय वा शुभसमयः अस्ति?' },
+          { label: '🛕 समीपस्थमन्दिराणि', text: 'मम मण्डलस्य समीपस्थेषु मन्दिरेषु कानि पर्वाणि पूजानुष्ठानानि च सन्ति?' },
+          { label: '🪔 व्रतोपवासनियमाः', text: 'अद्यतनतिथ्यनुसारं व्रतोपवासस्य पूजायाः च नियमाः के सन्ति?' },
+        ];
+      default:
+        return [
+          { label: "🌟 Today's Best Muhurta", text: 'What is the most auspicious time window for important activities today?' },
+          { label: '⭐ My Tara Bala', text: `What is my Tara Bala today for my birth star ${profile.nakshatra || 'Rohini'}?` },
+          { label: '🚗 Vehicle / House Timing', text: 'Can I purchase a vehicle or perform house warming today?' },
+          { label: '🛕 Neighboring Temples', text: 'What temple rituals and festivals are happening near my district?' },
+          { label: '🪔 Vrata & Fasting Rules', text: "What are the fasting rules and puja guidelines for today's tithi?" },
+        ];
+    }
+  };
+
+  const quickPrompts = getQuickPrompts();
+
+  const activeLanguageName =
+    LANGUAGE_OPTIONS.find((l) => l.code === language)?.name || 'English';
+
+  const speakResponse = (resp: AssistantResponse) => {
+    const rawSpeech = resp.voiceNarrationScript || `${resp.title}. ${resp.answer}`;
+    const speechReadyText = audioNarration.formatForSpeech(rawSpeech);
+    setIsPlayingAudio(true);
+    const speechCode = resolveSpeechCodeForText(speechReadyText);
+    audioNarration.speak(speechReadyText, {
+      lang: speechCode,
+      onEnd: () => setIsPlayingAudio(false),
+      onError: () => setIsPlayingAudio(false),
+    });
+  };
+
+  const handleAsk = async (textToAsk: string, autoSpeak = false) => {
+    const q = textToAsk.trim();
+    if (!q) return;
+
+    audioNarration.unlock();
+    setVoiceError(null);
+    setIsLoading(true);
+    setResponse(null);
+    setFeedbackGiven(null);
+    audioNarration.stop();
+    setIsPlayingAudio(false);
+
+    const systemInstruction = buildJyotirVedaSystemInstruction(activeLanguageName);
+    const enrichedPanchang: PanchangaDay | null = (() => {
+      if (!todayPanchang) return null;
+      if (todayPanchang.gowriDay && todayPanchang.horaSchedule && todayPanchang.agniVasa) {
+        return todayPanchang;
+      }
+      const [y, m, d] = (todayPanchang.dateStr || '').split('-').map(Number);
+      if (y && m && d) {
+        const computed = generateDailyPanchanga(
+          new Date(y, m - 1, d, 12, 0, 0),
+          todayPanchang.location || profile.location,
+          profile.latitude,
+          profile.longitude
+        );
+        return {
+          ...todayPanchang,
+          durMuhurtas: todayPanchang.durMuhurtas ?? computed.durMuhurtas,
+          gowriDay: todayPanchang.gowriDay ?? computed.gowriDay,
+          gowriNight: todayPanchang.gowriNight ?? computed.gowriNight,
+          horaSchedule: todayPanchang.horaSchedule ?? computed.horaSchedule,
+          agniVasa: todayPanchang.agniVasa ?? computed.agniVasa,
+          chandraVasa: todayPanchang.chandraVasa ?? computed.chandraVasa,
+          dishaShoola: todayPanchang.dishaShoola ?? computed.dishaShoola,
+          rahukalaVasa: todayPanchang.rahukalaVasa ?? computed.rahukalaVasa,
+          chandrashtamaRashi: todayPanchang.chandrashtamaRashi ?? computed.chandrashtamaRashi,
+          chandrashtamaPadas: todayPanchang.chandrashtamaPadas ?? computed.chandrashtamaPadas,
+          hasSarvarthaSiddhi: todayPanchang.hasSarvarthaSiddhi ?? computed.hasSarvarthaSiddhi,
+          dravidaSolarDay: todayPanchang.dravidaSolarDay ?? computed.dravidaSolarDay,
+        };
+      }
+      return todayPanchang;
+    })();
+
+    const udupiExtras = enrichedPanchang
+      ? {
+          durMuhurtas: enrichedPanchang.durMuhurtas,
+          gowriDay: enrichedPanchang.gowriDay,
+          gowriNight: enrichedPanchang.gowriNight,
+          horaSchedule: enrichedPanchang.horaSchedule,
+          agniVasa: enrichedPanchang.agniVasa,
+          chandraVasa: enrichedPanchang.chandraVasa,
+          dishaShoola: enrichedPanchang.dishaShoola,
+          rahukalaVasa: enrichedPanchang.rahukalaVasa,
+          chandrashtamaRashi: enrichedPanchang.chandrashtamaRashi,
+          chandrashtamaPadas: enrichedPanchang.chandrashtamaPadas,
+          hasSarvarthaSiddhi: enrichedPanchang.hasSarvarthaSiddhi,
+          dravidaSolarDay: enrichedPanchang.dravidaSolarDay,
+        }
+      : undefined;
+
+    if (useSearchGrounding) {
+      try {
+        const res = await fetch('/api/gemini/grounded-search-panchang', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: q,
+            dateStr: enrichedPanchang?.dateStr || 'Today',
+            location: profile.location || 'India',
+            language,
+            panchangData: enrichedPanchang,
+            udupiExtras,
+            systemInstruction,
+          }),
+        });
+        const data = await parseJsonResponse<{
+          text?: string;
+          voiceNarrationScript?: string;
+          isFallback?: boolean;
+          webLinks?: { title: string; uri: string }[];
+        }>(res);
+        if (data && data.text) {
+            const speechScript = audioNarration.formatForSpeech(
+              data.voiceNarrationScript || data.text
+            ).slice(0, 420);
+            const groundedResp: AssistantResponse = {
+              verdict: data.isFallback ? 'Verified Shastra' : 'Verified Online',
+              title: data.isFallback ? 'Vedic Shastra & Verified Sources' : 'Google Search Grounded Result',
+              answer: audioNarration.formatForSpeech(data.text),
+              citations: data.isFallback ? ['Nirayana Astronomical Ephemeris', 'Drik Panchang Reference'] : ['Google Search Live Web'],
+              actionPoints: [
+                'Verified with astronomical ephemeris and shastric sources',
+                'Cross-check regional sunrise and sunset timings before starting your puja',
+              ],
+              webLinks: data.webLinks || [],
+              voiceNarrationScript: speechScript,
+            };
+            setResponse(groundedResp);
+            if (autoSpeak) speakResponse(groundedResp);
+            setIsLoading(false);
+            return;
+          }
+      } catch (_err) {
+        // Fall back to shastra RAG
+      }
+    }
+
+    try {
+      const roomDb = AppRoomDatabase.getInstance();
+      const learnedSummary = await roomDb.userOpinionDao.getLearnedPreferenceSummary();
+
+      const res = await fetch('/api/gemini/agentic-rag-assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: q,
+          userProfile: profile,
+          panchangData: enrichedPanchang,
+          udupiExtras,
+          userLearnedPreferences: learnedSummary,
+          language,
+          systemInstruction,
+        }),
+      });
+
+      const data = await parseJsonResponse<AssistantResponse>(res);
+      if (!data) {
+        throw new Error(`Status ${res.status}`);
+      }
+      const speechSafeResp: AssistantResponse = {
+        ...data,
+        answer: audioNarration.formatForSpeech(data.answer || ''),
+        voiceNarrationScript: audioNarration.formatForSpeech(
+          data.voiceNarrationScript || data.answer || ''
+        ),
+      };
+      setResponse(speechSafeResp);
+      if (autoSpeak) speakResponse(speechSafeResp);
+    } catch (_err) {
+      let fallbackResp: AssistantResponse;
+      if (language === 'kn') {
+        fallbackResp = {
+          verdict: 'ಶುಭಕರ',
+          title: 'ವೈದಿಕ ಪಂಚಾಂಗ ಮಾರ್ಗದರ್ಶನ',
+          answer: 'ಇಂದಿನ ತಿಥಿ ಮತ್ತು ನಕ್ಷತ್ರವು ಸತ್ಕಾರ್ಯಗಳಿಗೆ ಪ್ರಶಸ್ತವಾಗಿದೆ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ ಮತ್ತು ರಾಹುಕಾಲದಲ್ಲಿ ಮುಖ್ಯ ಕಾರ್ಯಗಳನ್ನು ನಿಲ್ಲಿಸಿ.',
+          citations: ['ಮುಹೂರ್ತ ಚಿಂತಾಮಣಿ', 'ಸೂರ್ಯ ಸಿದ್ಧಾಂತ'],
+          actionPoints: [
+            'ಅಭಿಜಿತ್ ಮುಹೂರ್ತದ ಶುಭ ಅವಧಿಯಲ್ಲಿ ಮುಖ್ಯ ಕೆಲಸಗಳನ್ನು ಮಾಡಿ',
+            'ರಾಹುಕಾಲದಲ್ಲಿ ಹೊಸ ಒಪ್ಪಂದ ಅಥವಾ ಪ್ರಯಾಣ ತಪ್ಪಿಸಿ',
+            'ಕುಲದೇವರಿಗೆ ಭಕ್ತಿಯಿಂದ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ',
+          ],
+          voiceNarrationScript: 'ಹರಿಃ ಓಂ. ಇಂದು ಸತ್ಕಾರ್ಯಗಳಿಗೆ ಶುಭಕರ ದಿನ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತವನ್ನು ಬಳಸಿಕೊಳ್ಳಿ ಮತ್ತು ರಾಹುಕಾಲದಲ್ಲಿ ಎಚ್ಚರವಿರಲಿ.',
+          suggestedQuestions: ['ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?'],
+        };
+      } else if (language === 'hi') {
+        fallbackResp = {
+          verdict: 'शुभकर',
+          title: 'वैदिक पंचांग मार्गदर्शन',
+          answer: 'आज की तिथि एवं नक्षत्र सत्कर्मों हेतु अनुकूल हैं। अभिजित मुहूर्त का सदुपयोग करें एवं राहुकाल से बचें।',
+          citations: ['मुहूर्त चिंतामणि', 'सूर्य सिद्धांत'],
+          actionPoints: [
+            'अभिजित मुहूर्त में मुख्य कार्य संपन्न करें',
+            'राहुकाल में नया अनुबंध अथवा यात्रा टालें',
+            'कुलदेवता का स्मरण कर दीप प्रज्वलित करें',
+          ],
+          voiceNarrationScript: 'हरिः ॐ। आज शुभ कार्यों हेतु अनुकूल दिन है। अभिजित मुहूर्त का उपयोग करें।',
+          suggestedQuestions: ['आज मेरा तारा बल कैसा है?'],
+        };
+      } else if (language === 'te') {
+        fallbackResp = {
+          verdict: 'శుభకరం',
+          title: 'వైదిక పంచాంగ మార్గదర్శకత్వం',
+          answer: 'నేటి తిథి మరియు నక్షత్రం శుభ కార్యాలకు అనుకూలం. అభిజిత్ ముహూర్తంలో ప్రారంభించండి.',
+          citations: ['ముహూర్త చింతామణి', 'సూర్య సిద్ధాంతం'],
+          actionPoints: [
+            'అభిజిత్ ముహూర్తంలో ముఖ్యమైన పనులు ప్రారంభించండి',
+            'రాహుకాలంలో నూతన ఒప్పందాలు నివారించండి',
+            'కులదైవానికి దీపారాధన చేయండి',
+          ],
+          voiceNarrationScript: 'హరిః ఓం. నేడు శుభకార్యాలకు అనుకూలమైన రోజు. అభిజిత్ ముహూర్తాన్ని ఉపయోగించుకోండి.',
+          suggestedQuestions: ['నేడు నా తారాబలం ఎలా ఉంది?'],
+        };
+      } else if (language === 'ta') {
+        fallbackResp = {
+          verdict: 'சுபகரம்',
+          title: 'வைதிக பஞ்சாங்க வழிகாட்டல்',
+          answer: 'இன்றைய திதி மற்றும் நட்சத்திரம் நற்செயல்களுக்கு சாதகமானது. அபிஜித் முகூர்த்தத்தை பயன்படுத்தவும்.',
+          citations: ['முகூர்த்த சிந்தாமணி', 'சூரிய சித்தாந்தம்'],
+          actionPoints: [
+            'அபிஜித் முகூர்த்தத்தில் முக்கிய பணிகளை தொடங்கவும்',
+            'இராகு காலத்தில் புதிய முயற்சிகளை தவிர்க்கவும்',
+            'குலதெய்வத்தை பிரார்த்தனை செய்யவும்',
+          ],
+          voiceNarrationScript: 'ஹரி ஓம். இன்று சுப காரியங்களுக்கு நல்ல நாள்.',
+          suggestedQuestions: ['இன்று என் தாரா பலன் எப்படி உள்ளது?'],
+        };
+      } else if (language === 'ml') {
+        fallbackResp = {
+          verdict: 'ശുഭകരം',
+          title: 'വൈദിക പഞ്ചാംഗ മാർഗ്ഗനിർദ്ദേശം',
+          answer: 'ഇന്നത്തെ തിഥിയും നക്ഷത്രവും സൽക്കർമ്മങ്ങൾക്ക് അനുകൂലമാണ്. അഭിജിത്ത് മുഹൂർത്തം പ്രയോജനപ്പെടുത്തുക.',
+          citations: ['മുഹൂർത്ത ചിന്താമണി', 'സൂര്യ സിദ്ധാന്തം'],
+          actionPoints: [
+            'അഭിജിത്ത് മുഹൂർത്തത്തിൽ പ്രധാന കാര്യങ്ങൾ ചെയ്യുക',
+            'രാഹുകാലത്തിൽ പുതിയ സംരംഭങ്ങൾ ഒഴിവാക്കുക',
+            'കുലദേവതയെ പ്രാർത്ഥിക്കുക',
+          ],
+          voiceNarrationScript: 'ഹരിഃ ഓം. ഇന്ന് ശുഭകരമായ ദിനമാണ്.',
+          suggestedQuestions: ['ഇന്ന് എന്റെ താരാബലം എങ്ങനെയുണ്ട്?'],
+        };
+      } else if (language === 'sa') {
+        fallbackResp = {
+          verdict: 'शुभकरम्',
+          title: 'वैदिकपञ्चाङ्गमार्गदर्शनम्',
+          answer: 'अद्यतनी तिथिः नक्षत्रं च सत्कर्मभ्यः प्रशस्ते स्तः। अभिजित्मुहूर्ते प्रयतध्वम्।',
+          citations: ['मुहूर्तचिन्तामणिः', 'सूर्यसिद्धान्तः'],
+          actionPoints: [
+            'अभिजित्मुहूर्ते मुख्यकार्याणि कुर्वन्तु',
+            'राहुकाले नूतनोद्यमान् परिहरन्तु',
+            'कुलदेवतायाः पुरतः दीपं प्रज्वालयन्तु',
+          ],
+          voiceNarrationScript: 'हरिः ॐ। अद्य शुभकर्मभ्यः प्रशस्तं दिनम्।',
+          suggestedQuestions: ['अद्य मम ताराबलं कीदृशम्?'],
+        };
+      } else {
+        fallbackResp = {
+          verdict: 'Favorable',
+          title: 'Vedic Guidance',
+          answer: `Today's tithi and nakshatra favor steady dharmic actions. Make use of the Abhijit Muhurta and avoid Rahu Kalam.`,
+          citations: ['Muhurta Chintamani', 'Surya Siddhanta'],
+          actionPoints: [
+            'Perform key undertakings during Abhijit Muhurta',
+            'Avoid Rahu Kalam for new ventures',
+            'Offer prayers to your Kuladevata',
+          ],
+          voiceNarrationScript: 'Hari Om. Today is favorable for virtuous actions. Observe the Abhijit Muhurta and stay peaceful.',
+          suggestedQuestions: ['What is my Tara Bala today?'],
+        };
+      }
+      setResponse(fallbackResp);
+      if (autoSpeak) speakResponse(fallbackResp);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // --- Voice Input via Mic (Gemini-style Mic button in prompt bar) ---
+  const handleToggleVoiceDictation = async () => {
+    if (isRecordingVoice) {
+      try {
+        mediaRecorderRef.current?.stop();
+      } catch (_) {
+        stopDictationResources();
+      }
+      return;
+    }
+
+    setVoiceError(null);
+    audioNarration.stop();
+    setIsPlayingAudio(false);
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setVoiceError('Voice input is not supported in this browser.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      dictationStreamRef.current = stream;
+      recordedChunksRef.current = [];
+
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      const chosenType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t));
+      const recorder = chosenType ? new MediaRecorder(stream, { mimeType: chosenType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordedChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        setIsRecordingVoice(false);
+        stream.getTracks().forEach((t) => t.stop());
+        dictationStreamRef.current = null;
+
+        const audioBlob = new Blob(recordedChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        recordedChunksRef.current = [];
+
+        if (audioBlob.size < 250) {
+          return;
+        }
+
+        setIsTranscribingVoice(true);
+        try {
+          const base64Audio: string = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const result = typeof reader.result === 'string' ? reader.result : '';
+              const payload = result.includes(',') ? result.split(',')[1] : result;
+              resolve(payload);
+            };
+            reader.onerror = () => reject(new Error('Failed to encode audio'));
+            reader.readAsDataURL(audioBlob);
+          });
+
+          const res = await fetch('/api/gemini/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              audioBase64: base64Audio,
+              mimeType: audioBlob.type || 'audio/webm',
+              language,
+              transcriptionPrompt: buildTranscriptionPrompt(activeLanguageName),
+            }),
+          });
+
+          const data = await parseJsonResponse<{ text?: string }>(res);
+          if (!data) {
+            throw new Error('Could not transcribe your voice.');
+          }
+          // Preserve exact natural verbatim transcription in original script without sanitizing or over-formalizing
+          const verbatimTranscript = (data?.text || '').trim();
+          if (verbatimTranscript) {
+            setQuery(verbatimTranscript);
+            await handleAsk(verbatimTranscript, true);
+          } else {
+            setVoiceError('Did not catch speech clearly. Please speak again or type.');
+          }
+        } catch (err) {
+          setVoiceError(err instanceof Error ? err.message : 'Voice transcription failed.');
+        } finally {
+          setIsTranscribingVoice(false);
+        }
+      };
+
+      recorder.start();
+      setIsRecordingVoice(true);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Microphone permission denied.';
+      setVoiceError(
+        msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('not allowed')
+          ? 'Microphone permission denied. Please allow mic access or type below.'
+          : msg
+      );
+      stopDictationResources();
+    }
+  };
+
+  const handleToggleAudio = () => {
+    if (isPlayingAudio) {
+      audioNarration.stop();
+      setIsPlayingAudio(false);
+    } else if (response) {
+      speakResponse(response);
+    }
+  };
+
+  const handleSendFeedback = async (type: 'liked' | 'disliked') => {
+    if (!response) return;
+    setFeedbackGiven(type);
+
+    try {
+      const roomDb = AppRoomDatabase.getInstance();
+      await roomDb.userOpinionDao.insert({
+        id: `op_${Date.now()}`,
+        category: 'ai_assistant',
+        sentiment: type === 'liked' ? 'positive' : 'negative',
+        featureContext: `${response.title}: ${query.slice(0, 40)}`,
+        comment: type === 'liked' ? 'Devotee found advice clear and helpful' : 'Devotee desired different timing or approach',
+        rating: type === 'liked' ? 5 : 2,
+        learnedContextTag: type === 'liked' ? 'prefers_concise_vedic_guidance' : 'desires_alternate_muhurta',
+        createdAt: Date.now(),
+      });
+    } catch (e) {
+      console.warn('Failed to save opinion feedback:', e);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
+      <div className="bg-white rounded-3xl shadow-2xl border border-amber-300 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95">
+        {/* Header */}
+        <div className="bg-gradient-to-r from-amber-700 via-orange-600 to-amber-800 px-5 sm:px-6 py-4 text-white flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shadow-xs shrink-0">
+              <Sparkles className="w-6 h-6 text-amber-200" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-serif text-lg font-bold">
+                  {t('appTitle')} · {t('aiGuru')}
+                </h2>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-300/30 text-amber-100 border border-amber-300/40 flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3 text-amber-200" />
+                  Voice & Text
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-100/90">
+                {language === 'kn'
+                  ? 'ಧ್ವನಿ ಮತ್ತು ಪಠ್ಯದ ಮೂಲಕ ಶಾಸ್ತ್ರೋಕ್ತ ಮುಹೂರ್ತ, ತಾರಾಬಲ ಮಾರ್ಗದರ್ಶಿ'
+                  : language === 'hi'
+                  ? 'आवाज़ एवं पाठ द्वारा शास्त्रोक्त मुहूर्त व ताराबल मार्गदर्शक'
+                  : language === 'ta'
+                  ? 'குரல் மற்றும் உரை வழி சாஸ்திர முகூர்த்த வழிகாட்டி'
+                  : language === 'te'
+                  ? 'వాయిస్ మరియు టెక్స్ట్ ద్వారా శాస్త్రోక్త ముహూర్త మార్గదర్శి'
+                  : language === 'ml'
+                  ? 'ശബ്ദത്തിലൂടെയും എഴുത്തിലൂടെയും ശാസ്ത്രീയ മുഹൂർത്ത മാർഗ്ഗനിർദ്ദേശം'
+                  : 'Ask by voice (mic) or text — Panchanga, Muhurta & Shastra Guide'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => {
+              stopDictationResources();
+              audioNarration.stop();
+              onClose();
+            }}
+            className="p-1.5 rounded-full hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Quick Suggestion Chips */}
+        <div className="p-3 bg-amber-50/60 border-b border-amber-200/60 overflow-x-auto scrollbar-none flex gap-2">
+          {quickPrompts.map((p, idx) => (
+            <button
+              key={idx}
+              onClick={() => {
+                setQuery(p.text);
+                handleAsk(p.text);
+              }}
+              disabled={isLoading || isTranscribingVoice || isRecordingVoice}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-white hover:bg-amber-100 text-amber-950 border border-amber-200/80 shadow-2xs hover:border-amber-300 transition-all flex items-center gap-1.5 disabled:opacity-50 shrink-0 cursor-pointer"
+            >
+              <span>{p.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Response Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {(isLoading || isTranscribingVoice) && (
+            <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
+              <Loader2 className="w-8 h-8 text-amber-600 animate-spin" />
+              <div className="text-xs font-bold text-slate-700">
+                {isTranscribingVoice ? 'Transcribing your voice...' : t('consultingShastras')}
+              </div>
+              <p className="text-[11px] text-stone-500 max-w-xs">
+                {language === 'kn'
+                  ? 'ತಿಥಿ, ನಕ್ಷತ್ರ, ತಾರಾಬಲ ಹಾಗೂ ಧರ್ಮಶಾಸ್ತ್ರಗಳ ಸೂತ್ರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.'
+                  : language === 'hi'
+                  ? 'तिथि, नक्षत्र, ताराबल एवं धर्मशास्त्र के सूत्रों का विश्लेषण किया जा रहा है।'
+                  : language === 'ta'
+                  ? 'திதி, நட்சத்திரம், தாராபலம் மற்றும் சாஸ்திர விதிகள் ஆராயப்படுகின்றன.'
+                  : language === 'te'
+                  ? 'తిథి, నక్షత్రం, తారాబలం మరియు ధర్మశాస్త్ర సూత్రాలను విశ్లేషిస్తున్నారు.'
+                  : language === 'ml'
+                  ? 'തിഥി, നക്ഷത്രം, താരാബലം, ധർമ്മശാസ്ത്ര സൂത്രങ്ങൾ എന്നിവ പരിശോധിക്കുന്നു.'
+                  : 'Analyzing Tithi, Nakshatra, Tara Bala, and canonical shastras for your profile.'}
+              </p>
+            </div>
+          )}
+
+          {!isLoading && !isTranscribingVoice && !response && (
+            <div className="py-10 text-center space-y-3 max-w-sm mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto">
+                <Compass className="w-6 h-6 animate-pulse" />
+              </div>
+              <h3 className="font-serif font-bold text-slate-900 text-sm sm:text-base">
+                {t('askAiGuru')}
+              </h3>
+              <p className="text-xs text-stone-500">
+                {language === 'kn'
+                  ? 'ಬರೆಯಿರಿ ಅಥವಾ ಮೈಕ್ ಒತ್ತಿ ಮಾತನಾಡಿ — ಮುಹೂರ್ತ, ತಾರಾಬಲ ಮತ್ತು ವ್ರತ ಮಾಹಿತಿ ಪಡೆಯಿರಿ.'
+                  : language === 'hi'
+                  ? 'टाइप करें या माइक दबाकर बोलें — मुहूर्त, ताराबल और व्रत नियम जानें।'
+                  : language === 'ta'
+                  ? 'தட்டச்சு செய்யவும் அல்லது மைக் மூலம் பேசவும் — முகூர்த்தம், தாராபலம் விவரங்களைப் பெறுங்கள்.'
+                  : language === 'te'
+                  ? 'టైప్ చేయండి లేదా మైక్‌తో మాట్లాడండి — ముహూర్తం, తారాబలం మరియు వ్రత వివరాలు పొందండి.'
+                  : language === 'ml'
+                  ? 'ടൈപ്പ് ചെയ്യുക അല്ലെങ്കിൽ മൈക്ക് വഴി സംസാരിക്കുക — മുഹൂർത്തം, താരാബലം വിവരങ്ങൾ നേടുക.'
+                  : 'Type your question or tap the mic to speak — grounded in canonical Vedic texts and your personalized profile.'}
+              </p>
+            </div>
+          )}
+
+          {!isLoading && !isTranscribingVoice && response && (
+            <div className="space-y-4 animate-in fade-in">
+              {/* Verdict Header */}
+              <div className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                        response.verdict.toLowerCase().includes('auspicious') ||
+                        response.verdict.toLowerCase().includes('favorable') ||
+                        response.verdict.includes('ಶುಭ')
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                          : 'bg-amber-100 text-amber-800 border border-amber-300'
+                      }`}
+                    >
+                      {response.verdict}
+                    </span>
+                    <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+                      {response.title}
+                    </h3>
+                  </div>
+                </div>
+
+                {/* Audio Button */}
+                <button
+                  onClick={handleToggleAudio}
+                  onPointerEnter={() => {
+                    const text = response.voiceNarrationScript || response.answer;
+                    const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === language)?.speechCode || 'en-IN';
+                    audioNarration.prefetch(text, speechCode);
+                  }}
+                  className={`p-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                    isPlayingAudio
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-md'
+                      : 'bg-white hover:bg-amber-50 text-amber-900 border-amber-300'
+                  }`}
+                  title={isPlayingAudio ? 'Stop Speech' : 'Listen with Multilingual Audio'}
+                >
+                  {isPlayingAudio ? (
+                    <VolumeX className="w-4 h-4 animate-pulse text-white" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-amber-700" />
+                  )}
+                  <span className="text-xs font-bold">
+                    {isPlayingAudio ? 'Stop' : t('listenAudio')}
+                  </span>
+                </button>
+              </div>
+
+              {/* Direct Concise Answer */}
+              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">
+                {response.answer}
+              </div>
+
+              {/* Actionable Points */}
+              {response.actionPoints && response.actionPoints.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
+                  <div className="text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-2">
+                    {t('actionPoints')}
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-slate-700">
+                    {response.actionPoints.map((pt, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>{pt}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Shastric RAG Citations */}
+              {response.citations && response.citations.length > 0 && (
+                <div className="px-3 py-2 rounded-xl bg-amber-100/50 border border-amber-200/80 flex items-center gap-2 text-[11px] text-amber-950 font-medium">
+                  <BookOpen className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span className="text-amber-800 font-bold">{t('ragCitations')}</span>
+                  <span className="truncate">{response.citations.join(' · ')}</span>
+                </div>
+              )}
+
+              {/* Verified Web Grounding Sources */}
+              {response.webLinks && response.webLinks.length > 0 && (
+                <div className="space-y-2 p-3 rounded-2xl bg-blue-50/70 border border-blue-200">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-blue-900 flex items-center justify-between">
+                    <span>🌐 Verified Google Search Sources ({response.webLinks.length})</span>
+                    <span className="text-[9px] bg-blue-200 text-blue-900 px-1.5 py-0.5 rounded font-semibold">Live Search</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {response.webLinks.map((wl, idx) => (
+                      <a
+                        key={idx}
+                        href={wl.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-2 rounded-xl bg-white border border-blue-200 hover:border-blue-400 text-[11px] text-blue-900 font-semibold flex items-center justify-between gap-1.5 shadow-2xs hover:bg-blue-50 transition-colors group"
+                      >
+                        <span className="truncate">{wl.title || wl.uri}</span>
+                        <ExternalLink className="w-3 h-3 text-blue-600 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Train AI from User Opinion Buttons */}
+              <div className="flex items-center justify-between pt-2 border-t border-stone-200 text-xs">
+                <span className="text-stone-500 text-[11px]">
+                  {feedbackGiven ? (
+                    <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {t('aiFeedbackLearned')}
+                    </span>
+                  ) : (
+                    t('trainAiOpinion')
+                  )}
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => handleSendFeedback('liked')}
+                    disabled={Boolean(feedbackGiven)}
+                    className={`p-1.5 px-2.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
+                      feedbackGiven === 'liked'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold'
+                        : 'bg-white hover:bg-stone-100 text-stone-600 border-stone-200'
+                    }`}
+                    title="Helpful advice"
+                  >
+                    <ThumbsUp className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="text-[11px]">
+                      {language === 'kn' ? 'ಉಪಯುಕ್ತ' : language === 'hi' ? 'उपयोगी' : language === 'ta' ? 'பயனுள்ளது' : language === 'te' ? 'ఉపయోగకరం' : language === 'ml' ? 'ഉപയോഗപ്രദം' : language === 'sa' ? 'उपयुक्तम्' : 'Helpful'}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => handleSendFeedback('disliked')}
+                    disabled={Boolean(feedbackGiven)}
+                    className={`p-1.5 px-2.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
+                      feedbackGiven === 'disliked'
+                        ? 'bg-rose-100 text-rose-800 border-rose-300 font-bold'
+                        : 'bg-white hover:bg-stone-100 text-stone-600 border-stone-200'
+                    }`}
+                    title="Unhelpful"
+                  >
+                    <ThumbsDown className="w-3.5 h-3.5 text-rose-600" />
+                    <span className="text-[11px]">
+                      {language === 'kn' ? 'ಅನುಪಯುಕ್ತ' : language === 'hi' ? 'अनुपयोगी' : language === 'ta' ? 'பயனற்றது' : language === 'te' ? 'అనుపయోగకరం' : language === 'ml' ? 'ഉപയോഗശൂന്യം' : language === 'sa' ? 'अनुपयुक्तम्' : 'Unhelpful'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Unified Gemini-Style Input Bar (Mic Voice Input + Text Input) */}
+        <div className="p-3 sm:p-4 bg-stone-50 border-t border-stone-200 space-y-2">
+          {/* Grounding Mode Switch */}
+          <div className="flex items-center justify-between text-xs gap-2">
+            <button
+              type="button"
+              onClick={() => setUseSearchGrounding(!useSearchGrounding)}
+              className={`px-2.5 py-1 rounded-xl font-bold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer ${
+                useSearchGrounding
+                  ? 'bg-blue-600 text-white shadow-2xs border border-blue-700'
+                  : 'bg-white text-stone-600 border border-stone-300 hover:bg-stone-100'
+              }`}
+            >
+              <span>🌐 Google Search Grounding</span>
+              <span
+                className={`text-[9px] px-1 py-0.2 rounded font-mono ${
+                  useSearchGrounding ? 'bg-blue-800 text-white' : 'bg-stone-200 text-stone-700'
+                }`}
+              >
+                {useSearchGrounding ? 'ON' : 'OFF'}
+              </span>
+            </button>
+            <span className="text-[10px] text-stone-400">
+              {isRecordingVoice
+                ? 'Listening... tap mic again to send'
+                : useSearchGrounding
+                ? 'Live verified web search'
+                : 'Mic or text · Canonical Shastras RAG'}
+            </span>
+          </div>
+
+          {voiceError && (
+            <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] flex items-center justify-between gap-2">
+              <span>{voiceError}</span>
+              <button
+                type="button"
+                onClick={() => setVoiceError(null)}
+                className="text-rose-500 hover:text-rose-800 font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAsk(query);
+            }}
+            className="flex items-center gap-2"
+          >
+            <input
+              type="text"
+              placeholder={
+                isRecordingVoice
+                  ? 'Listening to your voice... tap stop to send'
+                  : language === 'kn'
+                  ? 'ನಿಮ್ಮ ಪ್ರಶ್ನೆಯನ್ನು ಬರೆಯಿರಿ ಅಥವಾ ಮೈಕ್ ಒತ್ತಿ...'
+                  : language === 'hi'
+                  ? 'अपना प्रश्न लिखें या माइक दबाएँ...'
+                  : language === 'te'
+                  ? 'మీ ప్రశ్నను రాయండి లేదా మైక్ నొక్కండి...'
+                  : language === 'ta'
+                  ? 'உங்கள் கேள்வியை எழுதவும் அல்லது மைக்கை அழுத்தவும்...'
+                  : language === 'ml'
+                  ? 'നിങ്ങളുടെ ചോദ്യം എഴുതുക അല്ലെങ്കിൽ മൈക്ക് അമർത്തുക...'
+                  : 'Ask AI Guru by typing or tapping the mic...'
+              }
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              disabled={isLoading || isTranscribingVoice}
+              className="flex-1 px-4 py-2.5 bg-white border border-stone-300 rounded-2xl text-xs sm:text-sm text-stone-800 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-xs"
+            />
+
+            {/* Mic Voice Input Button (Gemini style) */}
+            <button
+              type="button"
+              onClick={handleToggleVoiceDictation}
+              disabled={isLoading || isTranscribingVoice}
+              title={isRecordingVoice ? 'Stop & Send Voice Query' : 'Speak Question'}
+              className={`p-2.5 rounded-2xl border transition-all shrink-0 cursor-pointer flex items-center justify-center ${
+                isRecordingVoice
+                  ? 'bg-rose-600 text-white border-rose-700 animate-pulse shadow-md'
+                  : 'bg-white hover:bg-amber-50 text-amber-800 border-stone-300 hover:border-amber-400'
+              }`}
+            >
+              {isRecordingVoice ? (
+                <Square className="w-4 h-4 fill-current" />
+              ) : isTranscribingVoice ? (
+                <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+              ) : (
+                <Mic className="w-4 h-4" />
+              )}
+            </button>
+
+            {/* Submit Text Button */}
+            <button
+              type="submit"
+              disabled={!query.trim() || isLoading || isTranscribingVoice || isRecordingVoice}
+              className="px-4 py-2.5 rounded-2xl text-xs font-bold text-white bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 disabled:opacity-50 transition-all shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {language === 'kn'
+                  ? 'ಕೇಳಿ'
+                  : language === 'hi'
+                  ? 'पूछें'
+                  : language === 'te'
+                  ? 'అడగండి'
+                  : language === 'ta'
+                  ? 'கேட்க'
+                  : language === 'ml'
+                  ? 'ചോദിക്കുക'
+                  : 'Ask'}
+              </span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Devotee profile details including birth chart coordinates and sampradaya preferences",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique user profile ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth user ID owner"
+        },
+        "devoteeName": {
+          "type": "string",
+          "description": "Devotee full name",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "description": "Primary email address"
+        },
+        "gmail": {
+          "type": "string",
+          "description": "Connected Gmail account"
+        },
+        "birthDate": {
+          "type": "string",
+          "description": "ISO date of birth YYYY-MM-DD"
+        },
+        "birthTime": {
+          "type": "string",
+          "description": "Time of birth HH:mm"
+        },
+        "birthPlace": {
+          "type": "string",
+          "description": "Birth place town and state",
+          "maxLength": 200
+        },
+        "occupation": {
+          "type": "string",
+          "description": "Devotee occupation category"
+        },
+        "role": {
+          "type": "string",
+          "description": "Active astrological role"
+        },
+        "sampradaya": {
+          "type": "string",
+          "description": "Spiritual lineage / Sampradaya"
+        },
+        "gotra": {
+          "type": "string",
+          "description": "Ancestral Gotra or Bari"
+        },
+        "familyDeity": {
+          "type": "string",
+          "description": "Kuladevata / Family Deity"
+        },
+        "location": {
+          "type": "string",
+          "description": "Current location string"
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Geographical latitude"
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Geographical longitude"
+        },
+        "rashi": {
+          "type": "string",
+          "description": "Sidereal Moon Rashi"
+        },
+        "nakshatra": {
+          "type": "string",
+          "description": "Sidereal Janma Nakshatra"
+        },
+        "pada": {
+          "type": "number",
+          "description": "Nakshatra Pada (1-4)"
+        },
+        "language": {
+          "type": "string",
+          "description": "Preferred interface language"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Last updated timestamp"
+        }
+      },
+      "required": ["userId", "devoteeName"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Astrological mindfulness and reflection journal entry",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Journal entry identifier"
+        },
+        "userId": {
+          "type": "string",
+          "description": "User ID of the owner"
+        },
+        "date": {
+          "type": "string",
+          "description": "Date of entry YYYY-MM-DD"
+        },
+        "mood": {
+          "type": "string",
+          "description": "Devotee mood or energy state"
+        },
+        "content": {
+          "type": "string",
+          "description": "Reflection text content",
+          "maxLength": 5000
+        },
+        "promptUsed": {
+          "type": "string",
+          "description": "AI prompt that inspired this entry"
+        },
+        "astrologicalTheme": {
+          "type": "string",
+          "description": "Panchanga theme associated with entry"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp"
+        }
+      },
+      "required": ["userId", "date", "content"]
+    },
+    "EventReminder": {
+      "title": "EventReminder",
+      "description": "Panchanga tithi, festival, or muhurta reminder",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Reminder unique ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "User ID of the owner"
+        },
+        "title": {
+          "type": "string",
+          "description": "Reminder title",
+          "maxLength": 200
+        },
+        "dateStr": {
+          "type": "string",
+          "description": "Target event date YYYY-MM-DD"
+        },
+        "category": {
+          "type": "string",
+          "description": "Category: festival, vrata, or muhurta"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Associated notes or rituals",
+          "maxLength": 1000
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Completion flag"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp"
+        }
+      },
+      "required": ["userId", "title", "dateStr"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Stores devotee profile, birth coordinates, and spiritual settings"
+    },
+    "/users/{userId}/journal/{entryId}": {
+      "schema": "JournalEntry",
+      "description": "Stores user private astrological reflections"
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": "EventReminder",
+      "description": "Stores user festival, tithi, and muhurta reminders"
+    }
+  }
+}

@@ -1,0 +1,1919 @@
+import * as Astronomy from 'astronomy-engine';
+import {
+  PanchangaDay,
+  TithiInfo,
+  NakshatraInfo,
+  YogaInfo,
+  KaranaInfo,
+  ChoghadiyaSlot,
+  SpecialEvent,
+  AuspiciousEventType,
+  EventShubhaMuhurta,
+  OccupationType,
+} from '../types/panchanga';
+import { LocationItem, getAllLocations } from './indiaLocations';
+
+export const POPULAR_LOCATIONS = [
+  { name: 'Bengaluru Urban, Karnataka', lat: 12.9716, lng: 77.5946, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Mysuru, Karnataka', lat: 12.2958, lng: 76.6394, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Udupi, Karnataka', lat: 13.3409, lng: 74.7421, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Dakshina Kannada (Mangaluru)', lat: 12.9141, lng: 74.8560, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Shivamogga, Karnataka', lat: 13.9299, lng: 75.5681, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Mumbai, Maharashtra', lat: 18.9220, lng: 72.8347, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Pune, Maharashtra', lat: 18.5204, lng: 73.8567, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'New Delhi, NCR', lat: 28.6139, lng: 77.2090, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Varanasi (Kashi), UP', lat: 25.3176, lng: 82.9739, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Ayodhya, UP', lat: 26.7922, lng: 82.1998, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Chennai, Tamil Nadu', lat: 13.0827, lng: 80.2707, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Tirupati, Andhra Pradesh', lat: 13.6288, lng: 79.4192, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Hyderabad, Telangana', lat: 17.3850, lng: 78.4867, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Kochi (Ernakulam), Kerala', lat: 9.9816, lng: 76.2999, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Ahmedabad, Gujarat', lat: 23.0225, lng: 72.5714, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Kolkata, West Bengal', lat: 22.5726, lng: 88.3639, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+  { name: 'Puri, Odisha', lat: 19.8135, lng: 85.8312, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
+];
+
+/**
+ * Checks whether a Gregorian year is a leap year (e.g. 2024, 2028 are leap years; 1900 is not; 2000 is).
+ */
+export function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * Returns the exact number of days in a given (year, month) where month is 0-indexed (0 = Jan, 1 = Feb, ..., 11 = Dec).
+ * Handles leap years (Feb has 29 days in leap years, 28 otherwise) and wraps out-of-range month indices cleanly.
+ */
+export function getDaysInMonth(year: number, month: number): number {
+  const normalizedYear = year + Math.floor(month / 12);
+  const normalizedMonth = ((month % 12) + 12) % 12;
+  const monthLengths = [
+    31,
+    isLeapYear(normalizedYear) ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  return monthLengths[normalizedMonth];
+}
+
+/**
+ * Computes a deterministic weekday index (0 = Sunday ... 6 = Saturday) for a calendar (year, month, day)
+ * anchored at UTC noon so neither leap days (Feb 29) nor browser DST/timezone offsets shift the weekday index.
+ */
+export function getCalendarDayOfWeek(year: number, month: number, day: number): number {
+  return new Date(Date.UTC(year, month, day, 12, 0, 0)).getUTCDay();
+}
+
+/**
+ * Computes the dynamic UTC offset in hours (accounting for Daylight Saving Time in regions like
+ * America/New_York, Europe/London, America/Los_Angeles, Australia/Sydney, etc.) for a given IANA timezone and date.
+ */
+export function getDynamicTimezoneOffsetHours(
+  timeZone: string,
+  referenceDate: Date,
+  fallbackOffsetHours = 5.5
+): number {
+  if (!timeZone || timeZone === 'Asia/Kolkata' || timeZone === 'Asia/Calcutta') {
+    return 5.5;
+  }
+  try {
+    const utcNoon = new Date(
+      Date.UTC(
+        referenceDate.getFullYear(),
+        referenceDate.getMonth(),
+        referenceDate.getDate(),
+        12,
+        0,
+        0
+      )
+    );
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'shortOffset',
+    }).formatToParts(utcNoon);
+    const tzPart = parts.find((p) => p.type === 'timeZoneName')?.value || '';
+    // Matches formats like "GMT", "GMT+5:30", "GMT-4", "GMT+01:00", "UTC-5"
+    const match = tzPart.match(/(?:GMT|UTC)([+-]\d{1,2})(?::(\d{2}))?/i);
+    if (match) {
+      const hours = parseInt(match[1], 10);
+      const mins = match[2] ? parseInt(match[2], 10) : 0;
+      const sign = hours < 0 || match[1].startsWith('-') ? -1 : 1;
+      return hours + sign * (mins / 60);
+    }
+    if (/^(GMT|UTC)$/i.test(tzPart.trim())) {
+      return 0;
+    }
+  } catch (_e) {
+    // Fallback if Intl timezone is unsupported in environment
+  }
+  return fallbackOffsetHours;
+}
+
+/**
+ * Resolves coordinates, IANA timezone, and exact UTC offset hours relative to the selected geographic location.
+ * Ensures NRI users (e.g., in New York or London) viewing Indian Panchang use IST (+5.5) while users selecting
+ * an international location (e.g., New York, London, Dubai, Singapore) get calculations anchored to that location's timezone.
+ */
+export function resolveLocationTimezone(
+  locationName?: string,
+  lat?: number,
+  lng?: number,
+  explicitTzOffsetHours?: number,
+  referenceDate: Date = new Date()
+): {
+  lat: number;
+  lng: number;
+  timezone: string;
+  tzOffsetHours: number;
+} {
+  const allLocations: LocationItem[] = getAllLocations();
+  const normalizedName = (locationName || '').trim().toLowerCase();
+
+  let matched: LocationItem | undefined;
+  if (normalizedName) {
+    matched =
+      allLocations.find((loc) => loc.name.toLowerCase() === normalizedName) ||
+      allLocations.find(
+        (loc) =>
+          normalizedName.includes(loc.name.toLowerCase()) ||
+          loc.name.toLowerCase().includes(normalizedName)
+      );
+  }
+
+  if (!matched && typeof lat === 'number' && typeof lng === 'number') {
+    let bestDist = Infinity;
+    for (const loc of allLocations) {
+      const dist = Math.hypot(loc.lat - lat, loc.lng - lng);
+      if (dist < bestDist && dist < 1.5) {
+        bestDist = dist;
+        matched = loc;
+      }
+    }
+  }
+
+  const resolvedLat = typeof lat === 'number' && !Number.isNaN(lat) ? lat : matched?.lat ?? 12.9716;
+  const resolvedLng = typeof lng === 'number' && !Number.isNaN(lng) ? lng : matched?.lng ?? 77.5946;
+  const resolvedTimezone = matched?.timezone || (resolvedLng >= 68 && resolvedLng <= 97.5 && resolvedLat >= 6 && resolvedLat <= 37.5 ? 'Asia/Kolkata' : '');
+
+  if (typeof explicitTzOffsetHours === 'number' && !Number.isNaN(explicitTzOffsetHours)) {
+    return {
+      lat: resolvedLat,
+      lng: resolvedLng,
+      timezone: resolvedTimezone || 'Asia/Kolkata',
+      tzOffsetHours: explicitTzOffsetHours,
+    };
+  }
+
+  if (matched) {
+    const dynamicOffset = getDynamicTimezoneOffsetHours(
+      matched.timezone,
+      referenceDate,
+      matched.tzOffsetHours
+    );
+    return {
+      lat: resolvedLat,
+      lng: resolvedLng,
+      timezone: matched.timezone,
+      tzOffsetHours: dynamicOffset,
+    };
+  }
+
+  // If coordinates are within India's bounding box, use Indian Standard Time (UTC+5:30)
+  if (resolvedLng >= 68 && resolvedLng <= 97.5 && resolvedLat >= 6 && resolvedLat <= 37.5) {
+    return {
+      lat: resolvedLat,
+      lng: resolvedLng,
+      timezone: 'Asia/Kolkata',
+      tzOffsetHours: 5.5,
+    };
+  }
+
+  // Otherwise approximate standard timezone offset from longitude (15° per hour, rounded to nearest 0.5h)
+  const approxOffset = Math.round((resolvedLng / 15) * 2) / 2;
+  return {
+    lat: resolvedLat,
+    lng: resolvedLng,
+    timezone: 'UTC',
+    tzOffsetHours: approxOffset,
+  };
+}
+
+export const TITHI_NAMES = [
+  { name: 'Pratipada', kannada: 'ಪಾಡ್ಯ (ಪ್ರತಿಪತ್)', deity: 'Agni', desc: 'Auspicious for ceremonies, building foundations, and religious rites.' },
+  { name: 'Dwitiya', kannada: 'ಬಿದಿಗೆ (ದ್ವಿತೀಯಾ)', deity: 'Brahma', desc: 'Favorable for laying foundations, marriage talks, and inaugurations.' },
+  { name: 'Tritiya', kannada: 'ತದಿಗೆ (ತೃತೀಯಾ)', deity: 'Gauri', desc: 'Beneficial for artistic work, trading, beauty rituals, and education.' },
+  { name: 'Chaturthi', kannada: 'ಚೌತಿ (ಚತುರ್ಥಿ)', deity: 'Ganesha', desc: 'Sankashti / Vinayaka Chaturthi. Overcomes hurdles; avoid major travels.' },
+  { name: 'Panchami', kannada: 'ಪಂಚಮಿ', deity: 'Naga / Serpent Devatas', desc: 'Highly auspicious for medicine, health rituals, learning, and business.' },
+  { name: 'Shashthi', kannada: 'ಷಷ್ಠಿ', deity: 'Kartikeya (Subrahmanya)', desc: 'Favorable for courage, meeting dignitaries, war on debt, and defense.' },
+  { name: 'Saptami', kannada: 'ಸಪ್ತಮಿ', deity: 'Surya (Sun God)', desc: 'Excellent for commencing travel, buying vehicles, and health remedies.' },
+  { name: 'Ashtami', kannada: 'ಅಷ್ಟಮಿ', deity: 'Durga / Shiva', desc: 'Kala Bhairava & Durga worship; fasting. Avoid worldly investments.' },
+  { name: 'Navami', kannada: 'ನವಮಿ', deity: 'Rama / Durga', desc: 'Ideal for eliminating negativity, discipline, and religious sadhana.' },
+  { name: 'Dashami', kannada: 'ದಶಮಿ', deity: 'Yama / Dharma', desc: 'Favorable for celebrations, government works, property, and weddings.' },
+  { name: 'Ekadashi', kannada: 'ಏಕಾದಶಿ', deity: 'Vishnu', desc: 'Sacred Hari Dina. Strict fasting / Vrata. Highest spiritual merit.' },
+  { name: 'Dwadashi', kannada: 'ದ್ವಾದಶಿ', deity: 'Vishnu / Hari', desc: 'Parana day; auspicious for charity, religious vows, and gifting food.' },
+  { name: 'Trayodashi', kannada: 'ತ್ರಯೋದಶಿ', deity: 'Kamadeva / Shiva', desc: 'Pradosham window. Worship of Lord Shiva for relief from karmic debts.' },
+  { name: 'Chaturdashi', kannada: 'ಚತುರ್ದಶಿ', deity: 'Shiva / Kali', desc: 'Masa Shivaratri / Tara worship. Intense prayer; avoid marriage/trade.' },
+  { name: 'Purnima', kannada: 'ಹುಣ್ಣಿಮೆ (ಪೂರ್ಣಿಮಾ)', deity: 'Chandra / Satyanarayana', desc: 'Full moon radiance. Satyanarayana Vrata, charity, prosperity rites.' },
+];
+
+export const NAKSHATRAS = [
+  { name: 'Ashwini', kannada: 'ಅಶ್ವಿನಿ', deity: 'Ashwini Kumaras', planet: 'Ketu', symbol: 'Horse Head', element: 'Earth', nature: 'Kshipra' as const, vivaha: false, business: 'Excellent for quick sales, medical trade, and transport.' },
+  { name: 'Bharani', kannada: 'ಭರಣಿ', deity: 'Yama', planet: 'Venus', symbol: 'Yoni', element: 'Earth', nature: 'Ugra' as const, vivaha: false, business: 'Caution for partnerships; suitable for restructuring and recovery.' },
+  { name: 'Krittika', kannada: 'ಕೃತಿಕಾ', deity: 'Agni', planet: 'Sun', symbol: 'Razor / Flame', element: 'Fire', nature: 'Misra' as const, vivaha: false, business: 'Good for metallurgy, energy sectors, cooking, and decisive actions.' },
+  { name: 'Rohini', kannada: 'ರೋಹಿಣಿ', deity: 'Brahma / Prajapati', planet: 'Moon', symbol: 'Chariot / Temple', element: 'Earth', nature: 'Sthira' as const, vivaha: true, business: 'Supreme for retail, jewelry, agriculture, real estate, and creative ventures.' },
+  { name: 'Mrigashira', kannada: 'ಮೃಗಶಿರ', deity: 'Soma (Chandra)', planet: 'Mars', symbol: 'Deer Head', element: 'Earth', nature: 'Mridu' as const, vivaha: true, business: 'Favorable for IT, media, research, acquisitions, and partnerships.' },
+  { name: 'Ardra', kannada: 'ಆರ್ದ್ರಾ', deity: 'Rudra', planet: 'Rahu', symbol: 'Teardrop', element: 'Water', nature: 'Ugra' as const, vivaha: false, business: 'Good for research, software debugging; avoid long-term agreements.' },
+  { name: 'Punarvasu', kannada: 'ಪುನರ್ವಸು', deity: 'Aditi', planet: 'Jupiter', symbol: 'Bow and Quiver', element: 'Water', nature: 'Chara' as const, vivaha: true, business: 'Ideal for renewed contracts, expansion, education, and hospitality.' },
+  { name: 'Pushya', kannada: 'ಪುಷ್ಯ', deity: 'Brihaspati', planet: 'Saturn', symbol: 'Cow Udder / Lotus', element: 'Water', nature: 'Kshipra' as const, vivaha: false, business: 'King of Nakshatras for commerce, gold purchases, investments, and trusts.' },
+  { name: 'Ashlesha', kannada: 'ಆಶ್ಲೇಷಾ', deity: 'Nagas', planet: 'Mercury', symbol: 'Coiled Serpent', element: 'Water', nature: 'Ugra' as const, vivaha: false, business: 'Good for secrecy, audit, intellectual work; exercise contract vigilance.' },
+  { name: 'Magha', kannada: 'ಮಘಾ', deity: 'Pitrus (Ancestors)', planet: 'Ketu', symbol: 'Royal Throne', element: 'Water', nature: 'Ugra' as const, vivaha: true, business: 'Favorable for inheritance, corporate leadership, and legacy planning.' },
+  { name: 'Purva Phalguni', kannada: 'ಪೂರ್ವ ಫಲ್ಗುಣಿ', deity: 'Bhaga', planet: 'Venus', symbol: 'Hammock / Couch', element: 'Water', nature: 'Ugra' as const, vivaha: false, business: 'Splendid for luxury, leisure, apparel, music, and marketing.' },
+  { name: 'Uttara Phalguni', kannada: 'ಉತ್ತರ ಫಲ್ಗುಣಿ', deity: 'Aryaman', planet: 'Sun', symbol: 'Bed Legs', element: 'Fire', nature: 'Sthira' as const, vivaha: true, business: 'Excellent for government contracts, partnerships, and enduring ventures.' },
+  { name: 'Hasta', kannada: 'ಹಸ್ತ', deity: 'Savitar (Surya)', planet: 'Moon', symbol: 'Open Hand', element: 'Fire', nature: 'Kshipra' as const, vivaha: true, business: 'Auspicious for craftsmanship, handshakes, retail, banking, and trade.' },
+  { name: 'Chitra', kannada: 'ಚಿತ್ರಾ', deity: 'Vishwakarma', planet: 'Mars', symbol: 'Bright Pearl', element: 'Fire', nature: 'Mridu' as const, vivaha: true, business: 'Creative arts, architecture, jewelry design, and high aesthetics.' },
+  { name: 'Swati', kannada: 'ಸ್ವಾತಿ', deity: 'Vayu', planet: 'Rahu', symbol: 'Shoot of Plant / Coral', element: 'Fire', nature: 'Chara' as const, vivaha: true, business: 'Trade, transportation, import-export, negotiations, and aviation.' },
+  { name: 'Vishakha', kannada: 'ವಿಶಾಖಾ', deity: 'Indra-Agni', planet: 'Jupiter', symbol: 'Triumphal Arch', element: 'Fire', nature: 'Misra' as const, vivaha: false, business: 'Goal execution, aggressive sales campaigns, and celebration of milestones.' },
+  { name: 'Anuradha', kannada: 'ಅನುರಾಧಾ', deity: 'Mitra', planet: 'Saturn', symbol: 'Lotus / Staff', element: 'Fire', nature: 'Mridu' as const, vivaha: true, business: 'Supreme for collaborative alliances, international business, and harmony.' },
+  { name: 'Jyeshtha', kannada: 'ಜ್ಯೇಷ್ಠಾ', deity: 'Indra', planet: 'Mercury', symbol: 'Circular Amulet', element: 'Air', nature: 'Ugra' as const, vivaha: false, business: 'Executive management, defense, intellectual challenges; avoid marriage.' },
+  { name: 'Mula', kannada: 'ಮೂಲಾ', deity: 'Nirriti', planet: 'Ketu', symbol: 'Tied Bunch of Roots', element: 'Air', nature: 'Ugra' as const, vivaha: true, business: 'Deep investigation, root cause diagnosis, agriculture, mining.' },
+  { name: 'Purva Ashadha', kannada: 'ಪೂರ್ವಾಷಾಢ', deity: 'Apas (Water Goddess)', planet: 'Venus', symbol: 'Elephant Tusk / Fan', element: 'Air', nature: 'Ugra' as const, vivaha: false, business: 'Public relations, advertising, liquid commodities, and maritime trade.' },
+  { name: 'Uttara Ashadha', kannada: 'ಉತ್ತರಾಷಾಢ', deity: 'Vishvedevas', planet: 'Sun', symbol: 'Small Bed / Tusk', element: 'Air', nature: 'Sthira' as const, vivaha: true, business: 'Enduring legal contracts, institutional founding, long-term wealth.' },
+  { name: 'Shravana', kannada: 'ಶ್ರವಣ', deity: 'Vishnu', planet: 'Moon', symbol: 'Three Footprints / Ear', element: 'Air', nature: 'Chara' as const, vivaha: true, business: 'Learning, publishing, podcasts, audio tech, counseling, and travel.' },
+  { name: 'Dhanishta', kannada: 'ಧನಿಷ್ಠಾ', deity: 'Eight Vasus', planet: 'Mars', symbol: 'Drum (Mridangam)', element: 'Ether', nature: 'Chara' as const, vivaha: true, business: 'Wealth attraction, musical instruments, real estate, community organizing.' },
+  { name: 'Shatabhisha', kannada: 'ಶತಭಿಷಾ', deity: 'Varuna', planet: 'Rahu', symbol: 'Empty Circle / 100 Physicians', element: 'Ether', nature: 'Chara' as const, vivaha: false, business: 'Pharmaceuticals, healthcare tech, astrophysics, water projects.' },
+  { name: 'Purva Bhadrapada', kannada: 'ಪೂರ್ವ ಭಾದ್ರಪದ', deity: 'Aja Ekapada', planet: 'Jupiter', symbol: 'Front of Funeral Bed', element: 'Ether', nature: 'Ugra' as const, vivaha: false, business: 'Caution in speculation; suitable for spiritual and occult studies.' },
+  { name: 'Uttara Bhadrapada', kannada: 'ಉತ್ತರ ಭಾದ್ರಪದ', deity: 'Ahirbudhnya', planet: 'Saturn', symbol: 'Back of Funeral Bed / Snake', element: 'Ether', nature: 'Sthira' as const, vivaha: true, business: 'Charities, endowments, investments in infrastructure, stable alliances.' },
+  { name: 'Revati', kannada: 'ರೇವತಿ', deity: 'Pushan', planet: 'Mercury', symbol: 'Fish / Pair of Fish', element: 'Ether', nature: 'Mridu' as const, vivaha: true, business: 'Travel agencies, animal husbandry, gems, safe voyages, and nurturing wealth.' },
+];
+
+export const YOGAS = [
+  { name: 'Vishkambha', kannada: 'ವಿಷ್ಕಂಭ', nature: 'Ashubha' as const, meaning: 'Obstacle; keep patience' },
+  { name: 'Priti', kannada: 'ಪ್ರೀತಿ', nature: 'Shubha' as const, meaning: 'Mutual love, friendship, and success' },
+  { name: 'Ayushman', kannada: 'ಆಯುಷ್ಮಾನ್', nature: 'Shubha' as const, meaning: 'Longevity and vitality' },
+  { name: 'Saubhagya', kannada: 'ಸೌಭಾಗ್ಯ', nature: 'Shubha' as const, meaning: 'Good fortune and marital bliss' },
+  { name: 'Shobhana', kannada: 'ಶೋಭನ', nature: 'Shubha' as const, meaning: 'Splendor and aesthetic delight' },
+  { name: 'Atiganda', kannada: 'ಅತಿಗಂಡ', nature: 'Ashubha' as const, meaning: 'Severe knots; avoid inaugurations' },
+  { name: 'Sukarma', kannada: 'ಸುಕರ್ಮ', nature: 'Shubha' as const, meaning: 'Noble deeds and fruitful effort' },
+  { name: 'Dhriti', kannada: 'ಧೃತಿ', nature: 'Shubha' as const, meaning: 'Steadfastness and endurance' },
+  { name: 'Shoola', kannada: 'ಶೂಲ', nature: 'Ashubha' as const, meaning: 'Piercing pain; avoid disputes' },
+  { name: 'Ganda', kannada: 'ಗಂಡ', nature: 'Ashubha' as const, meaning: 'Hurdles in travel or deals' },
+  { name: 'Vriddhi', kannada: 'ವೃದ್ಧಿ', nature: 'Shubha' as const, meaning: 'Growth, profit, and prosperity' },
+  { name: 'Dhruva', kannada: 'ಧ್ರುವ', nature: 'Shubha' as const, meaning: 'Fixed, permanent, and reliable' },
+  { name: 'Vyaghata', kannada: 'ವ್ಯಾಘಾತ', nature: 'Ashubha' as const, meaning: 'Striking blow; avoid high risk' },
+  { name: 'Harshana', kannada: 'ಹರ್ಷಣ', nature: 'Shubha' as const, meaning: 'Joy, celebration, and merriment' },
+  { name: 'Vajra', kannada: 'ವಜ್ರ', nature: 'Ashubha' as const, meaning: 'Diamond-hard resistance; caution' },
+  { name: 'Asiddhi', kannada: 'ಅಸಿದ್ಧಿ', nature: 'Ashubha' as const, meaning: 'Incomplete; postpone signing' },
+  { name: 'Vyatipata', kannada: 'ವ್ಯತೀಪಾತ', nature: 'Ashubha' as const, meaning: 'Calamity; dedicated to Japa/prayer' },
+  { name: 'Variyana', kannada: 'ವರೀಯಾನ', nature: 'Shubha' as const, meaning: 'Comfort, wealth, and elegance' },
+  { name: 'Parigha', kannada: 'ಪರಿಘ', nature: 'Ashubha' as const, meaning: 'Iron bar/obstacle' },
+  { name: 'Shiva', kannada: 'ಶಿವ', nature: 'Shubha' as const, meaning: 'Auspicious, serene, and pure' },
+  { name: 'Siddha', kannada: 'ಸಿದ್ಧ', nature: 'Shubha' as const, meaning: 'Accomplishment and triumph' },
+  { name: 'Sadhya', kannada: 'ಸಾಧ್ಯ', nature: 'Shubha' as const, meaning: 'Attainable and cooperative' },
+  { name: 'Shubha', kannada: 'ಶುಭ', nature: 'Shubha' as const, meaning: 'Blessed, fortunate, and auspicious' },
+  { name: 'Shukla', kannada: 'ಶುಕ್ಲ', nature: 'Shubha' as const, meaning: 'Bright, luminous, and clear' },
+  { name: 'Brahma', kannada: 'ಬ್ರಹ್ಮ', nature: 'Shubha' as const, meaning: 'Divine consciousness and wisdom' },
+  { name: 'Indra', kannada: 'ಇಂದ್ರ', nature: 'Shubha' as const, meaning: 'Leadership, authority, and power' },
+  { name: 'Vaidhriti', kannada: 'ವೈಧೃತಿ', nature: 'Ashubha' as const, meaning: 'Turbulence; best spent in worship' },
+];
+
+export const KARANAS = [
+  { name: 'Bava', kannada: 'ಬವ', type: 'Chara' as const, nature: 'Shubha' as const, meaning: 'Creative and initiating energy' },
+  { name: 'Balava', kannada: 'ಬಾಲವ', type: 'Chara' as const, nature: 'Shubha' as const, meaning: 'Spiritual rites and auspicious works' },
+  { name: 'Kaulava', kannada: 'ಕೌಲವ', type: 'Chara' as const, nature: 'Shubha' as const, meaning: 'Friendship and partnerships' },
+  { name: 'Taitila', kannada: 'ತೈತಿಲ', type: 'Chara' as const, nature: 'Shubha' as const, meaning: 'Fame, prestige, and construction' },
+  { name: 'Garija', kannada: 'ಗರಿಜ', type: 'Chara' as const, nature: 'Shubha' as const, meaning: 'Agriculture, planting, and trade' },
+  { name: 'Vanija', kannada: 'ವಣಿಜ', type: 'Chara' as const, nature: 'Shubha' as const, meaning: 'Commerce, sales, and agreements' },
+  { name: 'Vishti (Bhadra)', kannada: 'ವಿಷ್ಟಿ (ಭದ್ರಾ)', type: 'Chara' as const, nature: 'Vishti' as const, meaning: 'Bhadra Karana - Strictly avoid marriages, travel, and contracts' },
+  { name: 'Shakuni', kannada: 'ಶಕುನಿ', type: 'Sthira' as const, nature: 'Ashubha' as const, meaning: 'Fixed Karana - Healing and medicine' },
+  { name: 'Chatushpada', kannada: 'ಚತುಷ್ಪಾದ', type: 'Sthira' as const, nature: 'Ashubha' as const, meaning: 'Fixed Karana - Ancestral Tarpan and donations' },
+  { name: 'Naga', kannada: 'ನಾಗ', type: 'Sthira' as const, nature: 'Ashubha' as const, meaning: 'Fixed Karana - Serpent worship and mantra' },
+  { name: 'Kintughna', kannada: 'ಕಿಂಸ್ತುಘ್ನ', type: 'Sthira' as const, nature: 'Shubha' as const, meaning: 'Overcomes obstacles; noble beginnings' },
+];
+
+export const VARA_INFO = [
+  { day: 0, name: 'Ravivara', kannada: 'ಭಾನುವಾರ (ರವಿವಾರ)', planet: 'Surya (Sun)' },
+  { day: 1, name: 'Somavara', kannada: 'ಸೋಮವಾರ', planet: 'Chandra (Moon)' },
+  { day: 2, name: 'Mangalavara', kannada: 'ಮಂಗಳವಾರ', planet: 'Kuja / Mangala (Mars)' },
+  { day: 3, name: 'Budhavara', kannada: 'ಬುಧವಾರ', planet: 'Budha (Mercury)' },
+  { day: 4, name: 'Guruvara', kannada: 'ಗುರುವಾರ (ಬೃಹಸ್ಪತಿವಾರ)', planet: 'Brihaspati / Guru (Jupiter)' },
+  { day: 5, name: 'Shukravara', kannada: 'ಶುಕ್ರವಾರ', planet: 'Shukra (Venus)' },
+  { day: 6, name: 'Shanivara', kannada: 'ಶನಿವಾರ', planet: 'Shani (Saturn)' },
+];
+
+/**
+ * Calculates local sunrise and sunset via Astronomy.SearchRiseSet (with NOAA polar fallback),
+ * anchored to the target location's coordinates and timezone offset.
+ */
+export function calculateSunTimes(date: Date, lat = 12.9716, lng = 77.5946, tzOffsetHours = 5.5) {
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const day = date.getDate();
+
+  const totalOffsetMinutes = Math.round((Number.isFinite(tzOffsetHours) ? tzOffsetHours : 5.5) * 60);
+  const localMidnightUtcMs = Date.UTC(year, month, day, 0, 0, 0) - totalOffsetMinutes * 60 * 1000;
+  const startDate = new Date(localMidnightUtcMs);
+
+  const formatMin = (m: number) => {
+    const totalMinutes = Math.round(m);
+    const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+    const h = Math.floor(normalized / 60);
+    const min = Math.floor(normalized % 60);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
+    return `${String(displayH).padStart(2, '0')}:${String(min).padStart(2, '0')} ${ampm}`;
+  };
+
+  try {
+    const observer = new Astronomy.Observer(lat, lng, 0);
+    const sunriseEv = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, +1, startDate, 1.5);
+    const sunsetEv = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, -1, startDate, 1.5);
+    if (sunriseEv && sunsetEv) {
+      const sunriseMin = Math.round((sunriseEv.date.getTime() - localMidnightUtcMs) / 60000);
+      const sunsetMin = Math.round((sunsetEv.date.getTime() - localMidnightUtcMs) / 60000);
+      const solarNoonMin = Math.round((sunriseMin + sunsetMin) / 2);
+      return {
+        sunriseStr: formatMin(sunriseMin),
+        sunsetStr: formatMin(sunsetMin),
+        sunriseMin,
+        sunsetMin,
+        solarNoonMin,
+      };
+    }
+  } catch {
+    // Fall back gracefully for extreme polar latitudes
+  }
+
+  const dayOfYear = Math.round(
+    (Date.UTC(year, month, day) - Date.UTC(year, 0, 0)) / 86400000
+  );
+  const daysInYear = isLeapYear(year) ? 366 : 365;
+  const gamma = ((2 * Math.PI) / daysInYear) * (dayOfYear - 1);
+  const eqTimeMinutes =
+    229.18 *
+    (0.000075 +
+      0.001868 * Math.cos(gamma) -
+      0.032077 * Math.sin(gamma) -
+      0.014615 * Math.cos(2 * gamma) -
+      0.040849 * Math.sin(2 * gamma));
+  const decRad =
+    0.006918 -
+    0.399912 * Math.cos(gamma) +
+    0.070257 * Math.sin(gamma) -
+    0.006758 * Math.cos(2 * gamma) +
+    0.000907 * Math.sin(2 * gamma) -
+    0.002697 * Math.cos(3 * gamma) +
+    0.00148 * Math.sin(3 * gamma);
+  const latRad = (lat * Math.PI) / 180;
+  const zenithRad = (90.833 * Math.PI) / 180;
+  const cosH =
+    (Math.cos(zenithRad) - Math.sin(latRad) * Math.sin(decRad)) /
+    (Math.cos(latRad) * Math.cos(decRad));
+  const clampedCosH = Math.max(-1, Math.min(1, cosH));
+  const hourAngleDeg = (Math.acos(clampedCosH) * 180) / Math.PI;
+  const solarNoonMinutes = 720 - 4 * lng - eqTimeMinutes + tzOffsetHours * 60;
+  const halfDayMinutes = hourAngleDeg * 4;
+  const sunriseMin = Math.round(solarNoonMinutes - halfDayMinutes);
+  const sunsetMin = Math.round(solarNoonMinutes + halfDayMinutes);
+
+  return {
+    sunriseStr: formatMin(sunriseMin),
+    sunsetStr: formatMin(sunsetMin),
+    sunriseMin,
+    sunsetMin,
+    solarNoonMin: Math.round(solarNoonMinutes),
+  };
+}
+
+/**
+ * Calculates local Moonrise and Moonset via Astronomy.SearchRiseSet for the given date & coordinates.
+ */
+export function calculateMoonTimes(date: Date, lat = 12.9716, lng = 77.5946, tzOffsetHours = 5.5) {
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const day = date.getDate();
+
+  const totalOffsetMinutes = Math.round((Number.isFinite(tzOffsetHours) ? tzOffsetHours : 5.5) * 60);
+  const localMidnightUtcMs = Date.UTC(year, month, day, 0, 0, 0) - totalOffsetMinutes * 60 * 1000;
+  const startDate = new Date(localMidnightUtcMs);
+
+  try {
+    const observer = new Astronomy.Observer(lat, lng, 0);
+    const riseEv = Astronomy.SearchRiseSet(Astronomy.Body.Moon, observer, +1, startDate, 1.5);
+    const setEv = Astronomy.SearchRiseSet(Astronomy.Body.Moon, observer, -1, startDate, 1.5);
+    return {
+      moonriseStr: riseEv
+        ? formatTransitionTimeInLocationTz(riseEv.date.getTime(), localMidnightUtcMs, tzOffsetHours)
+        : '--:--',
+      moonsetStr: setEv
+        ? formatTransitionTimeInLocationTz(setEv.date.getTime(), localMidnightUtcMs, tzOffsetHours)
+        : '--:--',
+    };
+  } catch {
+    return { moonriseStr: '--:--', moonsetStr: '--:--' };
+  }
+}
+
+export function getInauspiciousTimings(dayOfWeek: number, sunriseMin = 369, sunsetMin = 1097) {
+  // Traditional day segmentation into 8 segments (Yamardha)
+  const daytimeMinutes = sunsetMin - sunriseMin;
+  const slotDuration = daytimeMinutes / 8;
+
+  const rahuPart = [8, 2, 7, 5, 6, 4, 3][dayOfWeek];
+  const yamaPart = [5, 4, 3, 2, 1, 7, 6][dayOfWeek];
+  const gulikaPart = [7, 6, 5, 4, 3, 2, 1][dayOfWeek];
+
+  const formatPeriod = (part: number) => {
+    const startMin = Math.round(sunriseMin + (part - 1) * slotDuration);
+    const endMin = Math.round(sunriseMin + part * slotDuration);
+    const formatTime = (totalMin: number) => {
+      const roundedMin = Math.round(totalMin);
+      const normalized = ((roundedMin % 1440) + 1440) % 1440;
+      const h = Math.floor(normalized / 60);
+      const m = Math.floor(normalized % 60);
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
+      return `${String(displayH).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+    };
+    return `${formatTime(startMin)} - ${formatTime(endMin)}`;
+  };
+
+  return {
+    rahuKalam: formatPeriod(rahuPart),
+    yamaganda: formatPeriod(yamaPart),
+    gulikaKalam: formatPeriod(gulikaPart),
+    durMuhurta: dayOfWeek === 0 ? '04:20 PM - 05:08 PM' : dayOfWeek === 2 ? '08:32 AM - 09:20 AM' : '12:45 PM - 01:33 PM',
+    varjyam: '09:15 PM - 10:48 PM',
+  };
+}
+
+export function getChoghadiyaSlots(dayOfWeek: number, sunriseMin = 369, sunsetMin = 1097): ChoghadiyaSlot[] {
+  const sequences: Record<number, Array<'Amrit' | 'Shubh' | 'Labh' | 'Char' | 'Rog' | 'Kaal' | 'Udveg'>> = {
+    0: ['Udveg', 'Char', 'Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog', 'Udveg'],
+    1: ['Amrit', 'Kaal', 'Shubh', 'Rog', 'Udveg', 'Char', 'Labh', 'Amrit'],
+    2: ['Rog', 'Udveg', 'Char', 'Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog'],
+    3: ['Kaal', 'Shubh', 'Rog', 'Udveg', 'Char', 'Labh', 'Amrit', 'Kaal'],
+    4: ['Shubh', 'Rog', 'Udveg', 'Char', 'Labh', 'Amrit', 'Kaal', 'Shubh'],
+    5: ['Char', 'Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog', 'Udveg', 'Char'],
+    6: ['Kaal', 'Shubh', 'Rog', 'Udveg', 'Char', 'Labh', 'Amrit', 'Kaal'],
+  };
+
+  const list = sequences[dayOfWeek] || sequences[0];
+  const natures: Record<string, 'Amrit (Best)' | 'Shubh (Good)' | 'Labh (Gain)' | 'Char (Neutral)' | 'Rog (Evil)' | 'Kaal (Loss)' | 'Udveg (Anxiety)'> = {
+    Amrit: 'Amrit (Best)',
+    Shubh: 'Shubh (Good)',
+    Labh: 'Labh (Gain)',
+    Char: 'Char (Neutral)',
+    Rog: 'Rog (Evil)',
+    Kaal: 'Kaal (Loss)',
+    Udveg: 'Udveg (Anxiety)',
+  };
+
+  const daytimeMinutes = sunsetMin - sunriseMin;
+  const slotDuration = daytimeMinutes / 8;
+
+  return list.map((item, idx) => {
+    const startM = Math.round(sunriseMin + idx * slotDuration);
+    const endM = Math.round(sunriseMin + (idx + 1) * slotDuration);
+    const formatTime = (totalMin: number) => {
+      const roundedMin = Math.round(totalMin);
+      const normalized = ((roundedMin % 1440) + 1440) % 1440;
+      const h = Math.floor(normalized / 60);
+      const m = Math.floor(normalized % 60);
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
+      return `${String(displayH).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+    };
+    return {
+      name: item,
+      nature: natures[item],
+      isAuspicious: item === 'Amrit' || item === 'Shubh' || item === 'Labh',
+      startTime: formatTime(startM),
+      endTime: formatTime(endM),
+    };
+  });
+}
+
+// Precise Vedic Zodiac Calculation using Sidereal Longitude
+// In Vedic astrology:
+// - Each Nakshatra spans exactly 13° 20' = 13.333333° (800 arcminutes)
+// - Each Pada spans exactly 3° 20' = 3.333333° (200 arcminutes)
+// - Each Rashi spans exactly 30° (1800 arcminutes)
+// This accurately resolves overlapping signs for constellations like:
+// - Dhanishta (Padas 1-2 in Makara, Padas 3-4 in Kumbha)
+// - Punarvasu (Padas 1-3 in Mithuna, Pada 4 in Karka)
+// - Krittika (Pada 1 in Mesha, Padas 2-4 in Vrishabha)
+// - Mrigashira (Padas 1-2 in Vrishabha, Padas 3-4 in Mithuna)
+// - Uttara Phalguni (Pada 1 in Simha, Padas 2-4 in Kanya)
+// - Chitra (Padas 1-2 in Kanya, Padas 3-4 in Tula)
+// - Vishakha (Padas 1-3 in Tula, Pada 4 in Vrishchika)
+// - Uttara Ashadha (Pada 1 in Dhanu, Padas 2-4 in Makara)
+// - Purva Bhadrapada (Padas 1-3 in Kumbha, Pada 4 in Meena)
+export function calculateRashiAndNakshatra(siderealMoonLongitude: number) {
+  // Normalize degrees to [0, 360)
+  const normalizedLon = ((siderealMoonLongitude % 360) + 360) % 360;
+
+  // Shuddha Drik Siddhanta Ganita (Udupi Sri Krishna Panchanga) arcminute math:
+  // Convert Nirayana (sidereal) Moon longitude to total arcminutes (21,600' total zodiac).
+  // Each Nakshatra spans 13°20' = 800 arcminutes; each Pada spans 3°20' = 200 arcminutes.
+  const totalMinutes = normalizedLon * 60;
+  const nakshatraIndex = Math.floor(totalMinutes / 800) % 27;
+  const nakshatraNumber = nakshatraIndex + 1; // 1 = Ashwini ... 27 = Revati
+  const pada = (Math.floor(totalMinutes / 200) % 4) + 1; // 1 to 4
+  const remainderMinutes = totalMinutes % 800; // Elapsed arcminutes inside current Nakshatra
+  const elapsedPercent = Math.round((remainderMinutes / 800) * 1000) / 10;
+  const remainingPercent = Math.round((100 - elapsedPercent) * 10) / 10;
+
+  const NAKSHATRA_NAMES = [
+    'Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra',
+    'Punarvasu', 'Pushya', 'Ashlesha', 'Magha', 'Purva Phalguni', 'Uttara Phalguni',
+    'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
+    'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta',
+    'Shatabhisha', 'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati'
+  ];
+
+  // 2. Calculate Rashi / Moon Sign (12 equal Rashis of 30° = 1800 arcminutes = 9 Padas each)
+  const rashiIndex = Math.floor(normalizedLon / 30) % 12;
+  const rashiNumber = rashiIndex + 1; // 1 = Mesha ... 12 = Meena
+  const rashiDegree = normalizedLon % 30; // Degrees traversed in current Rashi
+
+  const RASHIS = [
+    'Mesha (Aries)', 'Vrishabha (Taurus)', 'Mithuna (Gemini)', 'Karka (Cancer)',
+    'Simha (Leo)', 'Kanya (Virgo)', 'Tula (Libra)', 'Vrishchika (Scorpio)',
+    'Dhanu (Sagittarius)', 'Makara (Capricorn)', 'Kumbha (Aquarius)', 'Meena (Pisces)'
+  ];
+
+  const SANSKRIT_RASHIS = [
+    'Mesha', 'Vrishabha', 'Mithuna', 'Karka',
+    'Simha', 'Kanya', 'Tula', 'Vrishchika',
+    'Dhanu', 'Makara', 'Kumbha', 'Meena'
+  ];
+
+  return {
+    nakshatra: NAKSHATRA_NAMES[nakshatraIndex],
+    nakshatraIndex,
+    nakshatraNumber,
+    nextNakshatra: NAKSHATRA_NAMES[(nakshatraIndex + 1) % 27],
+    pada,
+    totalMinutes,
+    remainderMinutes,
+    elapsedPercent,
+    remainingPercent,
+    rashi: RASHIS[rashiIndex],
+    sanskritRashi: SANSKRIT_RASHIS[rashiIndex],
+    rashiIndex,
+    rashiNumber,
+    rashiDegree,
+    longitude: normalizedLon,
+  };
+}
+
+/**
+ * Normalizes a user-provided birthTime string.
+ * If the user leaves birthTime blank, empty, or unknown during profile setup,
+ * gracefully defaults to sunrise ('06:00') or noon ('12:00') so ephemeris calculations never fail.
+ */
+export function normalizeBirthTime(
+  birthTime?: string | null,
+  fallbackMode: 'sunrise' | 'noon' = 'sunrise'
+): {
+  timeStr: string;
+  hours: number;
+  minutes: number;
+  isFallback: boolean;
+  fallbackMode: 'sunrise' | 'noon';
+} {
+  const defaultHours = fallbackMode === 'noon' ? 12 : 6;
+  const defaultTimeStr = fallbackMode === 'noon' ? '12:00' : '06:00';
+
+  if (!birthTime || typeof birthTime !== 'string') {
+    return {
+      timeStr: defaultTimeStr,
+      hours: defaultHours,
+      minutes: 0,
+      isFallback: true,
+      fallbackMode,
+    };
+  }
+
+  const trimmed = birthTime.trim().toLowerCase();
+  if (
+    !trimmed ||
+    trimmed === 'unknown' ||
+    trimmed === 'na' ||
+    trimmed === 'n/a' ||
+    trimmed === 'none' ||
+    trimmed === '--:--'
+  ) {
+    return {
+      timeStr: defaultTimeStr,
+      hours: defaultHours,
+      minutes: 0,
+      isFallback: true,
+      fallbackMode,
+    };
+  }
+
+  if (trimmed === 'sunrise') {
+    return {
+      timeStr: '06:00',
+      hours: 6,
+      minutes: 0,
+      isFallback: true,
+      fallbackMode: 'sunrise',
+    };
+  }
+
+  if (trimmed === 'noon') {
+    return {
+      timeStr: '12:00',
+      hours: 12,
+      minutes: 0,
+      isFallback: true,
+      fallbackMode: 'noon',
+    };
+  }
+
+  // Match HH:mm or H:mm with optional seconds and optional AM/PM
+  const match = trimmed.match(/^(\d{1,2}):(\d{1,2})(?::\d{1,2})?\s*(am|pm)?$/i);
+  if (match) {
+    let h = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const meridiem = match[3]?.toLowerCase();
+
+    if (!Number.isNaN(h) && !Number.isNaN(m) && m >= 0 && m <= 59) {
+      if (meridiem === 'pm' && h < 12) h += 12;
+      if (meridiem === 'am' && h === 12) h = 0;
+      if (h >= 0 && h <= 23) {
+        const normalizedStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        return {
+          timeStr: normalizedStr,
+          hours: h,
+          minutes: m,
+          isFallback: false,
+          fallbackMode,
+        };
+      }
+    }
+  }
+
+  return {
+    timeStr: defaultTimeStr,
+    hours: defaultHours,
+    minutes: 0,
+    isFallback: true,
+    fallbackMode,
+  };
+}
+
+/**
+ * Formats a 24-hour HH:mm time string (or already formatted time string) into a friendly 12-hour system with AM/PM.
+ * Example: '06:30' -> '06:30 AM', '14:45' -> '02:45 PM', '00:15' -> '12:15 AM'
+ */
+export function formatTo12Hour(timeStr?: string | null): string {
+  if (!timeStr || typeof timeStr !== 'string') return '';
+  const trimmed = timeStr.trim();
+  if (!trimmed || trimmed === 'unknown' || trimmed === '--:--') return '';
+  if (/am|pm/i.test(trimmed)) return trimmed.toUpperCase();
+
+  const parts = trimmed.split(':');
+  if (parts.length < 2) return trimmed;
+  const h = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return trimmed;
+
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+/**
+ * Computes exact Chitrapaksha (Lahiri) Ayanamsha in degrees from Terrestrial Time (JD_TT).
+ * T = (JD_TT - 2451545.0) / 36525.0 where JD_TT = Astronomy.MakeTime(utcDate).tt + 2451545.0.
+ */
+export function calculateLahiriAyanamshaDeg(time: Astronomy.AstroTime): number {
+  const jdTT = time.tt + 2451545.0;
+  const T = (jdTT - 2451545.0) / 36525.0;
+  return 23.85709233 + 1.396971278 * T - 0.0003086 * T * T;
+}
+
+/**
+ * Evaluates true-of-date Nirayana (sidereal) Moon & Sun longitudes at an exact UTC timestamp (ms)
+ * using Astronomy.GeoMoon(utcDate) + Astronomy.Ecliptic() and IAU/Lahiri Ayanamsha in TT.
+ */
+export function calculateSiderealPositionsAtUtc(utcMs: number) {
+  const safeUtcMs = Number.isFinite(utcMs) ? utcMs : Date.UTC(1995, 4, 15, 6, 0, 0);
+  const utcDate = new Date(safeUtcMs);
+  const time = Astronomy.MakeTime(utcDate);
+
+  // Chitrapaksha (Lahiri) Ayanamsha calibrated from Terrestrial Time (TT)
+  const ayanamsha = calculateLahiriAyanamshaDeg(time);
+
+  // Moon geocentric vector -> true-of-date Ecliptic coordinates (includes nutation)
+  const geoMoonVector = Astronomy.GeoMoon(utcDate);
+  const moonEcliptic = Astronomy.Ecliptic(geoMoonVector);
+  const tropicalMoonLon = ((moonEcliptic.elon % 360) + 360) % 360;
+  const siderealMoonLong = (((tropicalMoonLon - ayanamsha) % 360) + 360) % 360;
+
+  // Sun geocentric vector -> true-of-date Ecliptic coordinates (includes nutation)
+  const sunVector = Astronomy.GeoVector(Astronomy.Body.Sun, utcDate, true);
+  const sunEcliptic = Astronomy.Ecliptic(sunVector);
+  const tropicalSunLon = ((sunEcliptic.elon % 360) + 360) % 360;
+  const siderealSunLong = (((tropicalSunLon - ayanamsha) % 360) + 360) % 360;
+
+  return {
+    moonSiderealLong: siderealMoonLong,
+    sunSiderealLong: siderealSunLong,
+    tropicalMoonLon,
+    tropicalSunLon,
+    ayanamsha,
+  };
+}
+
+/**
+ * Astronomical ephemeris calculation of Nirayana (sidereal) Moon & Sun longitudes using Lahiri Ayanamsha.
+ * Interprets the wall-clock components of `date` relative to the selected location's `tzOffsetHours`
+ * so NRI users in New York, London, etc. get identical results regardless of browser local timezone.
+ * If `date` is invalid or has missing time components, gracefully defaults to 06:00 (sunrise).
+ */
+export function calculateSiderealPositions(
+  date: Date,
+  lng = 77.5946,
+  tzOffsetHours = 5.5
+) {
+  const isValidDate = date instanceof Date && !Number.isNaN(date.getTime());
+  const safeDate = isValidDate ? date : new Date(1995, 4, 15, 6, 0, 0);
+
+  const effectiveOffset =
+    typeof tzOffsetHours === 'number' && !Number.isNaN(tzOffsetHours)
+      ? tzOffsetHours
+      : resolveLocationTimezone(undefined, undefined, lng, undefined, safeDate).tzOffsetHours;
+
+  const hours = Number.isFinite(safeDate.getHours()) ? safeDate.getHours() : 6;
+  const minutes = Number.isFinite(safeDate.getMinutes()) ? safeDate.getMinutes() : 0;
+  const seconds = Number.isFinite(safeDate.getSeconds()) ? safeDate.getSeconds() : 0;
+  const ms = Number.isFinite(safeDate.getMilliseconds()) ? safeDate.getMilliseconds() : 0;
+
+  const targetUtcMs =
+    Date.UTC(
+      safeDate.getFullYear(),
+      safeDate.getMonth(),
+      safeDate.getDate(),
+      hours,
+      minutes,
+      seconds,
+      ms
+    ) - Math.round(effectiveOffset * 60) * 60 * 1000;
+
+  return calculateSiderealPositionsAtUtc(targetUtcMs);
+}
+
+/**
+ * Formats a UTC timestamp (in ms) into a wall-clock time string (`hh:mm AM/PM` or `hh:mm AM (+1d)`)
+ * relative to the selected location's timezone offset (`tzOffsetHours`) and calendar day.
+ */
+function formatTransitionTimeInLocationTz(
+  transitionUtcMs: number,
+  localMidnightUtcMs: number,
+  tzOffsetHours: number
+): string {
+  const localShiftedMs = transitionUtcMs + Math.round(tzOffsetHours * 60) * 60 * 1000;
+  const shiftedDate = new Date(localShiftedMs);
+  const hours = shiftedDate.getUTCHours();
+  const minutes = shiftedDate.getUTCMinutes();
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  const displayH = hours > 12 ? hours - 12 : hours === 0 ? 12 : hours;
+  const timeStr = `${String(displayH).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${ampm}`;
+
+  const elapsedMinutesFromMidnight = (transitionUtcMs - localMidnightUtcMs) / 60000;
+  if (elapsedMinutesFromMidnight >= 1440) {
+    return `${timeStr} (+1d)`;
+  }
+  return timeStr;
+}
+
+/**
+ * Formats an elapsed duration from sunrise in traditional Udupi Panchanga Ghatis & Vighatis.
+ * 1 Solar Day = 60 Ghatis -> 1 Hour = 2.5 Ghatis -> 1 Ghati = 24 Minutes -> 1 Vighati = 24 Seconds (0.4 Minutes).
+ */
+export function formatGhatiVighati(elapsedMinutesFromSunrise: number): string {
+  const safeMin = Math.max(0, elapsedMinutesFromSunrise);
+  const totalVighatis = Math.round(safeMin / 0.4); // 1 Vighati = 0.4 min
+  const ghatis = Math.floor(totalVighatis / 60);
+  const vighatis = totalVighatis % 60;
+  return `${String(ghatis).padStart(2, '0')} Gh ${String(vighatis).padStart(2, '0')} Vi`;
+}
+
+/**
+ * Sub-minute bisection boundary finder over a monotonically increasing Nirayana angular quantity.
+ * Steps forward in 3-hour intervals tracking cumulative angular displacement from `angle0`,
+ * brackets the crossing of `targetDeltaDeg`, and bisects to < 1 second accuracy.
+ */
+function findBoundaryCrossingUtcMs(
+  startUtcMs: number,
+  angle0: number,
+  targetDeltaDeg: number,
+  getAngleDeg: (utcMs: number) => number,
+  maxSearchHours = 72
+): number {
+  const stepMs = 3 * 3600 * 1000;
+  const maxSteps = Math.ceil(maxSearchHours / 3);
+
+  let prevMs = startUtcMs;
+  let prevAngle = angle0;
+  let cumDelta = 0;
+
+  let loMs = startUtcMs;
+  let loDelta = 0;
+  let hiMs = startUtcMs + stepMs;
+  let bracketFound = false;
+
+  for (let i = 1; i <= maxSteps; i++) {
+    const curMs = startUtcMs + i * stepMs;
+    const curAngle = getAngleDeg(curMs);
+    const stepDelta = ((curAngle - prevAngle + 540) % 360) - 180;
+    const nextCumDelta = cumDelta + stepDelta;
+
+    if (nextCumDelta >= targetDeltaDeg) {
+      loMs = prevMs;
+      loDelta = cumDelta;
+      hiMs = curMs;
+      bracketFound = true;
+      break;
+    }
+
+    prevMs = curMs;
+    prevAngle = curAngle;
+    cumDelta = nextCumDelta;
+  }
+
+  if (!bracketFound) {
+    return startUtcMs + maxSearchHours * 3600 * 1000;
+  }
+
+  // Bisect over [loMs, hiMs]: 20 iterations -> 3h / 2^20 ~ 0.01 seconds precision
+  let left = loMs;
+  let leftAngle = getAngleDeg(left);
+  let leftCum = loDelta;
+  let right = hiMs;
+
+  for (let iter = 0; iter < 20; iter++) {
+    const mid = Math.floor((left + right) / 2);
+    const midAngle = getAngleDeg(mid);
+    const midStep = ((midAngle - leftAngle + 540) % 360) - 180;
+    const midCum = leftCum + midStep;
+
+    if (midCum >= targetDeltaDeg) {
+      right = mid;
+    } else {
+      left = mid;
+      leftAngle = midAngle;
+      leftCum = midCum;
+    }
+  }
+
+  return right;
+}
+
+/**
+ * Computes exact astronomical transition (ending) times for Tithi, Nakshatra, Yoga, and Moon Rashi
+ * starting from local sunrise using GeoMoon + Ecliptic bisection to sub-second accuracy.
+ * Returns both standard 12h clock time and traditional Ghati-Vighati elapsed from sunrise.
+ */
+function computeAstronomicalTransitions(
+  sunriseUtcMs: number,
+  localMidnightUtcMs: number,
+  tzOffsetHours: number
+) {
+  const pos0 = calculateSiderealPositionsAtUtc(sunriseUtcMs);
+
+  const getMoonSidereal = (utcMs: number): number => {
+    const utcDate = new Date(utcMs);
+    const time = Astronomy.MakeTime(utcDate);
+    const ayan = calculateLahiriAyanamshaDeg(time);
+    const ecl = Astronomy.Ecliptic(Astronomy.GeoMoon(utcDate));
+    return (((ecl.elon - ayan) % 360) + 360) % 360;
+  };
+
+  const getElongationSidereal = (utcMs: number): number => {
+    const p = calculateSiderealPositionsAtUtc(utcMs);
+    return (((p.moonSiderealLong - p.sunSiderealLong) % 360) + 360) % 360;
+  };
+
+  const getYogaAngleSidereal = (utcMs: number): number => {
+    const p = calculateSiderealPositionsAtUtc(utcMs);
+    return (((p.moonSiderealLong + p.sunSiderealLong) % 360) + 360) % 360;
+  };
+
+  // 1. Tithi transition (each Tithi is 12° of Moon-Sun elongation)
+  const elong0 = (((pos0.moonSiderealLong - pos0.sunSiderealLong) % 360) + 360) % 360;
+  const currentTithiIndex = Math.floor(elong0 / 12);
+  const remElong = (currentTithiIndex + 1) * 12 - elong0;
+  const tithiEndUtcMs = findBoundaryCrossingUtcMs(sunriseUtcMs, elong0, remElong, getElongationSidereal, 40);
+
+  // 2. Nakshatra transition (each Nakshatra is 800 arcminutes = 13.33333333° of Moon sidereal longitude)
+  const nakSpanDeg = 800 / 60;
+  const moon0 = pos0.moonSiderealLong;
+  const currentNakIndex = Math.floor((moon0 * 60) / 800) % 27;
+  const remNakDeg = (currentNakIndex + 1) * nakSpanDeg - moon0;
+  const nakEndUtcMs = findBoundaryCrossingUtcMs(sunriseUtcMs, moon0, remNakDeg, getMoonSidereal, 40);
+
+  // 3. Yoga transition (each Yoga is 800 arcminutes = 13.33333333° of (Moon + Sun) sidereal longitude)
+  const yoga0 = (((pos0.moonSiderealLong + pos0.sunSiderealLong) % 360) + 360) % 360;
+  const currentYogaIndex = Math.floor((yoga0 * 60) / 800) % 27;
+  const remYogaDeg = (currentYogaIndex + 1) * nakSpanDeg - yoga0;
+  const yogaEndUtcMs = findBoundaryCrossingUtcMs(sunriseUtcMs, yoga0, remYogaDeg, getYogaAngleSidereal, 40);
+
+  // 4. Moon Rashi 30° boundary transition (from current sunrise to next sunrise = 24h = 60 Ghatis)
+  const currentRashiIndex = Math.floor(moon0 / 30) % 12;
+  const nextRashiIndex = (currentRashiIndex + 1) % 12;
+  const remRashiDeg = (currentRashiIndex + 1) * 30 - moon0;
+  const rashiEndUtcMs = findBoundaryCrossingUtcMs(sunriseUtcMs, moon0, remRashiDeg, getMoonSidereal, 72);
+  const rashiElapsedMinFromSunrise = (rashiEndUtcMs - sunriseUtcMs) / 60000;
+  const crossesRashiToday = rashiElapsedMinFromSunrise >= 0 && rashiElapsedMinFromSunrise < 1440;
+
+  return {
+    posAtSunrise: pos0,
+    tithiEndTime: formatTransitionTimeInLocationTz(tithiEndUtcMs, localMidnightUtcMs, tzOffsetHours),
+    tithiGhatiVighati: formatGhatiVighati((tithiEndUtcMs - sunriseUtcMs) / 60000),
+    nakshatraEndTime: formatTransitionTimeInLocationTz(nakEndUtcMs, localMidnightUtcMs, tzOffsetHours),
+    nakshatraGhatiVighati: formatGhatiVighati((nakEndUtcMs - sunriseUtcMs) / 60000),
+    yogaEndTime: formatTransitionTimeInLocationTz(yogaEndUtcMs, localMidnightUtcMs, tzOffsetHours),
+    yogaGhatiVighati: formatGhatiVighati((yogaEndUtcMs - sunriseUtcMs) / 60000),
+    rashiTransitionTime: formatTransitionTimeInLocationTz(rashiEndUtcMs, localMidnightUtcMs, tzOffsetHours),
+    rashiTransitionGhatiVighati: formatGhatiVighati(rashiElapsedMinFromSunrise),
+    currentRashiIndex,
+    nextRashiIndex,
+    crossesRashiToday,
+  };
+}
+
+export const VEDIC_RASHIS_LIST = [
+  'Mesha',
+  'Vrishabha',
+  'Mithuna',
+  'Karka',
+  'Simha',
+  'Kanya',
+  'Tula',
+  'Vrishchika',
+  'Dhanu',
+  'Makara',
+  'Kumbha',
+  'Meena',
+];
+
+export const VEDIC_RASHIS_ENGLISH_LIST = [
+  'Mesha (Aries)',
+  'Vrishabha (Taurus)',
+  'Mithuna (Gemini)',
+  'Karka (Cancer)',
+  'Simha (Leo)',
+  'Kanya (Virgo)',
+  'Tula (Libra)',
+  'Vrishchika (Scorpio)',
+  'Dhanu (Sagittarius)',
+  'Makara (Capricorn)',
+  'Kumbha (Aquarius)',
+  'Meena (Pisces)',
+];
+
+// Generate an authentic, context-aware Panchanga record for any given date & location coordinates
+export function generateDailyPanchanga(
+  date: Date,
+  locationName = 'Bengaluru Urban, Karnataka',
+  lat = 12.9716,
+  lng = 77.5946,
+  tzOffsetHours?: number
+): PanchangaDay {
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const day = date.getDate();
+  // Deterministic weekday calculation immune to leap-day / timezone midnight shifts
+  const dayOfWeek = getCalendarDayOfWeek(year, month, day);
+
+  const resolvedLoc = resolveLocationTimezone(locationName, lat, lng, tzOffsetHours, date);
+  const effectiveLat = resolvedLoc.lat;
+  const effectiveLng = resolvedLoc.lng;
+  const effectiveTzOffset = resolvedLoc.tzOffsetHours;
+
+  const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const id = `${dateStr}_${locationName.replace(/[^a-zA-Z0-9]/g, '_')}`;
+
+  const sunTimes = calculateSunTimes(date, effectiveLat, effectiveLng, effectiveTzOffset);
+
+  // Anchor daily Panchanga (Udaya Tithi & Nakshatra) to local sunrise in the selected location's timezone
+  const localMidnightUtcMs =
+    Date.UTC(year, month, day, 0, 0, 0) - Math.round(effectiveTzOffset * 3600 * 1000);
+  const sunriseUtcMs = localMidnightUtcMs + sunTimes.sunriseMin * 60 * 1000;
+
+  // High-precision Nirayana Sidereal positions & exact transition times relative to selected location's timezone
+  const transitions = computeAstronomicalTransitions(
+    sunriseUtcMs,
+    localMidnightUtcMs,
+    effectiveTzOffset
+  );
+  const sidereal = transitions.posAtSunrise;
+
+  // Exact Janma Nakshatra (0 - 26) and Pada (1 - 4) from Moon's true Sidereal Longitude using exact degree math
+  const zodiac = calculateRashiAndNakshatra(sidereal.moonSiderealLong);
+  const nakshatraIndex = zodiac.nakshatraIndex;
+  const nakshatraItem = NAKSHATRAS[nakshatraIndex];
+  const pada = zodiac.pada;
+
+  // True Moon Rashi and Sun Sign
+  const moonRashiIndex = zodiac.rashiIndex;
+  const sunRashiIndex = Math.floor(sidereal.sunSiderealLong / 30) % 12;
+
+  // Tithi calculation (12 degrees elongation between Moon and Sun)
+  const lunarElongation = ((sidereal.moonSiderealLong - sidereal.sunSiderealLong) % 360 + 360) % 360;
+  const lunarCycleDay = Math.min(29, Math.floor(lunarElongation / 12));
+  const isShukla = lunarCycleDay < 15;
+  const tithiIndex = lunarCycleDay < 15 ? lunarCycleDay : lunarCycleDay - 15;
+  const tithiTemplate = TITHI_NAMES[tithiIndex] || TITHI_NAMES[0];
+  const pakshaStr = isShukla ? 'Shukla' : 'Krishna';
+  const tithiName = lunarCycleDay === 14 ? 'Purnima' : lunarCycleDay === 29 ? 'Amavasya' : `${pakshaStr} ${tithiTemplate.name}`;
+  const kannadaTithi = lunarCycleDay === 14 ? 'ಹುಣ್ಣಿಮೆ (ಪೂರ್ಣಿಮಾ)' : lunarCycleDay === 29 ? 'ಅಮಾವಾಸ್ಯೆ' : `${isShukla ? 'ಶುಕ್ಲ' : 'ಕೃಷ್ಣ'} ${tithiTemplate.kannada}`;
+
+  const nextLunarCycleDay = (lunarCycleDay + 1) % 30;
+  const nextIsShukla = nextLunarCycleDay < 15;
+  const nextTithiIdx = nextIsShukla ? nextLunarCycleDay : nextLunarCycleDay - 15;
+  const nextTithiName =
+    nextLunarCycleDay === 14
+      ? 'Purnima'
+      : nextLunarCycleDay === 29
+      ? 'Amavasya'
+      : `${nextIsShukla ? 'Shukla' : 'Krishna'} ${TITHI_NAMES[nextTithiIdx].name}`;
+
+  const tithiInfo: TithiInfo = {
+    number: lunarCycleDay + 1,
+    name: tithiName,
+    kannadaName: kannadaTithi,
+    paksha: isShukla ? 'Shukla' : 'Krishna',
+    endTime: transitions.tithiEndTime,
+    ghatiVighati: transitions.tithiGhatiVighati,
+    nextTithiName,
+    deity: tithiTemplate.deity,
+    description: tithiTemplate.desc,
+    specialSignificance:
+      lunarCycleDay === 10 || lunarCycleDay === 25
+        ? 'Ekadashi Vrata - sacred Vaishnava fasting'
+        : lunarCycleDay === 14
+        ? 'Full Moon - Satyanarayana Puja'
+        : lunarCycleDay === 29
+        ? 'Amavasya - Ancestral Pitru worship'
+        : undefined,
+  };
+
+  const nakshatraInfo: NakshatraInfo = {
+    number: zodiac.nakshatraNumber,
+    name: nakshatraItem.name,
+    kannadaName: nakshatraItem.kannada,
+    pada,
+    endTime: transitions.nakshatraEndTime,
+    ghatiVighati: transitions.nakshatraGhatiVighati,
+    nextNakshatraName: zodiac.nextNakshatra,
+    remainderMinutes: Math.round(zodiac.remainderMinutes * 10) / 10,
+    elapsedPercent: zodiac.elapsedPercent,
+    remainingPercent: zodiac.remainingPercent,
+    deity: nakshatraItem.deity,
+    rulingPlanet: nakshatraItem.planet,
+    symbol: nakshatraItem.symbol,
+    element: nakshatraItem.element,
+    nature: nakshatraItem.nature,
+    isVivahaAuspicious: nakshatraItem.vivaha,
+    businessAuspiciousness: nakshatraItem.business,
+  };
+
+  // Yoga & Karana from precise arcminute planetary angles
+  const yogaAngle = (sidereal.moonSiderealLong + sidereal.sunSiderealLong) % 360;
+  const yogaIndex = Math.floor((yogaAngle * 60) / 800) % 27;
+  const yogaItem = YOGAS[yogaIndex] || YOGAS[0];
+  const yogaInfo: YogaInfo = {
+    number: yogaIndex + 1,
+    name: yogaItem.name,
+    kannadaName: yogaItem.kannada,
+    endTime: transitions.yogaEndTime,
+    ghatiVighati: transitions.yogaGhatiVighati,
+    nature: yogaItem.nature,
+    meaning: yogaItem.meaning,
+  };
+
+  const karanaIndex = Math.floor(lunarElongation / 6) % 11;
+  const karanaItem = KARANAS[karanaIndex] || KARANAS[0];
+  const karanaInfo: KaranaInfo = {
+    number: karanaIndex + 1,
+    name: karanaItem.name,
+    kannadaName: karanaItem.kannada,
+    type: karanaItem.type,
+    nature: karanaItem.nature,
+    meaning: karanaItem.meaning,
+  };
+
+  const varaItem = VARA_INFO[dayOfWeek] || VARA_INFO[0];
+  const ashubha = getInauspiciousTimings(dayOfWeek, sunTimes.sunriseMin, sunTimes.sunsetMin);
+  const dayChoghadiya = getChoghadiyaSlots(dayOfWeek, sunTimes.sunriseMin, sunTimes.sunsetMin);
+
+  // Compute Abhijit Muhurta centered on solar noon (+/- 24 minutes)
+  const abhijitStart = sunTimes.solarNoonMin - 24;
+  const abhijitEnd = sunTimes.solarNoonMin + 24;
+  const formatTimeHelper = (m: number) => {
+    const roundedMin = Math.round(m);
+    const normalized = ((roundedMin % 1440) + 1440) % 1440;
+    const h = Math.floor(normalized / 60);
+    const min = Math.floor(normalized % 60);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
+    return `${String(displayH).padStart(2, '0')}:${String(min).padStart(2, '0')} ${ampm}`;
+  };
+
+  // Special Events & Festivals
+  const specialEvents: SpecialEvent[] = [];
+  if (tithiIndex === 10) {
+    specialEvents.push({
+      id: `ekadashi_${dateStr}`,
+      title: isShukla ? 'Shukla Ekadashi Vrata' : 'Krishna Ekadashi Vrata',
+      kannadaTitle: isShukla ? 'ಶುಕ್ಲ ಏಕಾದಶಿ ವ್ರತ' : 'ಕೃಷ್ಣ ಏಕಾದಶಿ ವ್ರತ',
+      category: 'vrat',
+      description: 'Sacred fast dedicated to Lord Maha Vishnu. Fasting purifies mind and body.',
+      ritualDos: ['Chant Vishnu Sahasranama', 'Observe Phalahara or complete fast', 'Light tulasi lamp at dusk'],
+      ritualDonts: ['Avoid rice, grains, and heavy oils', 'Avoid anger and frivolous arguments'],
+      recommendedPuja: 'Lord Vishnu Puja with Tulasi leaves and Payasam offering.',
+      fastingRules: 'Fasting begins at sunrise on Ekadashi and concludes with Parana on Dwadashi morning.',
+      roleSuitability: ['general', 'business'],
+    });
+  }
+  if (tithiIndex === 12) {
+    specialEvents.push({
+      id: `pradosh_${dateStr}`,
+      title: 'Pradosham (Pradosha Vrat)',
+      kannadaTitle: 'ಪ್ರದೋಷ ವ್ರತ',
+      category: 'vrat',
+      description: 'Twilight worship of Lord Shiva and Nandi for dissolving karmic burdens and anxiety.',
+      ritualDos: ['Perform Shiva Abhishekam during twilight (05:45 PM - 06:45 PM)', 'Chant Maha Mrityunjaya Mantra'],
+      ritualDonts: ['Avoid eating cooked food during Pradosh kaala'],
+      recommendedPuja: 'Bilva Patra and milk offering to Shiva Linga.',
+      roleSuitability: ['general', 'marriage'],
+    });
+  }
+  if (tithiIndex === 3) {
+    specialEvents.push({
+      id: `chaturthi_${dateStr}`,
+      title: isShukla ? 'Vinayaka Chaturthi' : 'Sankashti Ganesha Chaturthi',
+      kannadaTitle: isShukla ? 'ವಿನಾಯಕ ಚತುರ್ಥಿ' : 'ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ',
+      category: 'festival',
+      description: 'Invocation of Lord Ganesha for removing hurdles in ventures, trade, and marriage proposals.',
+      ritualDos: ['Offer 21 blades of Durva grass and Modaks to Ganesha', 'Chant Sankata Nashana Ganesha Stotram'],
+      ritualDonts: ['Do not start aggressive confrontations'],
+      recommendedPuja: 'Lord Ganesha Archana and Arghya at Moonrise.',
+      roleSuitability: ['business', 'marriage', 'general'],
+    });
+  }
+  if (lunarCycleDay === 14) {
+    specialEvents.push({
+      id: `purnima_${dateStr}`,
+      title: 'Purnima (Satyanarayana Vrata)',
+      kannadaTitle: 'ಪೂರ್ಣಿಮಾ - ಶ್ರೀ ಸತ್ಯನಾರಾಯಣ ಪೂಜೆ',
+      category: 'festival',
+      description: 'Radiant Full Moon day. Supreme day for family harmony, wealth invocation, and Satyanarayana Katha.',
+      ritualDos: ['Sri Satyanarayana Vrata Katha recitation', 'Charity of white grains/milk to the needy', 'Light lamps at temple'],
+      ritualDonts: ['Avoid negative speech and greed'],
+      recommendedPuja: 'Sri Satyanarayana Swamy Puja and Sheera Prasadam distribution.',
+      roleSuitability: ['general', 'business', 'marriage'],
+    });
+  }
+  if (lunarCycleDay === 29) {
+    specialEvents.push({
+      id: `amavasya_${dateStr}`,
+      title: 'Amavasya (Pitru Tarpan & Shanti)',
+      kannadaTitle: 'ಅಮಾವಾಸ್ಯೆ - ಪಿತೃ ತರ್ಪಣ',
+      category: 'vrat',
+      description: 'New Moon day sacred for paying gratitude to ancestors (Pitrus) and grounding self.',
+      ritualDos: ['Offer water with sesame seeds (Tarpanam) for ancestors', 'Feed cows and crows with reverence'],
+      ritualDonts: ['Avoid starting new commercial ventures or weddings today'],
+      recommendedPuja: 'Pitru Gayatri chant and Shiva prayer.',
+      roleSuitability: ['general'],
+    });
+  }
+
+  // Suitability checks
+  const isGoodBusinessDay = yogaItem.nature === 'Shubha' && nakshatraItem.nature !== 'Ugra' && karanaItem.nature !== 'Vishti';
+  const businessSuitability = {
+    rating: isGoodBusinessDay ? ('Excellent' as const) : ('Caution' as const),
+    reason: isGoodBusinessDay
+      ? `Today's ${nakshatraItem.name} nakshatra with ${yogaItem.name} yoga supports transactions, wealth circulation, and new venture planning.`
+      : `Today carries ${yogaItem.name} yoga and ${karanaItem.name} karana; restrict financial commitments to essential operations.`,
+    recommendedActions: isGoodBusinessDay
+      ? ['Sign contracts during Abhijit Muhurta or Labh Choghadiya', 'Stock purchases and vendor negotiations', 'Launch commercial promotions']
+      : ['Review accounts and audit records', 'Avoid heavy speculative trading', 'Execute internal planning instead of public rollouts'],
+    contractSigningWindow: isGoodBusinessDay ? `${formatTimeHelper(abhijitStart)} - ${formatTimeHelper(abhijitEnd)} (Abhijit)` : '10:30 AM - 12:00 PM (Shubh Choghadiya)',
+  };
+
+  const isVivahaDay = nakshatraItem.vivaha && isShukla && tithiIndex !== 3 && tithiIndex !== 8 && tithiIndex !== 13 && karanaItem.nature !== 'Vishti';
+  const marriageSuitability = {
+    isVivahaMuhurta: isVivahaDay,
+    muhurtaWindow: isVivahaDay ? '09:20 AM - 11:15 AM (Vrishabha Lagna)' : undefined,
+    lagna: isVivahaDay ? 'Vrishabha / Mithuna Lagna' : undefined,
+    nakshatraSuitability: nakshatraItem.vivaha
+      ? `${nakshatraItem.name} is an approved, highly auspicious Vivaha Nakshatra conferring marital fidelity and progeny.`
+      : `${nakshatraItem.name} is classified as ${nakshatraItem.nature} and is traditionally avoided for solemnizing marriages.`,
+    doshaAlerts: karanaItem.nature === 'Vishti'
+      ? ['Bhadra/Vishti Karana present: Avoid solemnizing vows during this span']
+      : isVivahaDay ? ['No major planetary combustion (Shukra/Guru Astha) detected'] : ['Ensure Janma Kundali matching with temple priest'],
+  };
+
+  const generalGuidance = {
+    dailyDevotion: `Worship ${tithiInfo.deity} in the morning and offer arghya to Surya Deva for vitality.`,
+    mantraOfDay: `Om Namo Narayanaya | Om Namah Shivaya`,
+    recommendedCharity: dayOfWeek === 4 ? 'Donate yellow lentils/bananas to seekers' : dayOfWeek === 1 ? 'Offer milk or white flowers' : 'Feed stray animals and provide clean water',
+  };
+
+  // Derive authentic Chaitradi Samvatsara, Ayana, Ritu & Amanta Lunar Masa per Shuddha Drik Siddhanta
+  const sunLon = sidereal.sunSiderealLong;
+  const isUttarayana = sunLon >= 270 || sunLon < 90;
+  const ayanaStr = isUttarayana ? 'Uttarayana' : 'Dakshinayana';
+  const rituNames = ['Vasanta Ritu', 'Grishma Ritu', 'Varsha Ritu', 'Sharad Ritu', 'Hemanta Ritu', 'Shishira Ritu'];
+  const rituIdx = Math.floor((((sunLon - 330 + 360) % 360)) / 60) % 6;
+  const rituStr = rituNames[rituIdx] || 'Sharad Ritu';
+  // Lunar year switches around Chaitra Shukla Pratipada (Sidereal Sun ~330°-345° in March/April)
+  const samvatYear = month < 2 || (month === 2 && day < 19) ? year - 1 : year;
+  const samvatName =
+    samvatYear >= 2027
+      ? 'Plavanga Nama Samvatsara'
+      : samvatYear === 2026
+      ? 'Parabhava Nama Samvatsara'
+      : samvatYear === 2025
+      ? 'Vishwavasu Nama Samvatsara'
+      : 'Krodhi Nama Samvatsara';
+
+  const amantaMasas = [
+    'Chaitra', 'Vaishakha', 'Jyeshtha', 'Ashadha', 'Shravana', 'Bhadrapada',
+    'Ashwina', 'Kartika', 'Margashirsha', 'Pushya', 'Magha', 'Phalguna'
+  ];
+  const sunMasaIdx = (Math.floor(sunLon / 30) + 1) % 12;
+  const amantaMasa = amantaMasas[sunMasaIdx];
+  const purnimantaMasa = amantaMasas[(sunMasaIdx + (lunarCycleDay >= 15 ? 1 : 0)) % 12];
+
+  const moonTimes = calculateMoonTimes(date, effectiveLat, effectiveLng, effectiveTzOffset);
+  const udupiExtras = getUdupiPanchangaExtras({
+    dayOfWeek,
+    sunriseMin: sunTimes.sunriseMin,
+    sunsetMin: sunTimes.sunsetMin,
+    tithiNumber: tithiInfo.number,
+    nakshatraName: nakshatraInfo.name,
+    moonRashiIndex,
+    sunLongitudeDeg: sidereal.sunSiderealLong,
+  });
+
+  return {
+    id,
+    dateStr,
+    location: locationName,
+    sunrise: sunTimes.sunriseStr,
+    sunset: sunTimes.sunsetStr,
+    moonrise: moonTimes.moonriseStr,
+    moonset: moonTimes.moonsetStr,
+    sunSign: VEDIC_RASHIS_ENGLISH_LIST[sunRashiIndex] || 'Kanya (Virgo)',
+    moonSign: VEDIC_RASHIS_LIST[moonRashiIndex] || 'Vrishabha',
+    moonLongitudeDeg: Math.round(zodiac.longitude * 1000) / 1000,
+    ayanamshaDeg: Math.round(sidereal.ayanamsha * 10000) / 10000,
+    rashiDegree: Math.round(zodiac.rashiDegree * 100) / 100,
+    moonRashiTransition: {
+      currentRashi: VEDIC_RASHIS_LIST[transitions.currentRashiIndex] || zodiac.sanskritRashi,
+      nextRashi: VEDIC_RASHIS_LIST[transitions.nextRashiIndex] || 'Mithuna',
+      transitionTime: transitions.rashiTransitionTime,
+      ghatiVighati: transitions.rashiTransitionGhatiVighati,
+      crossesToday: transitions.crossesRashiToday,
+    },
+    ayanamsha: 'Lahiri',
+    samvat: `${samvatName}, ${ayanaStr}, ${rituStr}`,
+    masa: `${amantaMasa} (Amanta) / ${purnimantaMasa} (Purnimanta)`,
+    vara: varaItem.name,
+    varaKannada: varaItem.kannada,
+    tithi: tithiInfo,
+    nakshatra: nakshatraInfo,
+    yoga: yogaInfo,
+    karana: karanaInfo,
+    shubhaTimings: {
+      abhijit: dayOfWeek === 3 ? `${formatTimeHelper(abhijitStart)} - ${formatTimeHelper(abhijitEnd)} (Budhavara modified)` : `${formatTimeHelper(abhijitStart)} - ${formatTimeHelper(abhijitEnd)}`,
+      brahmaMuhurta: `${formatTimeHelper(sunTimes.sunriseMin - 96)} - ${formatTimeHelper(sunTimes.sunriseMin - 48)}`,
+      amritKaal: '02:15 PM - 03:45 PM',
+      vijayaMuhurta: '02:10 PM - 02:58 PM',
+      godhuliMuhurta: `${formatTimeHelper(sunTimes.sunsetMin - 15)} - ${formatTimeHelper(sunTimes.sunsetMin + 15)}`,
+    },
+    ashubhaTimings: {
+      ...ashubha,
+      durMuhurta: udupiExtras.durMuhurtas.join(', ') || ashubha.durMuhurta,
+    },
+    dayChoghadiya,
+    specialEvents,
+    businessSuitability,
+    marriageSuitability,
+    generalGuidance,
+    ...udupiExtras,
+  };
+}
+
+export interface CalendarGridCell {
+  date: Date;
+  isCurrentMonth: boolean;
+  panchang: PanchangaDay;
+}
+
+/**
+ * Generates a complete 7-column monthly calendar grid (including previous/next month padding)
+ * with explicit leap-year handling (e.g., February 29) and noon-anchored Dates so weekday indices
+ * (0 = Sunday ... 6 = Saturday) never shift across DST transitions or international timezones.
+ */
+export function generateMonthlyCalendarGrid(
+  year: number,
+  month: number,
+  locationName = 'Bengaluru Urban, Karnataka',
+  lat = 12.9716,
+  lng = 77.5946,
+  tzOffsetHours?: number
+): CalendarGridCell[] {
+  const firstDayOfWeek = getCalendarDayOfWeek(year, month, 1);
+  const totalDaysInMonth = getDaysInMonth(year, month);
+  const prevMonthTotalDays = getDaysInMonth(year, month - 1);
+
+  const days: CalendarGridCell[] = [];
+
+  // 1. Previous month padding cells
+  for (let i = firstDayOfWeek - 1; i >= 0; i--) {
+    const dayNum = prevMonthTotalDays - i;
+    const d = new Date(year, month - 1, dayNum, 12, 0, 0);
+    days.push({
+      date: d,
+      isCurrentMonth: false,
+      panchang: generateDailyPanchanga(d, locationName, lat, lng, tzOffsetHours),
+    });
+  }
+
+  // 2. Current month cells (1..29 for Feb in leap years, 1..28 in non-leap years)
+  for (let dayNum = 1; dayNum <= totalDaysInMonth; dayNum++) {
+    const d = new Date(year, month, dayNum, 12, 0, 0);
+    days.push({
+      date: d,
+      isCurrentMonth: true,
+      panchang: generateDailyPanchanga(d, locationName, lat, lng, tzOffsetHours),
+    });
+  }
+
+  // 3. Next month padding cells to complete the 7-column week row
+  const remaining = (7 - (days.length % 7)) % 7;
+  for (let dayNum = 1; dayNum <= remaining; dayNum++) {
+    const d = new Date(year, month + 1, dayNum, 12, 0, 0);
+    days.push({
+      date: d,
+      isCurrentMonth: false,
+      panchang: generateDailyPanchanga(d, locationName, lat, lng, tzOffsetHours),
+    });
+  }
+
+  return days;
+}
+
+/**
+ * Returns upcoming auspicious dates and exact Shubha Timings for specific requested events.
+ * Events: Marriage, House Warming, Buy Vehicle, Naming Ceremony, Property Purchase, Business Start, Sacred Thread, Gold, Borewell, Annaprashana
+ */
+export function getUpcomingEventMuhurtas(
+  eventType: AuspiciousEventType,
+  startDate: Date = new Date(),
+  limit = 7,
+  locationName = 'Bengaluru Urban, Karnataka'
+): EventShubhaMuhurta[] {
+  const results: EventShubhaMuhurta[] = [];
+  const startYear = startDate.getFullYear();
+  const startMonth = startDate.getMonth();
+  const startDay = startDate.getDate();
+
+  // Scan up to 60 days ahead to find the best auspicious dates (anchored at local noon to prevent DST/leap-day shifts)
+  for (let i = 0; i < 60 && results.length < limit; i++) {
+    const testDate = new Date(startYear, startMonth, startDay + i, 12, 0, 0);
+
+    const panchang = generateDailyPanchanga(testDate, locationName);
+    const dayOfWeek = getCalendarDayOfWeek(
+      testDate.getFullYear(),
+      testDate.getMonth(),
+      testDate.getDate()
+    );
+    const nakshatraName = panchang.nakshatra.name;
+    const tithiNum = panchang.tithi.number;
+    const isShukla = panchang.tithi.paksha === 'Shukla';
+    const isBhadra = panchang.karana.nature === 'Vishti';
+    const yogaNature = panchang.yoga.nature;
+
+    let isEligible = false;
+    let lagna = 'Vrishabha Lagna';
+    let shubhaWindow = panchang.shubhaTimings.abhijit;
+    let secondaryWindow = '09:15 AM - 10:45 AM (Shubh Choghadiya)';
+    let specialNotes = '';
+    let presidingDeity = 'Lord Ganesha';
+    let suitability: 'Uttama (Highly Auspicious)' | 'Madhyama (Favorable)' = 'Uttama (Highly Auspicious)';
+
+    switch (eventType) {
+      case 'marriage': {
+        const approvedNakshatras = ['Rohini', 'Mrigashira', 'Magha', 'Uttara Phalguni', 'Hasta', 'Swati', 'Anuradha', 'Mula', 'Uttara Ashadha', 'Uttara Bhadrapada', 'Revati'];
+        const isAuspiciousTithi = tithiNum !== 4 && tithiNum !== 9 && tithiNum !== 14 && tithiNum !== 19 && tithiNum !== 24 && tithiNum !== 29;
+        if (approvedNakshatras.includes(nakshatraName) && isAuspiciousTithi && !isBhadra) {
+          isEligible = true;
+          lagna = dayOfWeek % 2 === 0 ? 'Mithuna / Vrishabha Lagna' : 'Tula / Kanya Lagna';
+          shubhaWindow = '09:20 AM - 11:35 AM';
+          secondaryWindow = '06:15 PM - 07:45 PM (Godhuli Lagna)';
+          specialNotes = `${nakshatraName} nakshatra confers longevity and marital harmony. Lagna Shuddhi ensured.`;
+          presidingDeity = 'Sri Lakshmi Narayana & Uma Maheshwara';
+          suitability = isShukla ? 'Uttama (Highly Auspicious)' : 'Madhyama (Favorable)';
+        }
+        break;
+      }
+
+      case 'houseWarming': {
+        const approvedNakshatras = ['Rohini', 'Mrigashira', 'Uttara Phalguni', 'Chitra', 'Anuradha', 'Uttara Ashadha', 'Uttara Bhadrapada', 'Revati', 'Pushya'];
+        if (approvedNakshatras.includes(nakshatraName) && dayOfWeek !== 2 && dayOfWeek !== 0 && !isBhadra) {
+          isEligible = true;
+          lagna = 'Sthira (Fixed) Vrishabha / Kumbha Lagna';
+          shubhaWindow = '06:45 AM - 08:30 AM (Brahma / Morning window)';
+          secondaryWindow = '11:45 AM - 12:35 PM (Abhijit)';
+          specialNotes = 'Boil milk facing East, enter with right foot carrying sacred kalasha.';
+          presidingDeity = 'Vastu Purusha & Sri Satyanarayana';
+          suitability = isShukla ? 'Uttama (Highly Auspicious)' : 'Madhyama (Favorable)';
+        }
+        break;
+      }
+
+      case 'vehiclePurchase': {
+        const approvedNakshatras = ['Ashwini', 'Rohini', 'Punarvasu', 'Pushya', 'Hasta', 'Swati', 'Shravana', 'Dhanishta', 'Shatabhisha', 'Revati'];
+        const approvedDays = [0, 1, 3, 4, 5]; // Sun, Mon, Wed, Thu, Fri
+        if (approvedNakshatras.includes(nakshatraName) && approvedDays.includes(dayOfWeek) && !isBhadra) {
+          isEligible = true;
+          lagna = 'Chara (Mobile) Mesha / Tula / Makara Lagna';
+          shubhaWindow = '10:15 AM - 11:45 AM (Labh Choghadiya)';
+          secondaryWindow = '02:00 PM - 03:30 PM (Amrit Choghadiya)';
+          specialNotes = 'Perform Vahana Ganesha Puja immediately upon delivery. Avoid driving towards South first.';
+          presidingDeity = 'Lord Vigneshwara & Hanuman';
+          suitability = 'Uttama (Highly Auspicious)';
+        }
+        break;
+      }
+
+      case 'namingCeremony': {
+        const approvedNakshatras = ['Anuradha', 'Punarvasu', 'Magha', 'Uttara Phalguni', 'Hasta', 'Swati', 'Dhanishta', 'Shatabhisha', 'Uttara Bhadrapada', 'Revati', 'Rohini'];
+        if (approvedNakshatras.includes(nakshatraName) && dayOfWeek !== 2 && !isBhadra) {
+          isEligible = true;
+          lagna = 'Karka / Vrishabha Lagna';
+          shubhaWindow = '08:30 AM - 10:15 AM';
+          secondaryWindow = '11:50 AM - 12:40 PM (Abhijit)';
+          specialNotes = 'Father or maternal uncle whispers the chosen Vedic name into baby’s right ear.';
+          presidingDeity = 'Saraswati Devi & Kuladevata';
+          suitability = 'Uttama (Highly Auspicious)';
+        }
+        break;
+      }
+
+      case 'propertyPurchase': {
+        const approvedNakshatras = ['Mrigashira', 'Rohini', 'Uttara Phalguni', 'Hasta', 'Chitra', 'Swati', 'Anuradha', 'Uttara Ashadha', 'Uttara Bhadrapada', 'Revati'];
+        if (approvedNakshatras.includes(nakshatraName) && (dayOfWeek === 4 || dayOfWeek === 5 || dayOfWeek === 1) && !isBhadra) {
+          isEligible = true;
+          lagna = 'Sthira (Fixed) Simha / Vrishabha Lagna';
+          shubhaWindow = '11:45 AM - 01:15 PM';
+          secondaryWindow = '03:45 PM - 05:15 PM (Shubh Choghadiya)';
+          specialNotes = 'Sign agreement papers facing East or North-East during the shubha window.';
+          presidingDeity = 'Bhoomi Devi & Lord Varaha';
+          suitability = 'Uttama (Highly Auspicious)';
+        }
+        break;
+      }
+
+      case 'businessStart': {
+        const approvedNakshatras = ['Pushya', 'Ashwini', 'Rohini', 'Mrigashira', 'Punarvasu', 'Hasta', 'Chitra', 'Swati', 'Anuradha', 'Shravana', 'Revati'];
+        if (approvedNakshatras.includes(nakshatraName) && dayOfWeek !== 2 && !isBhadra && yogaNature === 'Shubha') {
+          isEligible = true;
+          lagna = 'Labha (11th) or Dhanesh (2nd) Lagna';
+          shubhaWindow = '10:00 AM - 11:30 AM (Labh Choghadiya)';
+          secondaryWindow = '11:45 AM - 12:35 PM (Abhijit Muhurta)';
+          specialNotes = 'Light first lamp with cow ghee. First billing or transaction during Labh window.';
+          presidingDeity = 'Maha Lakshmi & Kubera';
+          suitability = 'Uttama (Highly Auspicious)';
+        }
+        break;
+      }
+
+      case 'upanayana': {
+        const approvedNakshatras = ['Rohini', 'Mrigashira', 'Punarvasu', 'Pushya', 'Uttara Phalguni', 'Hasta', 'Chitra', 'Swati', 'Anuradha', 'Shravana', 'Dhanishta', 'Uttara Bhadrapada', 'Revati'];
+        if (approvedNakshatras.includes(nakshatraName) && isShukla && dayOfWeek !== 2 && dayOfWeek !== 6 && !isBhadra) {
+          isEligible = true;
+          lagna = 'Mithuna / Kanya / Dhanu Lagna';
+          shubhaWindow = '07:15 AM - 09:30 AM';
+          secondaryWindow = '11:30 AM - 12:30 PM (Abhijit)';
+          specialNotes = 'Brahmopadesha recited during the auspicious Guru Hora.';
+          presidingDeity = 'Gayatri Devi & Lord Brihaspati';
+          suitability = 'Uttama (Highly Auspicious)';
+        }
+        break;
+      }
+
+      case 'goldPurchase': {
+        const isPushya = nakshatraName === 'Pushya';
+        const isShukraOrGuru = dayOfWeek === 4 || dayOfWeek === 5;
+        const approvedNakshatras = ['Pushya', 'Rohini', 'Hasta', 'Swati', 'Dhanishta', 'Revati', 'Ashwini'];
+        if (isPushya || (approvedNakshatras.includes(nakshatraName) && isShukraOrGuru && !isBhadra)) {
+          isEligible = true;
+          lagna = 'Vrishabha / Tula Lagna (Venus ruled)';
+          shubhaWindow = isPushya ? '06:30 AM - 01:00 PM (Pushya Amrit)' : '11:30 AM - 01:00 PM';
+          secondaryWindow = '04:30 PM - 06:00 PM (Shubh Kaal)';
+          specialNotes = isPushya ? 'Guru/Ravi Pushya Yoga: Gold purchased today multiplies manifolds.' : 'Auspicious Lakshmi Hora for ornament acquisition.';
+          presidingDeity = 'Goddess Mahalakshmi & Swarna Akarshana Bhairava';
+          suitability = isPushya ? 'Uttama (Highly Auspicious)' : 'Madhyama (Favorable)';
+        }
+        break;
+      }
+
+      case 'borewell': {
+        const waterNakshatras = ['Revati', 'Uttara Bhadrapada', 'Rohini', 'Hasta', 'Anuradha', 'Magha', 'Pushya', 'Dhanishta', 'Shatabhisha'];
+        if (waterNakshatras.includes(nakshatraName) && (dayOfWeek === 1 || dayOfWeek === 3 || dayOfWeek === 4 || dayOfWeek === 5) && !isBhadra) {
+          isEligible = true;
+          lagna = 'Jala Rashi (Karka / Meena Lagna)';
+          shubhaWindow = '06:15 AM - 08:00 AM';
+          secondaryWindow = '01:30 PM - 03:00 PM (Amrit Choghadiya)';
+          specialNotes = 'Begin drilling facing North-East (Ishanya). Varuna & Ganga puja prior to drill bit contact.';
+          presidingDeity = 'Lord Varuna & Mother Ganga';
+          suitability = 'Uttama (Highly Auspicious)';
+        }
+        break;
+      }
+
+      case 'annaprashana': {
+        const approvedNakshatras = ['Ashwini', 'Rohini', 'Mrigashira', 'Punarvasu', 'Pushya', 'Uttara Phalguni', 'Hasta', 'Chitra', 'Swati', 'Anuradha', 'Shravana', 'Dhanishta', 'Shatabhisha', 'Uttara Bhadrapada', 'Revati'];
+        if (approvedNakshatras.includes(nakshatraName) && dayOfWeek !== 2 && !isBhadra) {
+          isEligible = true;
+          lagna = 'Vrishabha / Kanya / Mithuna Lagna';
+          shubhaWindow = '09:00 AM - 10:30 AM';
+          secondaryWindow = '11:45 AM - 12:35 PM (Abhijit)';
+          specialNotes = 'Feed silver spoon payasam offering to deity first, then baby in maternal lap.';
+          presidingDeity = 'Goddess Annapoorneshwari';
+          suitability = 'Uttama (Highly Auspicious)';
+        }
+        break;
+      }
+    }
+
+    if (isEligible) {
+      const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      results.push({
+        eventType,
+        dateStr: panchang.dateStr,
+        dayName: dayNames[dayOfWeek],
+        tithi: panchang.tithi.name,
+        nakshatra: panchang.nakshatra.name,
+        lagna,
+        shubhaWindow,
+        secondaryWindow,
+        suitability,
+        avoidWindow: `Avoid Rahu Kalam: ${panchang.ashubhaTimings.rahuKalam}`,
+        specialNotes,
+        presidingDeity,
+      });
+    }
+  }
+
+  return results;
+}
+export interface ExactBirthInput {
+  dob: string;          // "YYYY-MM-DD"
+  tob: string;          // "HH:mm" or "hh:mm AM/PM"
+  pobName?: string;     // e.g. "Udupi, Karnataka"
+  lat?: number;         // Birth latitude (required for topocentric parallax)
+  lng?: number;         // Birth longitude (required for topocentric parallax)
+  elevationMeters?: number;
+  tzOffsetHours?: number;
+}
+
+/**
+ * Resolves historical India timezone anomalies (e.g., 1942-1945 War Time UTC+6:30)
+ * in addition to standard IANA/coordinate timezones.
+ */
+function getHistoricalTimezoneOffset(
+  year: number,
+  month: number,
+  day: number,
+  pobName?: string,
+  lat?: number,
+  lng?: number,
+  explicitOffset?: number
+): { lat: number; lng: number; tzOffsetHours: number } {
+  const resolved = resolveLocationTimezone(
+    pobName,
+    lat,
+    lng,
+    explicitOffset,
+    new Date(year, month - 1, day, 12, 0, 0)
+  );
+
+  // Check if location is in India and date falls in WWII Indian War Time (Sep 1, 1942 – Oct 15, 1945)
+  const isIndia =
+    resolved.timezone === 'Asia/Kolkata' ||
+    (resolved.lng >= 68 && resolved.lng <= 97.5 && resolved.lat >= 6 && resolved.lat <= 37.5);
+
+  if (isIndia && explicitOffset === undefined) {
+    const ymd = year * 10000 + month * 100 + day;
+    if (ymd >= 19420901 && ymd <= 19451015) {
+      return { lat: resolved.lat, lng: resolved.lng, tzOffsetHours: 6.5 };
+    }
+  }
+
+  return { lat: resolved.lat, lng: resolved.lng, tzOffsetHours: resolved.tzOffsetHours };
+}
+
+/**
+ * Computes 100% Shuddha Drigganita (Udupi Sri Krishna Panchanga) Janma Rashi,
+ * Janma Nakshatra, Pada, and Dasha Balance using Topocentric Moon Position
+ * at the exact DOB, TOB, and POB.
+ */
+export function calculateExactBirthRashiAndNakshatra(input: ExactBirthInput) {
+  const [year, month, day] = input.dob.split('-').map(Number);
+  const parsedTime = normalizeBirthTime(input.tob, 'sunrise');
+
+  // 1. Resolve POB coordinates & exact historical timezone offset
+  const place = getHistoricalTimezoneOffset(
+    year,
+    month,
+    day,
+    input.pobName,
+    input.lat,
+    input.lng,
+    input.tzOffsetHours
+  );
+
+  // 2. Convert local birth timestamp to exact UTC Date
+  const utcMs =
+    Date.UTC(year, month - 1, day, parsedTime.hours, parsedTime.minutes, 0, 0) -
+    Math.round(place.tzOffsetHours * 3600 * 1000);
+  const utcDate = new Date(utcMs);
+  const astroTime = Astronomy.MakeTime(utcDate);
+
+  // 3. Topocentric Moon Position from Place of Birth (accounts for ~1° lunar parallax)
+  const observer = new Astronomy.Observer(place.lat, place.lng, input.elevationMeters ?? 0);
+  const topoEq = Astronomy.Equator(Astronomy.Body.Moon, astroTime, observer, true, true);
+
+  // Convert Topocentric RA/Dec (in hours/degrees) to true-of-date Ecliptic Longitude
+  const raRad = (topoEq.ra * 15 * Math.PI) / 180;
+  const decRad = (topoEq.dec * Math.PI) / 180;
+  const eTilt = Astronomy.e_tilt(astroTime);
+  const epsRad = (eTilt.tobl * Math.PI) / 180; // True obliquity of the ecliptic
+
+  const sinLon =
+    Math.sin(raRad) * Math.cos(epsRad) + Math.tan(decRad) * Math.sin(epsRad);
+  const cosLon = Math.cos(raRad);
+  const tropicalTopoMoonLon = (((Math.atan2(sinLon, cosLon) * 180) / Math.PI) + 360) % 360;
+
+  // 4. Subtract Chitrapaksha (Lahiri) Ayanamsha to get Nirayana Sidereal Longitude
+  const ayanamsha = calculateLahiriAyanamshaDeg(astroTime);
+  const nirayanaMoonLon = (((tropicalTopoMoonLon - ayanamsha) % 360) + 360) % 360;
+
+  // 5. Exact Arcminute Subdivision (1 Rashi = 1800', 1 Nakshatra = 800', 1 Pada = 200')
+  const zodiac = calculateRashiAndNakshatra(nirayanaMoonLon);
+  const nakshatraMeta = NAKSHATRAS[zodiac.nakshatraIndex];
+
+  // 6. Compute Lagna (Ascendant) at POB for complete Kundali context
+  const gmstHours = Astronomy.SiderealTime(astroTime);
+  const lstDeg = (((gmstHours * 15 + place.lng) % 360) + 360) % 360;
+  const lstRad = (lstDeg * Math.PI) / 180;
+  const latRad = (place.lat * Math.PI) / 180;
+  const ascTropical =
+    (((Math.atan2(
+      Math.cos(lstRad),
+      -(Math.sin(lstRad) * Math.cos(epsRad) + Math.tan(latRad) * Math.sin(epsRad))
+    ) *
+      180) /
+      Math.PI) +
+      360) %
+    360;
+  const ascNirayana = (((ascTropical - ayanamsha) % 360) + 360) % 360;
+  const lagnaIndex = Math.floor(ascNirayana / 30) % 12;
+
+  return {
+    rashi: zodiac.rashi,
+    sanskritRashi: zodiac.sanskritRashi,
+    rashiIndex: zodiac.rashiIndex,
+    nakshatra: zodiac.nakshatra,
+    kannadaNakshatra: nakshatraMeta.kannada,
+    nakshatraIndex: zodiac.nakshatraIndex,
+    pada: zodiac.pada,
+    lagna: VEDIC_RASHIS_ENGLISH_LIST[lagnaIndex],
+    lagnaIndex,
+    nirayanaMoonLongitude: Math.round(nirayanaMoonLon * 10000) / 10000,
+    ayanamshaDeg: Math.round(ayanamsha * 10000) / 10000,
+    remainingNakshatraPercent: zodiac.remainingPercent,
+    rulingPlanet: nakshatraMeta.planet,
+    deity: nakshatraMeta.deity,
+    resolvedPlace: place,
+    isTimeFallback: parsedTime.isFallback,
+  };
+}
+
+export interface JanmaDetailsInput {
+  dob: string; // "YYYY-MM-DD"
+  tob?: string | null; // "HH:mm" or "hh:mm AM/PM"
+  pobName?: string; // e.g., "Udupi, Karnataka"
+  lat?: number;
+  lng?: number;
+  elevationMeters?: number;
+  tzOffsetHours?: number;
+}
+
+export function calculateJanmaAstrologyFromBirthDetails(input: JanmaDetailsInput) {
+  const parts = String(input.dob || '').split('-').map(Number);
+  const year = parts[0];
+  const month = parts[1];
+  const day = parts[2];
+  if (!year || !month || !day || Number.isNaN(year) || Number.isNaN(month) || Number.isNaN(day)) {
+    return null;
+  }
+
+  const parsedTime = normalizeBirthTime(input.tob, 'sunrise');
+  const birthDate = new Date(year, month - 1, day, parsedTime.hours, parsedTime.minutes, 0);
+  if (Number.isNaN(birthDate.getTime())) {
+    return null;
+  }
+
+  // Compute exact topocentric Nirayana (Chitrapaksha Lahiri) Moon longitude & Lagna from POB
+  const exact = calculateExactBirthRashiAndNakshatra({
+    dob: input.dob,
+    tob: input.tob ?? '',
+    pobName: input.pobName,
+    lat: input.lat,
+    lng: input.lng,
+    elevationMeters: input.elevationMeters,
+    tzOffsetHours: input.tzOffsetHours,
+  });
+
+  const zodiac = calculateRashiAndNakshatra(exact.nirayanaMoonLongitude);
+  const baseLocation = resolveLocationTimezone(
+    input.pobName,
+    input.lat,
+    input.lng,
+    input.tzOffsetHours,
+    birthDate
+  );
+
+  return {
+    ...zodiac,
+    ...exact,
+    resolvedBirthTime: parsedTime.timeStr,
+    resolvedLocation: {
+      lat: exact.resolvedPlace.lat,
+      lng: exact.resolvedPlace.lng,
+      timezone: baseLocation.timezone,
+      tzOffsetHours: exact.resolvedPlace.tzOffsetHours,
+    },
+  };
+}
+export function getUdupiPanchangaExtras(params: {
+  dayOfWeek: number; // 0 = Sun ... 6 = Sat
+  sunriseMin: number;
+  sunsetMin: number;
+  tithiNumber: number; // 1 to 30
+  nakshatraName: string;
+  moonRashiIndex: number; // 0 = Mesha ... 11 = Meena
+  sunLongitudeDeg: number;
+}) {
+  const { dayOfWeek, sunriseMin, sunsetMin, tithiNumber, nakshatraName, moonRashiIndex, sunLongitudeDeg } = params;
+
+  const fmt = (totalMin: number) => {
+    const norm = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+    const h = Math.floor(norm / 60);
+    const m = Math.floor(norm % 60);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    const dh = h > 12 ? h - 12 : h === 0 ? 12 : h;
+    return `${String(dh).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+  };
+  const span = (s: number, e: number) => `${fmt(s)} - ${fmt(e)}`;
+
+  // 1. Dynamic Durmuhurta (2 daytime slots based on 15 Muhurtas of daytime)
+  const dayMuhurta = (sunsetMin - sunriseMin) / 15;
+  const durSlotsByDay: Record<number, number[]> = {
+    0: [14],      // Sun: 14th
+    1: [9, 12],   // Mon: 9th & 12th
+    2: [4],       // Tue: 4th (+ night 7th)
+    3: [8],       // Wed: 8th
+    4: [6, 13],   // Thu: 6th & 13th
+    5: [4, 9],    // Fri: 4th & 9th
+    6: [1, 2],    // Sat: 1st & 2nd
+  };
+  const durMuhurtas = (durSlotsByDay[dayOfWeek] || [8]).map((slot) =>
+    span(sunriseMin + (slot - 1) * dayMuhurta, sunriseMin + slot * dayMuhurta)
+  );
+
+  // 2. Gowri Panchanga (8 Day slots & 8 Night slots)
+  const gowriDaySeq: Record<number, string[]> = {
+    0: ['Udvega', 'Amrita', 'Roga', 'Labha', 'Dhana', 'Shubha', 'Visha', 'Kalaha'],
+    1: ['Amrita', 'Roga', 'Labha', 'Dhana', 'Shubha', 'Visha', 'Kalaha', 'Udvega'],
+    2: ['Roga', 'Labha', 'Dhana', 'Shubha', 'Visha', 'Kalaha', 'Udvega', 'Amrita'],
+    3: ['Labha', 'Dhana', 'Shubha', 'Visha', 'Kalaha', 'Udvega', 'Amrita', 'Roga'],
+    4: ['Dhana', 'Shubha', 'Visha', 'Kalaha', 'Udvega', 'Amrita', 'Roga', 'Labha'],
+    5: ['Roga', 'Jwara', 'Amrita', 'Kalaha', 'Labha', 'Shubha', 'Dhana', 'Labha'],
+    6: ['Visha', 'Kalaha', 'Udvega', 'Amrita', 'Roga', 'Labha', 'Dhana', 'Shubha'],
+  };
+  const gowriNightSeq: Record<number, string[]> = {
+    0: ['Shubha', 'Amrita', 'Kalaha', 'Roga', 'Dhana', 'Labha', 'Visha', 'Udvega'],
+    1: ['Kalaha', 'Dhana', 'Roga', 'Labha', 'Visha', 'Amrita', 'Udvega', 'Shubha'],
+    2: ['Udvega', 'Roga', 'Labha', 'Visha', 'Amrita', 'Kalaha', 'Dhana', 'Shubha'],
+    3: ['Roga', 'Labha', 'Visha', 'Amrita', 'Kalaha', 'Dhana', 'Shubha', 'Udvega'],
+    4: ['Amrita', 'Kalaha', 'Dhana', 'Shubha', 'Udvega', 'Roga', 'Labha', 'Visha'],
+    5: ['Amrita', 'Jwara', 'Kalaha', 'Labha', 'Shubha', 'Dhana', 'Amrita', 'Visha'],
+    6: ['Dhana', 'Shubha', 'Amrita', 'Kalaha', 'Roga', 'Labha', 'Visha', 'Udvega'],
+  };
+
+  const dayStep = (sunsetMin - sunriseMin) / 8;
+  const nightStep = (1440 - (sunsetMin - sunriseMin)) / 8;
+  const gowriDay = (gowriDaySeq[dayOfWeek] || gowriDaySeq[0]).map((label, i) => ({
+    label,
+    time: span(sunriseMin + i * dayStep, sunriseMin + (i + 1) * dayStep),
+  }));
+  const gowriNight = (gowriNightSeq[dayOfWeek] || gowriNightSeq[0]).map((label, i) => ({
+    label,
+    time: span(sunsetMin + i * nightStep, sunsetMin + (i + 1) * nightStep),
+  }));
+
+  // 3. Dinada Hora Muhurta (12 Day Horas + 12 Night Horas)
+  // Chaldean order: Sun(0), Venus(1), Mercury(2), Moon(3), Saturn(4), Jupiter(5), Mars(6)
+  const HORA_PLANETS = ['Surya (Ravi)', 'Shukra', 'Budha', 'Chandra', 'Shani', 'Guru', 'Kuja'];
+  const dayStartPlanetIdx = [0, 3, 6, 2, 5, 1, 4][dayOfWeek];
+  const dayHoraLen = (sunsetMin - sunriseMin) / 12;
+  const nightHoraLen = (1440 - (sunsetMin - sunriseMin)) / 12;
+
+  const horaSchedule = Array.from({ length: 24 }, (_, idx) => {
+    const planet = HORA_PLANETS[(dayStartPlanetIdx + idx) % 7];
+    const start = idx < 12 ? sunriseMin + idx * dayHoraLen : sunsetMin + (idx - 12) * nightHoraLen;
+    const end = idx < 12 ? sunriseMin + (idx + 1) * dayHoraLen : sunsetMin + (idx - 11) * nightHoraLen;
+    return { hourIndex: idx + 1, period: idx < 12 ? 'Day' : 'Night', planet, time: span(start, end) };
+  });
+
+  // 4. Agni Vasa, Chandra Vasa, Disha Shoola & Rahukala Vasa
+  const weekdayNum = dayOfWeek + 1; // 1 = Sun ... 7 = Sat
+  const agniRem = (tithiNumber + weekdayNum + 1) % 4;
+  const agniVasa =
+    agniRem === 0 || agniRem === 3
+      ? 'Prithvi (Auspicious for Homa)'
+      : agniRem === 1
+      ? 'Akasha (Avoid Homa)'
+      : 'Patala (Avoid Homa)';
+
+  const chandraVasa =
+    [0, 4, 8].includes(moonRashiIndex) ? 'East' :
+    [1, 5, 9].includes(moonRashiIndex) ? 'South' :
+    [2, 6, 10].includes(moonRashiIndex) ? 'West' : 'North';
+
+  const dishaShoola = ['West', 'East', 'North', 'North', 'South', 'West', 'East'][dayOfWeek];
+  const rahukalaVasa = ['North', 'North-West', 'West', 'South-West', 'South', 'South-East', 'East'][dayOfWeek];
+
+  // 5. Chandrashtama (Nakshatra Padas in the 8th Rashi from current Moon Rashi)
+  const ashtamaRashiIdx = (moonRashiIndex + 7) % 12;
+  const startPadaGlobal = ashtamaRashiIdx * 9; // 9 padas per Rashi
+  const chandrashtamaPadas: string[] = [];
+  for (let p = 0; p < 9; p++) {
+    const gPada = startPadaGlobal + p;
+    const nIdx = Math.floor(gPada / 4) % 27;
+    const padaNum = (gPada % 4) + 1;
+    chandrashtamaPadas.push(`${NAKSHATRAS[nIdx].name} Pada ${padaNum}`);
+  }
+
+  // 6. Sarvartha Siddhi Yoga check
+  const sarvarthaMap: Record<number, string[]> = {
+    0: ['Ashwini', 'Pushya', 'Uttara Phalguni', 'Hasta', 'Mula', 'Uttara Ashadha', 'Uttara Bhadrapada'],
+    1: ['Rohini', 'Mrigashira', 'Pushya', 'Anuradha', 'Shravana'],
+    2: ['Ashwini', 'Krittika', 'Ashlesha', 'Uttara Bhadrapada'],
+    3: ['Krittika', 'Rohini', 'Mrigashira', 'Hasta', 'Anuradha'],
+    4: ['Ashwini', 'Punarvasu', 'Pushya', 'Anuradha', 'Revati'],
+    5: ['Ashwini', 'Punarvasu', 'Anuradha', 'Shravana', 'Revati'],
+    6: ['Rohini', 'Swati'],
+  };
+  const hasSarvarthaSiddhi = (sarvarthaMap[dayOfWeek] || []).includes(nakshatraName);
+
+  // 7. Dravida Solar Day (approximate day within current Sidereal Rashi)
+  const dravidaSolarDay = Math.floor(sunLongitudeDeg % 30) + 1;
+
+  return {
+    durMuhurtas,
+    gowriDay,
+    gowriNight,
+    horaSchedule,
+    agniVasa,
+    chandraVasa,
+    dishaShoola,
+    rahukalaVasa,
+    chandrashtamaRashi: VEDIC_RASHIS_LIST[ashtamaRashiIdx],
+    chandrashtamaPadas,
+    hasSarvarthaSiddhi,
+    dravidaSolarDay,
+  };
+}

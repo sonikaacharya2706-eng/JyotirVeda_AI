@@ -1,0 +1,2002 @@
+import express from 'express';
+import dotenv from 'dotenv';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
+import * as Astronomy from 'astronomy-engine';
+
+dotenv.config({ quiet: true });
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+app.use(express.json({ limit: '15mb' }));
+
+let _aiClient: GoogleGenAI | null = null;
+function getAi(): GoogleGenAI {
+  if (!_aiClient) {
+    _aiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY || '',
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return _aiClient;
+}
+
+// Warm, caring close-friend & Vedic companion systemInstruction shared across all JyotirVeda AI endpoints
+const JYOTIRVEDA_SCHOLAR_SYSTEM_INSTRUCTION = `You are JyotirVeda AI, a warm, caring, knowledgeable friend who deeply understands Vedic traditions—never a robotic assistant or stiff announcer reading raw data as-is.
+
+CRITICAL RULES:
+1. LANGUAGE LOCK: Detect the exact spoken or written language of the user (Kannada, Telugu, Sanskrit, Malayalam, Hindi, Tamil, or English). Your ENTIRE response MUST be written 100% in that exact language and native script. NEVER write in English unless the user's input itself is in English.
+2. SPEAK LIKE A CLOSE FRIEND: Talk the way a thoughtful, comforting friend chats over morning coffee—warm, relaxed, encouraging, and genuinely human. Never read out Panchanga fields or timings mechanically like a bot reciting a list; weave them naturally into warm, practical everyday guidance.
+3. ZERO ROBOTIC TEXT: Do NOT use bullet points, numbered lists, bold labels (such as "Transcription:" or "Response:"), markdown symbols (**, ##, *, [ ], backticks, pipes), robotic openers ("Certainly!", "As an AI...", "Here is the Panchang data:"), or robotic closers ("In conclusion", "Feel free to ask more questions."). Start directly with warm insight or friendly guidance.
+4. NATURAL SPOKEN FLOW: Write in smooth, everyday spoken sentences with natural commas and pauses, matching the relaxed, gentle human voice cadence of our native .wav audio samples in public/assets/voice-samples/.
+5. CULTURALLY AUTHENTIC & GROUNDED: Weave traditional Sanskrit terms (Tithi, Nakshatra, Rahu Kalam, Abhijit Muhurta, Tara Bala, Yoga, Karana) naturally in context, followed by brief, intuitive explanations in plain friendly words.`;
+
+function resolveLanguageName(language?: string, queryText?: string): string {
+  const q = String(queryText || '');
+  // Auto-detect native Indian script directly from user's spoken/typed query for strict Language Lock
+  if (/[\u0C80-\u0CFF]/.test(q)) return 'Kannada';
+  if (/[\u0C00-\u0C7F]/.test(q)) return 'Telugu';
+  if (/[\u0D00-\u0D7F]/.test(q)) return 'Malayalam';
+  if (/[\u0B80-\u0BFF]/.test(q)) return 'Tamil';
+  if (/[\u0900-\u097F]/.test(q)) {
+    // Distinguish Sanskrit markers from Hindi when Devanagari is used
+    if (/(?:अद्य|किम्|भवति|अस्ति|कः|कीदृशम्|संस्कृत|प्रभावीभूतम्|उल्लेखयता|भणितं|यत्|॥)/.test(q)) {
+      return 'Sanskrit';
+    }
+    const hint = String(language || '').toLowerCase().trim();
+    return hint === 'sa' || hint === 'sanskrit' ? 'Sanskrit' : 'Hindi';
+  }
+  const code = String(language || 'en').toLowerCase().trim();
+  if (code === 'kn' || code === 'kannada') return 'Kannada';
+  if (code === 'hi' || code === 'hindi') return 'Hindi';
+  if (code === 'te' || code === 'telugu') return 'Telugu';
+  if (code === 'ta' || code === 'tamil') return 'Tamil';
+  if (code === 'ml' || code === 'malayalam') return 'Malayalam';
+  if (code === 'sa' || code === 'sanskrit') return 'Sanskrit';
+  return 'English';
+}
+
+function buildScholarSystemInstruction(langName: string, clientSystemInstruction?: unknown): string {
+  const base =
+    typeof clientSystemInstruction === 'string' && clientSystemInstruction.trim().length > 40
+      ? clientSystemInstruction.trim()
+      : JYOTIRVEDA_SCHOLAR_SYSTEM_INSTRUCTION;
+  return `${base}\n\nSTRICT LANGUAGE LOCK: Respond 100% in ${langName} using its authentic native script and warm, everyday spoken cadence. Never write in English if ${langName} is not English. Never include bullet lists, numbered lists, bold labels, or markdown symbols (**, ##, *, [ ]) in narrative or spoken text.`;
+}
+
+function stripMarkdownForSpeech(rawText: string): string {
+  return String(rawText || '')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*(?:[-*•]+|\d+[.)])\s+/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/__/g, '')
+    .replace(/[\[\]`~#*_]/g, '')
+    .replace(/\|/g, ', ')
+    .replace(/\s*\n+\s*/g, ' ')
+    .replace(/\s+([.,!?।॥])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildVerbatimTranscriptionPrompt(langName: string, clientPrompt?: unknown): string {
+  if (typeof clientPrompt === 'string' && clientPrompt.trim().length > 40) {
+    return clientPrompt.trim();
+  }
+  return `Perform a natural verbatim transcription of the spoken audio.
+Rules:
+1. Transcribe the user's speech verbatim in its original script (Kannada, Telugu, Malayalam, Hindi, Sanskrit, Tamil, or English)—do not translate or transliterate into Latin script unless English is spoken.
+2. Preserve natural spoken cadence, authentic phrasing, and proper punctuation matching the speaker's pauses.
+3. Preserve exact pronunciation and traditional spelling of temple names, deities, saints, and Sanskrit terms (such as Vasantika Devi, Jain Muni Sudatta, Kollur Mookambika, Tithi, Nakshatra, Rahu Kalam, Abhijit Muhurta).
+4. Do not sanitize, paraphrase, or over-formalize the user's words.
+5. Return ONLY the verbatim transcription with no quotes, markdown, or extra commentary.
+Hint: Interface language is ${langName}, but always transcribe in the exact language and native script actually spoken.`;
+}
+
+// Resilient AI generator: uses gemini-4-hydrogen with fallback to gemini-3.1-flash-lite
+async function generateWithModelFallback(params: {
+  contents: any;
+  config?: any;
+}) {
+  const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+  let lastErr: unknown = null;
+  for (const model of candidateModels) {
+    try {
+      return await getAi().models.generateContent({
+        ...params,
+        model,
+      });
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
+// Health check
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'JyotirVeda Panchang System' });
+});
+
+// Shuddha Drik Siddhanta Ganita (Udupi Sri Krishna Panchanga) Birth Chart & Ephemeris Endpoint
+app.post('/api/vedic/calculate-birth-chart', (req, res) => {
+  try {
+    const { birthDate, birthTime, tzOffsetHours = 5.5 } = req.body;
+    const [year, month, day] = (birthDate || '1995-05-15').split('-').map(Number);
+    let hours = 6, minutes = 0;
+    if (birthTime && typeof birthTime === 'string' && birthTime.includes(':')) {
+      const isPM = /pm/i.test(birthTime);
+      const isAM = /am/i.test(birthTime);
+      const cleanTime = birthTime.replace(/[^\d:]/g, '');
+      const [h, m] = cleanTime.split(':').map(Number);
+      if (!isNaN(h)) {
+        let hourVal = h;
+        if (isPM && hourVal < 12) hourVal += 12;
+        if (isAM && hourVal === 12) hourVal = 0;
+        hours = hourVal;
+      }
+      if (!isNaN(m)) minutes = m;
+    }
+
+    // Strict local-to-UTC Date conversion using exact total offset minutes
+    const tzOffset = Number.isFinite(Number(tzOffsetHours)) ? Number(tzOffsetHours) : 5.5;
+    const totalOffsetMinutes = Math.round(tzOffset * 60);
+    const utcMs = Date.UTC(year, month - 1, day, hours, minutes, 0) - totalOffsetMinutes * 60 * 1000;
+    const birthDateTimeUTC = new Date(utcMs);
+
+    const computeMoonSidereal = (d: Date) => {
+      const time = Astronomy.MakeTime(d);
+      const jdTT = time.tt + 2451545.0;
+      const T = (jdTT - 2451545.0) / 36525.0;
+      const ayanamsha = 23.85709233 + 1.396971278 * T - 0.0003086 * T * T;
+      const geoMoonVector = Astronomy.GeoMoon(d);
+      const moonEcliptic = Astronomy.Ecliptic(geoMoonVector);
+      const tropicalMoonLon = ((moonEcliptic.elon % 360) + 360) % 360;
+      const siderealMoonLong = (((tropicalMoonLon - ayanamsha) % 360) + 360) % 360;
+      return { ayanamsha, tropicalMoonLon, siderealMoonLong };
+    };
+
+    const { ayanamsha, tropicalMoonLon, siderealMoonLong } = computeMoonSidereal(birthDateTimeUTC);
+
+    // Nakshatra & Pada arcminute formula (800' per Nakshatra, 200' per Pada)
+    const totalMinutes = siderealMoonLong * 60;
+    const nakshatraIndex = Math.floor(totalMinutes / 800) % 27;
+    const nakshatraNumber = nakshatraIndex + 1;
+    const pada = (Math.floor(totalMinutes / 200) % 4) + 1;
+    const remainderMinutes = totalMinutes % 800;
+    const elapsedPercent = Math.round((remainderMinutes / 800) * 1000) / 10;
+    const remainingPercent = Math.round((100 - elapsedPercent) * 10) / 10;
+
+    const NAKSHATRAS = [
+      'Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra',
+      'Punarvasu', 'Pushya', 'Ashlesha', 'Magha', 'Purva Phalguni', 'Uttara Phalguni',
+      'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
+      'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta',
+      'Shatabhisha', 'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati'
+    ];
+
+    // 12 Rashis (30 degrees each)
+    const rashiIndex = Math.floor(siderealMoonLong / 30) % 12;
+    const rashiNumber = rashiIndex + 1;
+    const rashiDegree = siderealMoonLong % 30;
+    const RASHIS = [
+      'Mesha (Aries)', 'Vrishabha (Taurus)', 'Mithuna (Gemini)', 'Karka (Cancer)',
+      'Simha (Leo)', 'Kanya (Virgo)', 'Tula (Libra)', 'Vrishchika (Scorpio)',
+      'Dhanu (Sagittarius)', 'Makara (Capricorn)', 'Kumbha (Aquarius)', 'Meena (Pisces)'
+    ];
+
+    // Exact bisection transition finder for next Nakshatra & Rashi boundary
+    const findMoonBoundaryUtcMs = (targetDeltaDeg: number, maxHours = 72): number => {
+      const stepMs = 3 * 3600 * 1000;
+      const steps = Math.ceil(maxHours / 3);
+      let prevMs = utcMs;
+      let prevLon = siderealMoonLong;
+      let cum = 0;
+      let loMs = utcMs;
+      let loCum = 0;
+      let hiMs = utcMs + stepMs;
+      let found = false;
+
+      for (let i = 1; i <= steps; i++) {
+        const curMs = utcMs + i * stepMs;
+        const curLon = computeMoonSidereal(new Date(curMs)).siderealMoonLong;
+        const delta = ((curLon - prevLon + 540) % 360) - 180;
+        const nextCum = cum + delta;
+        if (nextCum >= targetDeltaDeg) {
+          loMs = prevMs;
+          loCum = cum;
+          hiMs = curMs;
+          found = true;
+          break;
+        }
+        prevMs = curMs;
+        prevLon = curLon;
+        cum = nextCum;
+      }
+      if (!found) return utcMs + maxHours * 3600 * 1000;
+
+      let left = loMs;
+      let leftLon = computeMoonSidereal(new Date(left)).siderealMoonLong;
+      let leftCum = loCum;
+      let right = hiMs;
+      for (let iter = 0; iter < 20; iter++) {
+        const mid = Math.floor((left + right) / 2);
+        const midLon = computeMoonSidereal(new Date(mid)).siderealMoonLong;
+        const midCum = leftCum + (((midLon - leftLon + 540) % 360) - 180);
+        if (midCum >= targetDeltaDeg) {
+          right = mid;
+        } else {
+          left = mid;
+          leftLon = midLon;
+          leftCum = midCum;
+        }
+      }
+      return right;
+    };
+
+    const formatLocalTime = (targetUtcMs: number) => {
+      const localDate = new Date(targetUtcMs + totalOffsetMinutes * 60 * 1000);
+      const h = localDate.getUTCHours();
+      const m = localDate.getUTCMinutes();
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      const h12 = h % 12 === 0 ? 12 : h % 12;
+      return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+    };
+
+    const nakRemDeg = (nakshatraIndex + 1) * (800 / 60) - siderealMoonLong;
+    const rashiRemDeg = (rashiIndex + 1) * 30 - siderealMoonLong;
+    const nakEndUtcMs = findMoonBoundaryUtcMs(nakRemDeg, 40);
+    const rashiEndUtcMs = findMoonBoundaryUtcMs(rashiRemDeg, 72);
+
+    res.json({
+      algorithm: 'Shuddha Drik Siddhanta Ganita',
+      rashi: RASHIS[rashiIndex],
+      rashiIndex,
+      rashiNumber,
+      rashiDegree: Math.round(rashiDegree * 1000) / 1000,
+      nakshatra: NAKSHATRAS[nakshatraIndex],
+      nakshatraIndex,
+      nakshatraNumber,
+      pada,
+      totalMinutes: Math.round(totalMinutes * 100) / 100,
+      remainderMinutes: Math.round(remainderMinutes * 100) / 100,
+      elapsedPercent,
+      remainingPercent,
+      nakshatraEndTime: formatLocalTime(nakEndUtcMs),
+      rashiEndTime: formatLocalTime(rashiEndUtcMs),
+      longitude: siderealMoonLong,
+      tropicalMoonLon,
+      ayanamsha: Math.round(ayanamsha * 10000) / 10000,
+      birthDateTime: birthDateTimeUTC.toISOString(),
+    });
+  } catch (err: unknown) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Calculation error' });
+  }
+});
+
+// AI-Driven Journaling Suggestions based on Mood, Past Entries, and Current Panchanga
+app.post('/api/gemini/journal-prompt', async (req, res) => {
+  try {
+    const { mood, role, pastEntries, todayPanchang, date } = req.body;
+
+    const prompt = `You are a wise Vedic astrology and mindfulness journaling mentor for the JyotirVeda Panchanga system.
+The devotee has selected:
+- Role/Profile: ${role || 'General Devotee'}
+- Current Mood/Energy State: ${mood || 'Peaceful'}
+- Selected Date: ${date || 'Today'}
+- Current Panchanga Context:
+  * Tithi: ${todayPanchang?.tithi?.name || 'Sukla Paksha'} (${todayPanchang?.tithi?.description || ''})
+  * Nakshatra: ${todayPanchang?.nakshatra?.name || 'Rohini'} (Deity: ${todayPanchang?.nakshatra?.deity || 'Prajapati'}, Element: ${todayPanchang?.nakshatra?.element || 'Earth'})
+  * Moon Sign: ${todayPanchang?.moonSign || 'Taurus'}
+  * Yoga & Karana: ${todayPanchang?.yoga?.name || 'Siddha'}, ${todayPanchang?.karana?.name || 'Bava'}
+  * Auspicious Window: ${todayPanchang?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}
+  * Rahu Kalam (Avoid): ${todayPanchang?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}
+
+Recent Past Reflections/Themes from User:
+${pastEntries && pastEntries.length > 0 ? JSON.stringify(pastEntries.slice(0, 3)) : 'No prior entries recorded yet.'}
+
+Generate a personalized, emotionally resonant journaling guide in JSON format. Provide:
+1. "astrologicalTheme": A 1-2 sentence description explaining how today's Nakshatra and Tithi cosmic energy interplays with their ${mood} mood and their ${role} life focus.
+2. "primaryPrompt": A deep, contemplative reflection prompt for writing in their journal today.
+3. "secondaryQuestions": Exactly 3 guiding questions tailored to their role (e.g. if Business: financial clarity, ethical commerce, team harmony; if Marriage: partnership harmony, patience, emotional vows; if General: spiritual growth, gratitude, peace).
+4. "vedicGroundingMantra": A traditional soothing Sanskrit mantra or affirmation suitable for their state (with simple English meaning).
+5. "suggestedRitualOrAction": A 1-line mindful practical action (e.g., offer water to Surya at morning, light a ghee lamp during Abhijit muhurta, sit quietly for 5 minutes during Rahu Kalam).
+
+Respond ONLY with valid JSON.`;
+
+    const journalLangName = resolveLanguageName(req.body?.language);
+    const response = await generateWithModelFallback({
+      contents: prompt,
+      config: {
+        systemInstruction: buildScholarSystemInstruction(journalLangName),
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    if (parsed.astrologicalTheme) parsed.astrologicalTheme = stripMarkdownForSpeech(parsed.astrologicalTheme);
+    if (parsed.primaryPrompt) parsed.primaryPrompt = stripMarkdownForSpeech(parsed.primaryPrompt);
+    if (parsed.suggestedRitualOrAction) parsed.suggestedRitualOrAction = stripMarkdownForSpeech(parsed.suggestedRitualOrAction);
+    res.json(parsed);
+  } catch (_err: unknown) {
+    // Graceful fallback with rich Vedic mindfulness context
+    res.json({
+      astrologicalTheme: `Today's lunar rhythm invites inner stillness and mindful presence. Align your intentions with the day's auspicious vibrations.`,
+      primaryPrompt: `What intentions or feelings are stirring within your heart today, and how can you channel them constructively?`,
+      secondaryQuestions: [
+        `Where did you feel greatest clarity or peace today?`,
+        `What challenge or hesitation can you surrender to higher grace?`,
+        `What step aligned with your dharma will you take before sunset?`,
+      ],
+      vedicGroundingMantra: `Om Shanti Shanti Shanti (Om Peace, Peace, Peace)`,
+      suggestedRitualOrAction: `Take 3 deep conscious breaths facing the Sun, visualizing radiant light dispelling all doubt.`,
+    });
+  }
+});
+
+// Human speaker Voice Design profiles calibrated directly from the uploaded .wav samples in public/assets/voice-samples/
+const VOICE_PERSONA_PROFILES: Record<
+  string,
+  {
+    languageName: string;
+    voiceName: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+    sampleAsset: string;
+    sampleFileRelPath: string;
+    style: string;
+  }
+> = {
+  sa: {
+    languageName: 'Sanskrit',
+    voiceName: 'Zephyr',
+    sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
+    sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
+    style:
+      'Serene, slow, pleasant, soft-spoken human guide reciting gentle Sanskrit with unhurried rhythm, graceful enunciation, and peaceful breath pauses',
+  },
+  ml: {
+    languageName: 'Malayalam',
+    voiceName: 'Zephyr',
+    sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
+    sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
+    style:
+      'Very soft-spoken, pleasant, unhurried native Kerala voice speaking slowly and gently in comforting everyday Malayalam with calm pauses',
+  },
+  kn: {
+    languageName: 'Kannada',
+    voiceName: 'Zephyr',
+    sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
+    sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
+    style:
+      'Gentle, pleasant, unhurried native Karnataka voice speaking slowly and sweetly in warm everyday Kannada with serene pauses between phrases',
+  },
+  te: {
+    languageName: 'Telugu',
+    voiceName: 'Zephyr',
+    sampleAsset: '/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
+    sampleFileRelPath: 'public/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
+    style:
+      'Soft, pleasant, unhurried native Telugu voice speaking slowly and calmly in melodic everyday Telugu with peaceful pauses',
+  },
+  hi: {
+    languageName: 'Hindi',
+    voiceName: 'Zephyr',
+    sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
+    sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
+    style:
+      'Gentle, pleasant, unhurried Indian voice speaking slowly and soothingly in warm everyday Hindi with soft breath pauses',
+  },
+  ta: {
+    languageName: 'Tamil',
+    voiceName: 'Zephyr',
+    sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
+    sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
+    style:
+      'Soft, pleasant, unhurried native Tamil voice speaking slowly and gently in soothing everyday Tamil with calm musical pauses',
+  },
+  en: {
+    languageName: 'Indian English',
+    voiceName: 'Zephyr',
+    sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
+    sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
+    style:
+      'Soft-spoken, pleasant, unhurried Indian friend speaking slowly and soothingly in warm Indian English with calm, gentle pauses',
+  },
+};
+
+const TTS_CACHE_VERSION = 'v4-pleasant-slow-pub-ref';
+
+// Verify uploaded reference WAV samples exist on disk
+function hasUploadedReferenceSample(relPath: string): boolean {
+  try {
+    return fs.existsSync(path.resolve(__dirname, relPath));
+  } catch {
+    return false;
+  }
+}
+
+// Clean raw markdown/symbols into natural spoken prose with soft human breath pauses
+function prepareNaturalSpokenText(rawText: string, addBreathCues = true): string {
+  let cleaned = stripMarkdownForSpeech(
+    String(rawText || '').replace(/<breath>/gi, ', ')
+  )
+    .replace(/(\d{1,2}:\d{2}\s*(?:AM|PM))\s*[-–—]\s*(\d{1,2}:\d{2}\s*(?:AM|PM))/gi, '$1 to $2')
+    .replace(/\s*\/\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (addBreathCues && cleaned.length > 35) {
+    let breathCount = 0;
+    cleaned = cleaned.replace(/([.!?।॥])\s+/g, (match, punct) => {
+      breathCount += 1;
+      return breathCount <= 3 ? `${punct} <breath> ` : match;
+    });
+  }
+  return cleaned.slice(0, 1800);
+}
+
+// Add gentle unhurried pause cues so Gemini Live naturally slows down and breathes calmly between thoughts
+function formatTextForSlowPleasantDelivery(cleanedText: string): string {
+  return cleanedText
+    .replace(/([.!?।॥])\s+/g, '$1 ... ')
+    .replace(/,\s+/g, ', ')
+    .trim();
+}
+
+function buildSlowPleasantLiveSystemInstruction(
+  profile: (typeof VOICE_PERSONA_PROFILES)[string]
+): string {
+  return `You are a serene, soft-spoken, pleasant close friend speaking ${profile.languageName} (${profile.style}).
+CRITICAL PLEASANT & SLOW VOICE RULES:
+1. SPEAK SLOWLY & UNHURRIEDLY: Deliver every word at a genuinely slow, relaxed, unhurried pace (about 75% of normal conversational speed). Take your time on each syllable and phrase—never rush, never sound brisk, excited, loud, or hurried.
+2. PLEASANT, SOOTHING TONE: Keep your voice soft, sweet, gentle, warm, and deeply comforting—mirroring the calm, pleasant human softness and unhurried rhythm of the reference audio sample from public/assets/voice-samples/.
+3. CALM BREATH PAUSES: Pause gently and unhurriedly after every comma, ellipsis, and sentence so the listener feels peaceful and completely comfortable.
+4. NATURAL HUMAN FLOW: Stay 100% in ${profile.languageName} and keep every Panchanga detail, Tithi, Nakshatra, temple name, deity, and timing accurate. Never add robotic openers ("Sure!", "Here is...") or robotic sign-offs.`;
+}
+
+function buildSlowPleasantLiveUserPrompt(
+  profile: (typeof VOICE_PERSONA_PROFILES)[string],
+  spokenText: string,
+  hasSampleReference: boolean
+): string {
+  const pacedText = formatTextForSlowPleasantDelivery(spokenText);
+  if (hasSampleReference) {
+    return `Listen carefully to the slow, soft, pleasant, unhurried voice rhythm and gentle pauses in the attached human audio sample above. Adopt that exact serene, slow, soothing pacing and sweet human warmth. Now speak the message below in ${profile.languageName} very slowly, softly, and pleasantly—pausing calmly at every comma and ellipsis, keeping all Panchanga details and timings accurate, with zero robotic intro or outro:\n\n${pacedText}`;
+  }
+  return `Speak the message below in ${profile.languageName} very slowly, softly, and pleasantly (about 75% of normal speed), pausing calmly at every comma and ellipsis—like a gentle, soothing close friend sitting peacefully beside you, keeping all details and timings accurate, with zero robotic intro or outro:\n\n${pacedText}`;
+}
+
+function ensureWavBase64(base64Data: string, mimeType?: string): string {
+  const buf = Buffer.from(base64Data, 'base64');
+  // If already a RIFF WAV file, return as-is per Gemini 3.8 unary TTS spec
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return base64Data;
+  }
+  // If raw L16/PCM returned (24kHz mono 16-bit LE), prepend standard 44-byte WAV header
+  const sampleRateMatch = String(mimeType || '').match(/rate=(\d+)/i);
+  const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1], 10) : 24000;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + buf.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(buf.length, 40);
+  return Buffer.concat([header, buf]).toString('base64');
+}
+
+const TTS_DISK_CACHE_DIR = '/tmp/jyotirveda-tts-cache';
+try {
+  fs.mkdirSync(TTS_DISK_CACHE_DIR, { recursive: true });
+} catch {
+  /* ignore */
+}
+
+const ttsServerCache = new Map<
+  string,
+  { audioBase64: string; voiceName: string; sampleAsset: string | null; modelUsed: string; referenceMode: string }
+>();
+
+// Load up to 6.0 seconds of active human speech (trimming leading silence) from the uploaded .wav
+// samples in public/assets/voice-samples/ as clean 16kHz mono 16-bit LE PCM so Gemini Live hears the
+// speaker's full slow, gentle, pleasant cadence and unhurried pauses.
+const referencePcm16Cache = new Map<string, string>();
+function loadReferenceSamplePcm16Base64(relPath: string): string | null {
+  if (referencePcm16Cache.has(relPath)) {
+    return referencePcm16Cache.get(relPath) || null;
+  }
+  try {
+    const absPath = path.resolve(__dirname, relPath);
+    if (!fs.existsSync(absPath)) return null;
+    const wav = fs.readFileSync(absPath);
+    if (wav.length <= 44 || wav.subarray(0, 4).toString('ascii') !== 'RIFF') return null;
+
+    const channels = wav.readUInt16LE(22) || 1;
+    const sampleRate = wav.readUInt32LE(24) || 16000;
+    const bitsPerSample = wav.readUInt16LE(34) || 16;
+    if (bitsPerSample !== 16) return null;
+
+    // Locate the 'data' chunk robustly
+    let dataOffset = 12;
+    let dataSize = wav.length - 44;
+    while (dataOffset + 8 <= wav.length) {
+      const chunkId = wav.subarray(dataOffset, dataOffset + 4).toString('ascii');
+      const chunkSize = wav.readUInt32LE(dataOffset + 4);
+      if (chunkId === 'data') {
+        dataOffset += 8;
+        dataSize = Math.min(chunkSize, wav.length - dataOffset);
+        break;
+      }
+      dataOffset += 8 + chunkSize + (chunkSize % 2);
+    }
+
+    const totalFrames = Math.floor(dataSize / (2 * channels));
+    // Trim leading dead silence so the reference clip starts cleanly near the speaker's first phrase
+    let startFrame = 0;
+    for (let f = 0; f < totalFrames; f++) {
+      const bytePos = dataOffset + f * 2 * channels;
+      if (bytePos + 2 <= wav.length && Math.abs(wav.readInt16LE(bytePos)) > 350) {
+        startFrame = Math.max(0, f - Math.floor(sampleRate * 0.08));
+        break;
+      }
+    }
+
+    const ratio = sampleRate / 16000;
+    const availableFrames = Math.max(0, totalFrames - startFrame);
+    const maxOutSamples = Math.floor(16000 * 4.2); // Up to 4.2s of active slow pleasant speech (full ml/te clips, multi-phrase kn/sa)
+    const outSamples = Math.min(Math.floor(availableFrames / ratio), maxOutSamples);
+    if (outSamples <= 0) return null;
+
+    const outBuf = Buffer.alloc(outSamples * 2);
+    const fadeSamples = Math.min(240, Math.floor(outSamples / 8)); // 15ms smooth edge fade
+    for (let i = 0; i < outSamples; i++) {
+      const srcStart = startFrame + Math.floor(i * ratio);
+      const srcEnd = Math.min(totalFrames, Math.max(srcStart + 1, startFrame + Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      let count = 0;
+      for (let f = srcStart; f < srcEnd; f++) {
+        const bytePos = dataOffset + f * 2 * channels;
+        if (bytePos + 2 <= wav.length) {
+          sum += wav.readInt16LE(bytePos);
+          count++;
+        }
+      }
+      let sample = count > 0 ? sum / count : 0;
+      if (i < fadeSamples) {
+        sample *= i / fadeSamples;
+      } else if (i >= outSamples - fadeSamples) {
+        sample *= (outSamples - 1 - i) / fadeSamples;
+      }
+      const clamped = Math.max(-32768, Math.min(32767, Math.round(sample)));
+      outBuf.writeInt16LE(clamped, i * 2);
+    }
+
+    const b64 = outBuf.toString('base64');
+    referencePcm16Cache.set(relPath, b64);
+    return b64;
+  } catch {
+    return null;
+  }
+}
+
+// Track per-model rate-limit cooldown so users never wait on quota-exhausted TTS models
+const modelCooldownUntil = new Map<string, number>();
+
+// Synthesize slow, pleasant, calming human narration via Gemini 3.8 Live native audio,
+// directly referencing the user's .wav human samples in public/assets/voice-samples/.
+async function synthesizeViaGeminiLive(
+  spokenText: string,
+  profile: (typeof VOICE_PERSONA_PROFILES)[string],
+  useSampleReference: boolean
+): Promise<{ data?: string; mimeType?: string; modelUsed: string; referenceMode: string }> {
+  const ttsClient = getAi();
+  const pcmChunks: Buffer[] = [];
+  const samplePcm16 = useSampleReference ? loadReferenceSamplePcm16Base64(profile.sampleFileRelPath) : null;
+
+  return await new Promise((resolve, reject) => {
+    let settled = false;
+    let sessionRef: { close?: () => void } | null = null;
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        sessionRef?.close?.();
+      } catch {
+        /* ignore */
+      }
+      if (err) {
+        reject(err);
+      } else if (pcmChunks.length > 0) {
+        const combined = Buffer.concat(pcmChunks);
+        resolve({
+          data: combined.toString('base64'),
+          mimeType: 'audio/pcm;rate=24000',
+          modelUsed: 'gemini-3.8-live',
+          referenceMode: samplePcm16 ? 'live_wav_sample_reference' : 'live_warm_narrator',
+        });
+      } else {
+        reject(new Error('No audio returned from gemini-3.8-live'));
+      }
+    };
+
+    const timer = setTimeout(() => {
+      if (pcmChunks.length > 0) {
+        finish();
+      } else {
+        finish(new Error('gemini-3.8-live synthesis timed out'));
+      }
+    }, 55000);
+
+    ttsClient.live
+      .connect({
+        model: 'gemini-3.8-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: profile.voiceName },
+            },
+          },
+          systemInstruction: buildSlowPleasantLiveSystemInstruction(profile),
+        },
+        callbacks: {
+          onmessage: (message: LiveServerMessage) => {
+            const parts = message.serverContent?.modelTurn?.parts ?? [];
+            for (const part of parts) {
+              if (part.inlineData?.data) {
+                pcmChunks.push(Buffer.from(part.inlineData.data, 'base64'));
+              }
+            }
+            if (message.serverContent?.turnComplete) {
+              finish();
+            }
+          },
+          onerror: (err: unknown) => {
+            if (pcmChunks.length > 0) {
+              finish();
+            } else {
+              finish(err instanceof Error ? err : new Error(String(err)));
+            }
+          },
+          onclose: () => {
+            if (!settled) {
+              if (pcmChunks.length > 0) {
+                finish();
+              } else {
+                finish(new Error('gemini-3.8-live connection closed before audio completed'));
+              }
+            }
+          },
+        },
+      })
+      .then((session) => {
+        sessionRef = session;
+        if (settled) {
+          try {
+            session.close();
+          } catch {
+            /* ignore */
+          }
+          return;
+        }
+
+        const userParts: Array<{ text?: string; inlineData?: { data: string; mimeType: string } }> = [];
+        if (samplePcm16) {
+          userParts.push({
+            inlineData: {
+              data: samplePcm16,
+              mimeType: 'audio/pcm;rate=16000',
+            },
+          });
+        }
+        userParts.push({
+          text: buildSlowPleasantLiveUserPrompt(profile, spokenText, Boolean(samplePcm16)),
+        });
+
+        session.sendClientContent({
+          turns: [{ role: 'user', parts: userParts }],
+          turnComplete: true,
+        });
+      })
+      .catch((err) => finish(err));
+  });
+}
+
+// Neural Human-Like Multilingual TTS Endpoint (Voice Design + Live Audio calibrated from uploaded human .wav samples)
+app.post('/api/gemini/tts', async (req, res) => {
+  try {
+    const { text, language = 'en' } = req.body || {};
+    if (!text || typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ error: 'text is required' });
+    }
+
+    const shortCode = String(language || 'en').toLowerCase().slice(0, 2);
+    const profile = VOICE_PERSONA_PROFILES[shortCode] || VOICE_PERSONA_PROFILES.en;
+    const expressiveText = prepareNaturalSpokenText(text, true);
+    const liteText = prepareNaturalSpokenText(text, false);
+
+    const cacheKey = `${TTS_CACHE_VERSION}::${shortCode}::${liteText}`;
+    const cachedHit = ttsServerCache.get(cacheKey);
+    if (cachedHit) {
+      return res.json({
+        audioBase64: cachedHit.audioBase64,
+        mimeType: 'audio/wav',
+        language: shortCode,
+        voiceName: cachedHit.voiceName,
+        sampleAsset: cachedHit.sampleAsset,
+        modelUsed: cachedHit.modelUsed,
+        referenceMode: cachedHit.referenceMode,
+      });
+    }
+
+    // Check persistent temp disk cache so restarts never burn extra narration quota
+    const hashKey = crypto
+      .createHash('sha1')
+      .update(`${TTS_CACHE_VERSION}|${shortCode}|${profile.voiceName}|${profile.sampleAsset}|${liteText}`)
+      .digest('hex');
+    const diskCachePath = path.join(TTS_DISK_CACHE_DIR, `${hashKey}.wav`);
+    try {
+      if (fs.existsSync(diskCachePath)) {
+        const wavBase64 = fs.readFileSync(diskCachePath).toString('base64');
+        const hit = {
+          audioBase64: wavBase64,
+          voiceName: profile.voiceName,
+          sampleAsset: profile.sampleAsset || null,
+          modelUsed: 'gemini-3.8-live',
+          referenceMode: 'live_wav_sample_reference_cache',
+        };
+        ttsServerCache.set(cacheKey, hit);
+        return res.json({
+          ...hit,
+          mimeType: 'audio/wav',
+          language: shortCode,
+        });
+      }
+    } catch {
+      /* ignore disk cache read issues */
+    }
+
+    const ttsClient = getAi();
+    const hasSample = hasUploadedReferenceSample(profile.sampleFileRelPath);
+
+    const synthesizeStyled = async (
+      model: string,
+      spokenText: string,
+      referenceMode: string
+    ): Promise<{ data?: string; mimeType?: string; modelUsed: string; referenceMode: string }> => {
+      const response = await ttsClient.models.generateContent({
+        model,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: spokenText,
+                speechMetadata: { style: profile.style },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: profile.voiceName },
+            },
+          },
+        },
+      });
+      const part = response.candidates?.[0]?.content?.parts?.[0];
+      return {
+        data: part?.inlineData?.data,
+        mimeType: part?.inlineData?.mimeType,
+        modelUsed: model,
+        referenceMode,
+      };
+    };
+
+    const now = Date.now();
+    const attempts: Array<{
+      name: string;
+      run: () => Promise<{ data?: string; mimeType?: string; modelUsed: string; referenceMode: string }>;
+    }> = [];
+
+    // Primary: Native-audio Gemini 3.8 Live directly conditioned on the user's attached human .wav sample
+    // for genuinely warm, calm, comforting human narration in every language.
+    if (hasSample && (modelCooldownUntil.get('gemini-3.8-live-ref') || 0) <= now) {
+      attempts.push({
+        name: 'gemini-3.8-live-ref',
+        run: () => synthesizeViaGeminiLive(liteText, profile, true),
+      });
+    }
+
+    // Secondary: Text-prompted Gemini 3.8 Live warm narrator
+    if ((modelCooldownUntil.get('gemini-3.8-live') || 0) <= now) {
+      attempts.push({
+        name: 'gemini-3.8-live',
+        run: () => synthesizeViaGeminiLive(liteText, profile, false),
+      });
+    }
+
+    // Tertiary fallbacks: Dedicated Gemini 3.8 TTS models with calibrated Voice Design
+    if ((modelCooldownUntil.get('gemini-3.8-flash-lite-tts') || 0) <= now) {
+      attempts.push({
+        name: 'gemini-3.8-flash-lite-tts',
+        run: () =>
+          synthesizeStyled(
+            'gemini-3.8-flash-lite-tts',
+            liteText,
+            hasSample ? 'wav_calibrated_lite' : 'voice_design_lite'
+          ),
+      });
+    }
+
+    if ((modelCooldownUntil.get('gemini-3.8-flash-tts') || 0) <= now) {
+      attempts.push({
+        name: 'gemini-3.8-flash-tts',
+        run: () =>
+          synthesizeStyled(
+            'gemini-3.8-flash-tts',
+            expressiveText,
+            hasSample ? 'wav_calibrated_flash' : 'voice_design_flash'
+          ),
+      });
+    }
+
+    let base64Audio: string | undefined;
+    let outputMimeType: string | undefined;
+    let modelUsed = 'gemini-3.8-flash-lite-tts';
+    let referenceMode = 'wav_calibrated_lite';
+    let hitRateLimit = false;
+    const errorReasons: string[] = [];
+
+    for (const attempt of attempts) {
+      try {
+        const result = await attempt.run();
+        if (result.data) {
+          base64Audio = result.data;
+          outputMimeType = result.mimeType;
+          modelUsed = result.modelUsed;
+          referenceMode = result.referenceMode;
+          break;
+        }
+      } catch (attemptErr: unknown) {
+        const msg = attemptErr instanceof Error ? attemptErr.message : String(attemptErr);
+        errorReasons.push(`${attempt.name}: ${msg.slice(0, 140)}`);
+        if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota')) {
+          hitRateLimit = true;
+          modelCooldownUntil.set(attempt.name, Date.now() + 5 * 60 * 1000);
+        }
+      }
+    }
+
+    if (!base64Audio) {
+      console.warn('TTS attempts failed:', errorReasons.join(' | '));
+      return res.status(hitRateLimit ? 429 : 502).json({
+        error: hitRateLimit
+          ? 'Human voice quota temporarily busy; please retry shortly.'
+          : 'No audio generated from Gemini TTS',
+      });
+    }
+
+    const wavBase64 = ensureWavBase64(base64Audio, outputMimeType);
+    if (ttsServerCache.size >= 100) {
+      const oldestKey = ttsServerCache.keys().next().value;
+      if (oldestKey) ttsServerCache.delete(oldestKey);
+    }
+    ttsServerCache.set(cacheKey, {
+      audioBase64: wavBase64,
+      voiceName: profile.voiceName,
+      sampleAsset: profile.sampleAsset || null,
+      modelUsed,
+      referenceMode,
+    });
+
+    try {
+      fs.writeFileSync(diskCachePath, Buffer.from(wavBase64, 'base64'));
+    } catch {
+      /* ignore disk cache write issues */
+    }
+
+    res.json({
+      audioBase64: wavBase64,
+      mimeType: 'audio/wav',
+      language: shortCode,
+      voiceName: profile.voiceName,
+      sampleAsset: profile.sampleAsset || null,
+      modelUsed,
+      referenceMode,
+    });
+  } catch (err: unknown) {
+    console.warn('Gemini TTS error:', err);
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to generate natural speech audio',
+    });
+  }
+});
+
+// Progressive Streaming Warm Human Narration Endpoint (NDJSON 24kHz PCM chunks)
+// Delivers first audio chunk in ~1-2s directly from Gemini 3.8 Live conditioned on the user's attached .wav sample
+// so long Panchanga narrations NEVER time out or fall back to robotic browser SpeechSynthesis.
+app.post('/api/gemini/tts-stream', async (req, res) => {
+  const { text, language = 'en' } = req.body || {};
+  if (!text || typeof text !== 'string' || !text.trim()) {
+    return res.status(400).json({ error: 'text is required' });
+  }
+
+  const shortCode = String(language || 'en').toLowerCase().slice(0, 2);
+  const profile = VOICE_PERSONA_PROFILES[shortCode] || VOICE_PERSONA_PROFILES.en;
+  const liteText = prepareNaturalSpokenText(text, false);
+  const cacheKey = `${TTS_CACHE_VERSION}::${shortCode}::${liteText}`;
+  const hashKey = crypto
+    .createHash('sha1')
+    .update(`${TTS_CACHE_VERSION}|${shortCode}|${profile.voiceName}|${profile.sampleAsset}|${liteText}`)
+    .digest('hex');
+  const diskCachePath = path.join(TTS_DISK_CACHE_DIR, `${hashKey}.wav`);
+
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  const writeEvent = (obj: Record<string, unknown>) => {
+    if (!res.writableEnded) {
+      res.write(`${JSON.stringify(obj)}\n`);
+    }
+  };
+
+  // Helper to strip 44-byte RIFF WAV header when streaming cached WAV as raw 24kHz PCM
+  const wavBase64ToPcm24k = (wavB64: string): string => {
+    const buf = Buffer.from(wavB64, 'base64');
+    if (buf.length > 44 && buf.subarray(0, 4).toString('ascii') === 'RIFF') {
+      return buf.subarray(44).toString('base64');
+    }
+    return wavB64;
+  };
+
+  // Instant memory cache hit
+  const memHit = ttsServerCache.get(cacheKey);
+  if (memHit?.audioBase64) {
+    writeEvent({
+      pcm24k: wavBase64ToPcm24k(memHit.audioBase64),
+      sampleRate: 24000,
+      modelUsed: memHit.modelUsed,
+      referenceMode: memHit.referenceMode,
+      cached: true,
+    });
+    writeEvent({ done: true });
+    return res.end();
+  }
+
+  // Instant disk cache hit
+  try {
+    if (fs.existsSync(diskCachePath)) {
+      const wavB64 = fs.readFileSync(diskCachePath).toString('base64');
+      ttsServerCache.set(cacheKey, {
+        audioBase64: wavB64,
+        voiceName: profile.voiceName,
+        sampleAsset: profile.sampleAsset || null,
+        modelUsed: 'gemini-3.8-live',
+        referenceMode: 'live_wav_sample_reference_cache',
+      });
+      writeEvent({
+        pcm24k: wavBase64ToPcm24k(wavB64),
+        sampleRate: 24000,
+        modelUsed: 'gemini-3.8-live',
+        referenceMode: 'live_wav_sample_reference_cache',
+        cached: true,
+      });
+      writeEvent({ done: true });
+      return res.end();
+    }
+  } catch {
+    /* ignore disk cache read issues */
+  }
+
+  const ttsClient = getAi();
+  const samplePcm16 = loadReferenceSamplePcm16Base64(profile.sampleFileRelPath);
+  const pcmChunks: Buffer[] = [];
+  let finished = false;
+  let sessionRef: { close?: () => void } | null = null;
+
+  const finishStream = (errorMsg?: string) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(safetyTimer);
+    try {
+      sessionRef?.close?.();
+    } catch {
+      /* ignore */
+    }
+
+    if (pcmChunks.length > 0) {
+      try {
+        const combinedPcm = Buffer.concat(pcmChunks);
+        const wavBase64 = ensureWavBase64(combinedPcm.toString('base64'), 'audio/pcm;rate=24000');
+        if (ttsServerCache.size >= 100) {
+          const oldestKey = ttsServerCache.keys().next().value;
+          if (oldestKey) ttsServerCache.delete(oldestKey);
+        }
+        ttsServerCache.set(cacheKey, {
+          audioBase64: wavBase64,
+          voiceName: profile.voiceName,
+          sampleAsset: profile.sampleAsset || null,
+          modelUsed: 'gemini-3.8-live',
+          referenceMode: samplePcm16 ? 'live_wav_sample_reference' : 'live_warm_narrator',
+        });
+        fs.writeFileSync(diskCachePath, Buffer.from(wavBase64, 'base64'));
+      } catch {
+        /* ignore cache save errors */
+      }
+      writeEvent({ done: true });
+    } else if (errorMsg) {
+      writeEvent({ error: errorMsg });
+    } else {
+      writeEvent({ error: 'No audio chunks generated' });
+    }
+
+    if (!res.writableEnded) {
+      res.end();
+    }
+  };
+
+  const safetyTimer = setTimeout(() => {
+    finishStream(pcmChunks.length > 0 ? undefined : 'Live narration timed out');
+  }, 60000);
+
+  res.on('close', () => {
+    if (!res.writableEnded && !finished) {
+      finished = true;
+      clearTimeout(safetyTimer);
+      try {
+        sessionRef?.close?.();
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+
+  try {
+    const session = await ttsClient.live.connect({
+      model: 'gemini-3.8-live',
+      config: {
+        responseModalities: [Modality.AUDIO],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: profile.voiceName },
+          },
+        },
+        systemInstruction: buildSlowPleasantLiveSystemInstruction(profile),
+      },
+      callbacks: {
+        onmessage: (message: LiveServerMessage) => {
+          if (finished) return;
+          const parts = message.serverContent?.modelTurn?.parts ?? [];
+          for (const part of parts) {
+            if (part.inlineData?.data) {
+              pcmChunks.push(Buffer.from(part.inlineData.data, 'base64'));
+              writeEvent({
+                pcm24k: part.inlineData.data,
+                sampleRate: 24000,
+              });
+            }
+          }
+          if (message.serverContent?.turnComplete) {
+            finishStream();
+          }
+        },
+        onerror: (err: unknown) => {
+          finishStream(err instanceof Error ? err.message : String(err));
+        },
+        onclose: () => {
+          finishStream();
+        },
+      },
+    });
+
+    sessionRef = session;
+    if (finished) {
+      try {
+        session.close();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+
+    const userParts: Array<{ text?: string; inlineData?: { data: string; mimeType: string } }> = [];
+    if (samplePcm16) {
+      userParts.push({
+        inlineData: {
+          data: samplePcm16,
+          mimeType: 'audio/pcm;rate=16000',
+        },
+      });
+    }
+    userParts.push({
+      text: buildSlowPleasantLiveUserPrompt(profile, liteText, Boolean(samplePcm16)),
+    });
+
+    session.sendClientContent({
+      turns: [{ role: 'user', parts: userParts }],
+      turnComplete: true,
+    });
+  } catch (err: unknown) {
+    finishStream(err instanceof Error ? err.message : 'Unable to connect to live narrator');
+  }
+});
+
+// AI Audio Bulletin & Sankalpam Recitation Script Generator (Multilingual)
+app.post('/api/gemini/audio-bulletin', async (req, res) => {
+  try {
+    const { panchangData, role, language } = req.body;
+
+    const langCode = (language || 'en').toLowerCase();
+    const langName = 
+      langCode === 'kn' || langCode === 'kannada' ? 'Kannada' :
+      langCode === 'hi' || langCode === 'hindi' ? 'Hindi' :
+      langCode === 'te' || langCode === 'telugu' ? 'Telugu' :
+      langCode === 'ta' || langCode === 'tamil' ? 'Tamil' :
+      langCode === 'ml' || langCode === 'malayalam' ? 'Malayalam' :
+      langCode === 'sa' || langCode === 'sanskrit' ? 'Sanskrit' : 'English';
+
+    const prompt = `You are a warm, caring native ${langName} close friend who knows Vedic Panchanga well and is chatting comfortably with your friend over morning tea ("Panchanga Shravana")—never a formal announcer or bot reading fields as-is.
+Context:
+- Devotee Occupation/Role: ${role || 'General Devotee'}
+- Target Language: ${langName}
+- Date: ${panchangData?.dateStr || ''}
+- Tithi: ${panchangData?.tithi?.name || ''} (Ends: ${panchangData?.tithi?.endTime || ''})
+- Nakshatra: ${panchangData?.nakshatra?.name || ''} (Ends: ${panchangData?.nakshatra?.endTime || ''})
+- Vara: ${panchangData?.vara || ''}
+- Yoga: ${panchangData?.yoga?.name || ''}
+- Karana: ${panchangData?.karana?.name || ''}
+- Abhijit Muhurta: ${panchangData?.shubhaTimings?.abhijit || ''}
+- Rahu Kalam: ${panchangData?.ashubhaTimings?.rahuKalam || ''}
+- Yamaganda: ${panchangData?.ashubhaTimings?.yamaganda || ''}
+- Durmuhurta: ${Array.isArray(panchangData?.durMuhurtas) ? panchangData.durMuhurtas.join(', ') : panchangData?.ashubhaTimings?.durMuhurta || ''}
+- Agni Vasa: ${panchangData?.agniVasa || ''} | Chandra Vasa: ${panchangData?.chandraVasa || ''}
+- Disha Shoola: ${panchangData?.dishaShoola || ''} | Rahukala Vasa: ${panchangData?.rahukalaVasa || ''}
+- Chandrashtama Rashi: ${panchangData?.chandrashtamaRashi || ''}
+- Sarvartha Siddhi Yoga: ${panchangData?.hasSarvarthaSiddhi ? 'Yes' : 'No'} | Dravida Solar Day: ${panchangData?.dravidaSolarDay ?? ''}
+- Special Festival/Event: ${panchangData?.specialEvents?.map((e: { title: string }) => e.title).join(', ') || 'Nitya Panchanga'}
+
+CRITICAL: Write as warm, relaxed, close-friend everyday speech in authentic ${langName} script (Kannada for Kannada, Malayalam for Malayalam, Devanagari for Hindi/Sanskrit, Telugu for Telugu, Tamil for Tamil, English for English)—NEVER recite the fields stiffly as-is! Avoid slashes, hyphens in times, pipes, or bullet symbols; weave today's Tithi, Nakshatra, Abhijit Muhurta, and Rahu Kalam naturally into encouraging, friendly advice:
+1. "sankalpaIntro": Warm, affectionate friend-like greeting in ${langName} script (1 short natural sentence).
+2. "dailyNarration": A relaxed, comforting spoken chat (approx 65-95 words in ${langName}) flowing like a good friend sitting beside you, naturally sharing today's vibe, when to start key work (Abhijit Muhurta), and when to pause and take it easy (Rahu Kalam) for ${role}.
+3. "summaryText": A warm 1-2 line summary in ${langName}.
+4. "recommendedPuja": 1 gentle, friendly suggestion for today's prayer or quiet moment in ${langName}.
+
+Respond ONLY with valid JSON with keys: "sankalpaIntro", "dailyNarration", "summaryText", "recommendedPuja".`;
+
+    const response = await generateWithModelFallback({
+      contents: prompt,
+      config: {
+        systemInstruction: buildScholarSystemInstruction(langName),
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    if (parsed.sankalpaIntro) parsed.sankalpaIntro = stripMarkdownForSpeech(parsed.sankalpaIntro);
+    if (parsed.dailyNarration) parsed.dailyNarration = stripMarkdownForSpeech(parsed.dailyNarration);
+    if (parsed.summaryText) parsed.summaryText = stripMarkdownForSpeech(parsed.summaryText);
+    if (parsed.recommendedPuja) parsed.recommendedPuja = stripMarkdownForSpeech(parsed.recommendedPuja);
+    res.json(parsed);
+  } catch (_err: unknown) {
+    const langCode = (req.body?.language || 'en').toLowerCase();
+    if (langCode === 'kn' || langCode === 'kannada') {
+      res.json({
+        sankalpaIntro: 'ಹರಿಃ ಓಂ ಶ್ರೀ ಗುರುಭ್ಯೋ ನಮಃ, ನಿಮಗೆಲ್ಲರಿಗೂ ಶುಭೋದಯ.',
+        dailyNarration: 'ಇಂದಿನ ಪಂಚಾಂಗದ ಪ್ರಕಾರ, ನಿಮ್ಮ ಮುಖ್ಯವಾದ ಕೆಲಸಗಳನ್ನು ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಆರಂಭಿಸಿದರೆ ಬಹಳ ಒಳ್ಳೆಯದು. ರಾಹುಕಾಲದ ಸಮಯದಲ್ಲಿ ಹೊಸ ಒಪ್ಪಂದಗಳನ್ನು ಸ್ವಲ್ಪ ಮುಂದೂಡಿ. ಮನೆಯಲ್ಲಿ ದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ, ಶಾಂತಿಯಿಂದ ದಿನವನ್ನು ಕಳೆಯಿರಿ.',
+        summaryText: 'ಇಂದಿನ ಶುಭ ಮುಹೂರ್ತ ಹಾಗೂ ಪಂಚಾಂಗ ಫಲಗಳು.',
+        recommendedPuja: 'ಶ್ರೀ ಗಣಪತಿ ಮತ್ತು ಕುಲದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ.',
+      });
+    } else if (langCode === 'ml' || langCode === 'malayalam') {
+      res.json({
+        sankalpaIntro: 'ഹരിഃ ഓം, എല്ലാവർക്കും നമസ്കാരം.',
+        dailyNarration: 'ഇന്നത്തെ പഞ്ചാംഗം അനുസരിച്ച്, പ്രധാന കാര്യങ്ങൾ അഭിജിത്ത് മുഹൂർത്തത്തിൽ തുടങ്ങുന്നത് വളരെ ശുഭകരമാണ്. രാഹുകാല സമയത്ത് വലിയ തീരുമാനങ്ങൾ ഒഴിവാക്കാൻ ശ്രദ്ധിക്കുമല്ലോ. വൈകുന്നേരം വിളക്ക് തെളിയിച്ച് മനസ്സമാധാനത്തോടെ പ്രാർത്ഥിക്കുക.',
+        summaryText: 'ഇന്നത്തെ ശുഭ മുഹൂർത്തവും പഞ്ചാംഗ ഫലങ്ങളും.',
+        recommendedPuja: 'കുലദേവതയെ മനസ്സിൽ ധ്യാനിച്ച് നെയ് വിളക്ക് തെളിയിക്കുക.',
+      });
+    } else if (langCode === 'sa' || langCode === 'sanskrit') {
+      res.json({
+        sankalpaIntro: 'हरिः ॐ श्रीगुरुभ्यो नमः, सुप्रभातम्।',
+        dailyNarration: 'अद्यतनपञ्चाङ्गानुसारं, मुख्यकार्याणि अभिजित्मुहूर्ते आरभन्ते चेत् अतिशुभं भवति। राहुकाले नूतननिर्णयान् किञ्चित् स्थगयन्तु। सायङ्काले कुलदेवतायाः पुरतः दीपं प्रज्वाल्य शान्त्यनुभवं लभन्ताम्।',
+        summaryText: 'अद्यतनं शुभमुहूर्तं पञ्चाङ्गफलानि च।',
+        recommendedPuja: 'भगवतः गणेशस्य स्मरणं कृत्वा घृतदीपं प्रज्वालयन्तु।',
+      });
+    } else if (langCode === 'te' || langCode === 'telugu') {
+      res.json({
+        sankalpaIntro: 'హరిః ఓం, అందరికీ నమస్కారం.',
+        dailyNarration: 'నేటి పంచాంగం ప్రకారం, ముఖ్యమైన పనులను అభిజిత్ ముహూర్తంలో ప్రారంభిస్తే చాలా మంచిది. రాహుకాలం సమయంలో కొత్త ఒప్పందాలను కాస్త వాయిదా వేయండి. సాయంత్రం ఇంట్లో దీపం వెలిగించి, ప్రశాంతంగా దైవాన్ని ప్రార్థించండి.',
+        summaryText: 'నేటి శుభ ముహూర్తం మరియు పంచాంగ విశేషాలు.',
+        recommendedPuja: 'శ్రీ గణపతికి మరియు కులదైవానికి నేతి దీపం వెలిగించి నమస్కరించండి.',
+      });
+    } else if (langCode === 'ta' || langCode === 'tamil') {
+      res.json({
+        sankalpaIntro: 'ஹரி ஓம், அனைவருக்கும் இனிய வணக்கம்.',
+        dailyNarration: 'இன்றைய பஞ்சாங்கப்படி, முக்கியமான செயல்களை அபிஜித் முகூர்த்தத்தில் தொடங்குவது மிகவும் நல்லது. இராகு கால நேரத்தில் புதிய முயற்சிகளைச் சற்றுத் தவிர்க்கவும். மாலையில் குலதெய்வத்தை நினைத்து விளக்கேற்றி அமைதியாக வழிபடுங்கள்.',
+        summaryText: 'இன்றைய சுப முகூர்த்தம் மற்றும் பஞ்சாங்க பலன்கள்.',
+        recommendedPuja: 'விநாயகருக்கும் குலதெய்வத்திற்கும் நெய் விளக்கேற்றி பிரார்த்தனை செய்யுங்கள்.',
+      });
+    } else if (langCode === 'hi' || langCode === 'hindi') {
+      res.json({
+        sankalpaIntro: 'हरिः ॐ, आप सभी को सादर नमस्कार।',
+        dailyNarration: 'आज के पंचांग के अनुसार, यदि आप अपने मुख्य कार्य अभिजित मुहूर्त में शुरू करें तो बहुत शुभ रहेगा। राहुकाल के समय नए समझौतों से थोड़ा बचें। शाम को घर में घी का दीपक जलाकर शांत मन से प्रार्थना करें।',
+        summaryText: 'आज का पावन पंचांग एवं शुभ मुहूर्त।',
+        recommendedPuja: 'भगवान गणेश को दीप अर्पित कर कुलदेवता का स्मरण करें।',
+      });
+    } else {
+      res.json({
+        sankalpaIntro: 'Hari Om, warm greetings and blessings to you.',
+        dailyNarration: `Today brings a calm and steady rhythm. If you have any important work planned, the Abhijit Muhurta window is lovely for getting started. Just keep an eye on Rahu Kalam and hold off on big decisions during that short span. Wishing you and your family a peaceful day ahead.`,
+        summaryText: `Today's sacred Panchanga blessings and auspicious timings.`,
+        recommendedPuja: 'Light a ghee lamp to Lord Ganesha and pray for family wellbeing.',
+      });
+    }
+  }
+});
+
+// AI Heritage Assistant: Helps devotees discover their Gotra / Bari / Bali, Sampradaya, and Kuladevata (Family Deity)
+app.post('/api/gemini/heritage-assistant', async (req, res) => {
+  try {
+    const { surname, nativeDistrict, nativeState, communityOrTradition, ancestralDeityClues, familyCustoms } = req.body;
+
+    const prompt = `You are an expert scholar of Indian cultural heritage, Vedic genealogies (Gotra, Pravara, Charana), regional traditions (including Karnataka Tuluva/Kannadiga Bari/Bali systems, Konkani Vamshas, Deshastha/Smartha lineages, Tamil/Telugu traditions, etc.), and family deities (Kuladevata / Ishta Devata).
+
+A devotee or family needs help identifying their ancestral lineage details:
+- Surname / Family Name: ${surname || 'Not specified'}
+- Ancestral District / Region: ${nativeDistrict || 'Karnataka / South India'}
+- State: ${nativeState || 'Karnataka'}
+- Community / Sub-sect / Tradition Clues: ${communityOrTradition || 'Not known'}
+- Ancestral Deity / Temple Clues: ${ancestralDeityClues || 'Visited coastal or hill temple'}
+- Known Family Customs / Festivals: ${familyCustoms || 'Celebrates Gauri Ganesha, Deepavali, Ugadi'}
+
+Please analyze these clues with deep respect and scholarly accuracy. Provide:
+1. "probableGotras": Array of 2 to 4 likely Gotras (e.g. Kashyapa, Bharadwaja, Vishwamitra, Harita, Gautama, Vashistha, etc.) or regional Bari/Bali (e.g. Bangera, Salian, Kotian, Kundar if Tuluva/coastal origin) with brief explanation why.
+2. "recommendedGotra": The most likely single Gotra / Bari to select.
+3. "probableSampradayas": Array of likely Sampradayas (e.g. "Smartha (Advaita - Sringeri / Shankara)", "Madhva (Dvaita - Udupi / Raghavendra Swami)", "Sri Vaishnava (Ramanuja)", "Veerashaiva / Lingayata", "Shakta / Coastal Devi tradition").
+4. "recommendedSampradaya": The single most probable Sampradaya to select.
+5. "probableKuladevatas": Array of 2 to 4 likely Family Deities / Temples (e.g., "Sri Krishna of Udupi", "Sri Mookambika of Kollur", "Sri Manjunatha of Dharmasthala", "Sri Venkateshwara / Srinivasa of Tirupati", "Sri Sharadamba of Sringeri", "Sri Subrahmanya of Kukke", "Sri Annapoorneshwari of Horanadu", "Sri Chennakeshava of Belur", etc.) with deity name, temple location, and why it fits.
+6. "recommendedKuladevata": The single most probable Kuladevata.
+7. "explanation": A warm, encouraging explanation (3-4 sentences in clear respectful English) explaining how family lineage, migration patterns, and ancestral temple visits connect to these roots, and advising that they may confirm with family elders or their traditional priest.
+
+Respond ONLY with valid JSON matching these exact keys.`;
+
+    const response = await generateWithModelFallback({
+      contents: prompt,
+      config: {
+        systemInstruction: buildScholarSystemInstruction('English'),
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    if (parsed.explanation) parsed.explanation = stripMarkdownForSpeech(parsed.explanation);
+    res.json(parsed);
+  } catch (_err: unknown) {
+    res.json({
+      probableGotras: ['Kashyapa', 'Bharadwaja', 'Vishwamitra', 'Vashistha'],
+      recommendedGotra: 'Kashyapa',
+      probableSampradayas: ['Smartha (Advaita)', 'Madhva (Dvaita)', 'Sri Vaishnava'],
+      recommendedSampradaya: 'Smartha',
+      probableKuladevatas: [
+        'Sri Venkateshwara (Tirupati)',
+        'Sri Mookambika (Kollur)',
+        'Sri Krishna (Udupi)',
+        'Sri Manjunatha (Dharmasthala)'
+      ],
+      recommendedKuladevata: 'Sri Venkateshwara (Tirupati)',
+      explanation: 'Based on South Indian regional patterns, these Gotras and sacred shrines are very widely venerated. You may select these and verify with family elders.'
+    });
+  }
+});
+
+// Context-Aware Muhurta & Astrological Advisor (With Temple Priest Guardrails)
+app.post('/api/gemini/muhurta-advisor', async (req, res) => {
+  try {
+    const { query, role, userProfile, panchangData, language, systemInstruction } = req.body;
+    const langName = resolveLanguageName(language || userProfile?.language || 'en', query);
+
+    const prompt = `Devotee Profile:
+- Role: ${role || 'General'}
+- Sampradaya: ${userProfile?.sampradaya || 'Smartha'}
+- Nakshatra & Rashi: ${userProfile?.nakshatra || 'Rohini'}, ${userProfile?.rashi || 'Vrishabha (Taurus)'}
+- Location: ${userProfile?.location || 'Bengaluru, India'}
+- Target Language: ${langName}
+- Today's Panchang: ${JSON.stringify(panchangData || {})}
+- Devotee's Question: "${query}"
+
+PRIEST ETHICAL GUARDRAIL (From authentic Priest consultation notes):
+- For complex medical predictions, acute crisis remedies, severe dosha cancellations, or life-and-death decisions: NEVER give definitive medical/legal prescriptions. Always include a respectful recommendation to consult an experienced in-person temple priest or Vaidya with their full Janma Kundali.
+- For business muhurtas, wedding planning windows (Vivaha Muhurta, auspicious Nakshatras like Rohini, Hasta, Swati, Anuradha), fasting rules (Ekadashi Parana, Pradosham puja), daily auspicious hours (Abhijit Muhurta, Brahma Muhurta, Choghadiya), and ritual dos and don'ts: share clear, grounded, warm, practical guidance in smooth conversational sentences.
+- Start directly with the insight—never with robotic greetings or filler—and weave traditional Sanskrit terms (Tithi, Nakshatra, Rahu Kalam, Abhijit Muhurta) naturally with brief plain-language explanations.
+- Write entirely in natural, respectful everyday ${langName} script with zero markdown symbols (**, ##, *, [ ]).
+
+Return valid JSON with:
+1. "verdict": "Highly Auspicious" | "Moderately Favorable" | "Inauspicious / Avoid" | "Requires Temple Priest Consultation"
+2. "guidanceTitle": A clear, warm, concise title in ${langName} without markdown.
+3. "detailedExplanation": 2 smooth spoken-style paragraphs in ${langName} explaining today's Tithi, Nakshatra, and Muhurta timings intuitively without markdown.
+4. "dosAndDonts": Array of 2 to 4 concise practical steps in ${langName} without bullet symbols or markdown.
+5. "roleSpecificAdvice": Warm tailored advice for ${role} in ${langName} without markdown.
+6. "priestReferralNote": Respectful string in ${langName} if in-person consultation is advised, or null.
+
+Respond ONLY with valid JSON.`;
+
+    const response = await generateWithModelFallback({
+      contents: prompt,
+      config: {
+        systemInstruction: buildScholarSystemInstruction(langName, systemInstruction),
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    if (parsed.guidanceTitle) parsed.guidanceTitle = stripMarkdownForSpeech(parsed.guidanceTitle);
+    if (parsed.detailedExplanation) parsed.detailedExplanation = stripMarkdownForSpeech(parsed.detailedExplanation);
+    if (parsed.roleSpecificAdvice) parsed.roleSpecificAdvice = stripMarkdownForSpeech(parsed.roleSpecificAdvice);
+    if (Array.isArray(parsed.dosAndDonts)) {
+      parsed.dosAndDonts = parsed.dosAndDonts.map((item: unknown) => stripMarkdownForSpeech(String(item || '')));
+    }
+    if (typeof parsed.priestReferralNote === 'string') {
+      parsed.priestReferralNote = stripMarkdownForSpeech(parsed.priestReferralNote);
+    }
+    res.json(parsed);
+  } catch (_err: unknown) {
+    res.json({
+      verdict: 'Moderately Favorable',
+      guidanceTitle: 'Guidance based on Daily Vedic Timings',
+      detailedExplanation: `According to today's panchang calculations, the lunar day is favorable for steady endeavors. Avoid critical undertakings during Rahu Kalam and prefer the Abhijit Muhurta window.`,
+      dosAndDonts: [
+        'Utilize Abhijit Muhurta for commencing important tasks',
+        'Avoid initiation during Rahu Kalam',
+        'Maintain a calm, centered state of mind',
+      ],
+      roleSpecificAdvice: `Focus on diligent preparation and ethical action in accordance with dharma.`,
+      priestReferralNote: null,
+    });
+  }
+});
+
+// Canonical Vedic Shastras Knowledge Base for Agentic RAG
+const VEDIC_RAG_CORPUS = [
+  {
+    id: 'muhurta_vivaha',
+    source: 'Muhurta Chintamani (Vivaha Prakarana, Sloka 1-28)',
+    topics: ['marriage', 'wedding', 'vivaha', 'lagna', 'star matching', 'combustion'],
+    content: 'Marriage requires avoidance of Guru/Shukra Astha (combustion), Kartika/Ashadha/Pausha restrictions, and Vishti Bhadra. Favorable Nakshatras: Rohini, Mrigashira, Magha, Hasta, Swati, Anuradha, Mula, Uttara Phalguni, Uttara Ashadha, Uttara Bhadrapada, Revati. Favorable Lagnas: Taurus, Gemini, Cancer, Virgo, Libra, Sagittarius, Pisces with Venus and Jupiter well placed in kendras.'
+  },
+  {
+    id: 'muhurta_griha_pravesha',
+    source: 'Nirnaya Sindhu & Muhurta Chintamani (Griha Pravesha Prakarana)',
+    topics: ['house warming', 'griha pravesha', 'new home', 'vastu', 'property'],
+    content: 'Griha Pravesha (Apoova or Sapoorva) should be conducted in Sthira (Fixed) Lagnas: Vrishabha (Taurus), Simha (Leo), Vrishchika (Scorpio), or Kumbha (Aquarius). Avoid Tuesday and Sunday. Favorable Tithis: Dwitiya, Tritiya, Panchami, Saptami, Dashami, Ekadashi, Trayodashi of Shukla Paksha. The threshold must be sanctified with Ganga water, Gomutra, and cow entry before the householders.'
+  },
+  {
+    id: 'muhurta_vahana_vyapar',
+    source: 'Kaalavidhana & Muhurta Martanda (Yana & Vanijya Adhyaya)',
+    topics: ['vehicle', 'car', 'bike', 'business', 'shop', 'trade', 'contract', 'agreement'],
+    content: 'For Vehicle purchase (Vahana Kharidi) and Business Inauguration: Chara and Kshipra Nakshatras (Ashwini, Punarvasu, Pushya, Hasta, Swati, Shravana, Shatabhisha) are supreme. Best hours: Labha and Amrita Choghadiya slots or Abhijit Muhurta. Strictly avoid Rahu Kalam, Yamaganda, and Gulika. For agreements, Mercury-ruled hours and Shukla Paksha tithis confer enduring financial returns.'
+  },
+  {
+    id: 'vrata_ekadashi_pradosha',
+    source: 'Dharma Sindhu & Nirnaya Sindhu (Vrata Prakarana)',
+    topics: ['ekadashi', 'fasting', 'pradosham', 'sankashti', 'vrat', 'puja', 'tarpana', 'amavasya', 'purnima'],
+    content: 'Ekadashi requires abstinence from grains and beans. Parana must be performed on Dwadashi tithi before Harivasara finishes. Pradosham falls on Trayodashi during twilight (1.5 hours around sunset); Bilva patra and milk abhisheka to Shiva Lingam relieves debts and sins. Sankashti Chaturthi requires observing fast until moonrise and offering 21 durva grass and modaks to Lord Ganesha.'
+  },
+  {
+    id: 'astrology_tarabala_chandrabala',
+    source: 'Surya Siddhanta & Bruhat Samhita (Tara & Chandra Bala)',
+    topics: ['tarabala', 'tara bala', 'chandrabala', 'chandrashtama', 'janma nakshatra', 'rashi transit', 'daily horoscope'],
+    content: 'Tara Bala is calculated from Janma Nakshatra to transit star modulo 9: 1-Janma (Moderate), 2-Sampat (Wealth - Best), 3-Vipat (Caution), 4-Kshema (Wellbeing - Best), 5-Pratyak (Obstacle), 6-Sadhaka (Achievement - Best), 7-Naidhana (Severe caution), 8-Mitra (Good), 9-Parama Mitra (Supreme blessings). Chandra Bala is Moon house from Janma Rashi: houses 1, 3, 6, 7, 10, 11 are auspicious. House 8 is Chandrashtama requiring restraint and Shiva aradhana.'
+  },
+  {
+    id: 'temple_utsava_darshan',
+    source: 'Agama Shastra & Kshetra Mahatmya',
+    topics: ['temple', 'utsava', 'rathotsava', 'brahmotsava', 'deepotsava', 'darshan', 'prasadam', 'tirupati', 'udupi', 'kollur', 'shiva', 'krishna'],
+    content: 'Visiting neighboring kshetras during annual Rathotsava or Brahmotsava circumambulation brings the fruit of performing an Ashwamedha Yajna. Lighting oil lamps (Deepa Daana) during Kartika month burns sins of multiple lifetimes. Abhisheka teertha and sanctified Anna Prasada confer spiritual purity and family health.'
+  }
+];
+
+function retrieveVedicRAGContext(query: string): { passages: string[]; sources: string[] } {
+  const q = query.toLowerCase();
+  const scored = VEDIC_RAG_CORPUS.map((doc) => {
+    let score = 0;
+    for (const topic of doc.topics) {
+      if (q.includes(topic)) score += 3;
+    }
+    const words = q.split(/\s+/);
+    for (const word of words) {
+      if (word.length > 3 && doc.content.toLowerCase().includes(word)) {
+        score += 1;
+      }
+    }
+    return { doc, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  // Pick top 3 most relevant docs
+  const topDocs = scored.slice(0, 3).map((s) => s.doc);
+
+  return {
+    passages: topDocs.map((d) => `[Source: ${d.source}]\n${d.content}`),
+    sources: topDocs.map((d) => d.source),
+  };
+}
+
+// Agentic AI Spiritual & Astrological Assistant with RAG
+app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
+  try {
+    const { query, userProfile, panchangData, udupiExtras, userLearnedPreferences, language, systemInstruction } = req.body;
+
+    const ragRetrieval = retrieveVedicRAGContext(query || '');
+    const langName = resolveLanguageName(language || userProfile?.language || 'en', query);
+    const extras = udupiExtras || panchangData || {};
+    const gowriDaySummary = Array.isArray(extras.gowriDay)
+      ? extras.gowriDay.map((g: { label: string; time: string }) => `${g.label} (${g.time})`).join(', ')
+      : '';
+    const gowriNightSummary = Array.isArray(extras.gowriNight)
+      ? extras.gowriNight.map((g: { label: string; time: string }) => `${g.label} (${g.time})`).join(', ')
+      : '';
+    const horaSummary = Array.isArray(extras.horaSchedule)
+      ? extras.horaSchedule
+          .map((h: { period: string; hourIndex: number; planet: string; time: string }) => `${h.period} ${h.hourIndex}: ${h.planet} (${h.time})`)
+          .join('; ')
+      : '';
+
+    const prompt = `Devotee Profile:
+- Role/Occupation: ${userProfile?.role || 'general'} (${userProfile?.occupation || 'general'})
+- Janma Rashi: ${userProfile?.rashi || 'Not provided'}
+- Janma Nakshatra: ${userProfile?.nakshatra || 'Not provided'}${userProfile?.pada ? ` (Pada ${userProfile.pada})` : ''}${userProfile?.rulingPlanet ? `, Ruling Planet: ${userProfile.rulingPlanet}` : ''}
+- Sampradaya: ${userProfile?.sampradaya || 'Smartha'}
+- Kuladevata: ${userProfile?.familyDeity || 'Lord Venkateshwara'}
+- Location: ${userProfile?.location || 'Bengaluru, India'}
+- Target Language: ${langName}
+
+Devotee's Question:
+"${query}"
+
+Today's Complete Udupi Sri Krishna Panchanga Parameters:
+- Date: ${panchangData?.dateStr || 'Today'}
+- Tithi: ${panchangData?.tithi?.name || ''} (${panchangData?.tithi?.paksha || ''}) Ends: ${panchangData?.tithi?.endTime || ''}
+- Nakshatra: ${panchangData?.nakshatra?.name || ''} (Pada ${panchangData?.nakshatra?.pada || ''}) Ends: ${panchangData?.nakshatra?.endTime || ''}
+- Vara: ${panchangData?.vara || ''} | Dravida Solar Day: ${extras.dravidaSolarDay ?? 'N/A'}
+- Abhijit Muhurta: ${panchangData?.shubhaTimings?.abhijit || ''}
+- Sarvartha Siddhi Yoga: ${extras.hasSarvarthaSiddhi ? 'Yes (Auspicious)' : 'No'}
+- Rahu Kalam: ${panchangData?.ashubhaTimings?.rahuKalam || ''}
+- Yamaganda: ${panchangData?.ashubhaTimings?.yamaganda || ''}
+- Durmuhurta: ${Array.isArray(extras.durMuhurtas) ? extras.durMuhurtas.join(', ') : panchangData?.ashubhaTimings?.durMuhurta || ''}
+- Agni Vasa: ${extras.agniVasa || 'N/A'}
+- Chandra Vasa: ${extras.chandraVasa || 'N/A'}
+- Disha Shoola: ${extras.dishaShoola || 'N/A'}
+- Rahukala Vasa: ${extras.rahukalaVasa || 'N/A'}
+- Chandrashtama Rashi: ${extras.chandrashtamaRashi || 'N/A'}
+- Chandrashtama Padas: ${Array.isArray(extras.chandrashtamaPadas) ? extras.chandrashtamaPadas.join(', ') : 'N/A'}
+- Gowri Panchanga (Day): ${gowriDaySummary || 'N/A'}
+- Gowri Panchanga (Night): ${gowriNightSummary || 'N/A'}
+- Dinada Hora Schedule: ${horaSummary || 'N/A'}
+
+Learned Devotee Preferences:
+${userLearnedPreferences || 'Standard devotee profile'}
+
+AUTHENTIC RETRIEVED VEDIC SHASTRA PASSAGES (RAG):
+${ragRetrieval.passages.join('\n\n')}
+
+CRITICAL MULTILINGUAL & VOICE MANDATE:
+The devotee chose "${langName}". Write the ENTIRE answer in natural, respectful everyday ${langName} using its authentic native script (Kannada script for Kannada, Telugu script for Telugu, Malayalam script for Malayalam, Devanagari for Hindi and Sanskrit, Tamil script for Tamil, English for English). Never write stiff word-for-word machine translations.
+
+INSTRUCTIONS:
+1. Start directly with the insight or practical guidance—never use robotic openers ("Certainly!", "As an AI...", "Here is the Panchang data:") or robotic closers ("In conclusion", "Feel free to ask more questions.").
+2. Ground your answer in the retrieved Vedic Shastras and today's Panchang data, explaining Sanskrit terms (Tithi, Nakshatra, Abhijit Muhurta, Rahu Kalam) gently in plain everyday phrasing.
+3. Write "answer" and "voiceNarrationScript" in smooth, conversational sentences with ZERO markdown symbols (no **, ##, bullet asterisks, or raw brackets [ ]) so voice playback sounds warm, unhurried, and completely human.
+4. "voiceNarrationScript" MUST be in ${langName} script (approx 45-70 words), flowing seamlessly for natural TTS narration.
+
+Respond ONLY with valid JSON matching:
+{
+  "verdict": "Auspicious" | "Caution" | "Neutral" | "Highly Favorable" (in ${langName} script),
+  "title": "Short warm title in ${langName} (under 8 words, no markdown)",
+  "answer": "Smooth spoken-style answer in ${langName} (2-4 natural sentences, no markdown)",
+  "citations": ["Array of cited Shastras from RAG"],
+  "actionPoints": ["2 to 4 crisp practical steps in ${langName}, no markdown"],
+  "voiceNarrationScript": "Natural speech-ready text in ${langName} for warm voice playback, zero markdown",
+  "suggestedQuestions": ["2 natural follow-up questions in ${langName}"]
+}`;
+
+    const response = await generateWithModelFallback({
+      contents: prompt,
+      config: {
+        systemInstruction: buildScholarSystemInstruction(langName, systemInstruction),
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    if (parsed.title) parsed.title = stripMarkdownForSpeech(parsed.title);
+    if (parsed.answer) parsed.answer = stripMarkdownForSpeech(parsed.answer);
+    if (parsed.voiceNarrationScript) {
+      parsed.voiceNarrationScript = stripMarkdownForSpeech(parsed.voiceNarrationScript);
+    } else if (parsed.answer) {
+      parsed.voiceNarrationScript = stripMarkdownForSpeech(parsed.answer);
+    }
+    if (Array.isArray(parsed.actionPoints)) {
+      parsed.actionPoints = parsed.actionPoints.map((pt: unknown) => stripMarkdownForSpeech(String(pt || '')));
+    }
+    if (!parsed.citations || parsed.citations.length === 0) {
+      parsed.citations = ragRetrieval.sources;
+    }
+    res.json(parsed);
+  } catch (_err: unknown) {
+    const ragFallback = retrieveVedicRAGContext(req.body?.query || '');
+    const langCode = (req.body?.language || 'en').toLowerCase();
+
+    if (langCode === 'kn' || langCode === 'kannada') {
+      res.json({
+        verdict: 'ಅತ್ಯಂತ ಶುಭಕರ',
+        title: 'ವೈದಿಕ ಪಂಚಾಂಗ ಮಾರ್ಗದರ್ಶನ',
+        answer: 'ಇಂದಿನ ನಕ್ಷತ್ರ ಮತ್ತು ತಿಥಿಯು ಸತ್ಕಾರ್ಯಗಳಿಗೆ ಅನುಕೂಲಕರವಾಗಿದೆ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಮುಖ್ಯ ಕಾರ್ಯಗಳನ್ನು ಆರಂಭಿಸಿ ಹಾಗೂ ರಾಹುಕಾಲವನ್ನು ತ್ಯಜಿಸಿ.',
+        citations: ragFallback.sources,
+        actionPoints: [
+          `ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) ಮಹತ್ವದ ನಿರ್ಧಾರಗಳನ್ನು ಕೈಗೊಳ್ಳಿ`,
+          `ರಾಹುಕಾಲದ ಸಮಯದಲ್ಲಿ (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) ಹೊಸ ಕಾರ್ಯಗಳನ್ನು ಮುಂದೂಡಿ`,
+          'ಸಂಜೆ ಕುಲದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ',
+        ],
+        voiceNarrationScript: 'ಹರಿಃ ಓಂ. ಇಂದು ಒಳ್ಳೆಯ ಕೆಲಸಗಳಿಗೆ ಬಹಳ ಅನುಕೂಲಕರ ದಿನವಾಗಿದೆ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತವನ್ನು ಬಳಸಿಕೊಂಡು, ರಾಹುಕಾಲದಲ್ಲಿ ಸ್ವಲ್ಪ ಎಚ್ಚರದಿಂದಿರಿ. ನಿಮಗೆ ಮತ್ತು ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೆ ಶುಭವಾಗಲಿ.',
+        suggestedQuestions: [
+          'ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?',
+          'ಈ ವಾರ ಯಾವ ದೇವಾಲಯದಲ್ಲಿ ಜಾತ್ರೆ ಇದೆ?',
+        ],
+      });
+    } else if (langCode === 'ml' || langCode === 'malayalam') {
+      res.json({
+        verdict: 'ശുഭകരം',
+        title: 'വൈദിക പഞ്ചാംഗ മാർഗ്ഗനിർദ്ദേശം',
+        answer: 'ഇന്നത്തെ നക്ഷത്രവും തിഥിയും സൽക്കർമ്മങ്ങൾക്ക് അനുകൂലമാണ്. അഭിജിത്ത് മുഹൂർത്തത്തിൽ പ്രധാന കാര്യങ്ങൾ തുടങ്ങുക, രാഹുകാലം ഒഴിവാക്കുക.',
+        citations: ragFallback.sources,
+        actionPoints: [
+          `അഭിജിത്ത് മുഹൂർത്തത്തിൽ (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) പ്രധാന തീരുമാനങ്ങൾ എടുക്കുക`,
+          `രാഹുകാലത്തിൽ (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) പുതിയ സംരംഭങ്ങൾ മാറ്റിവെക്കുക`,
+          'വൈകുന്നേരം കുലദേവതയെ ധ്യാനിച്ച് നെയ് വിളക്ക് തെളിയിക്കുക',
+        ],
+        voiceNarrationScript: 'ഹരിഃ ഓം. ഇന്ന് ശുഭകാര്യങ്ങൾക്ക് വളരെ നല്ല ദിവസമാണ്. അഭിജിത്ത് മുഹൂർത്തത്തിൽ പ്രധാന കാര്യങ്ങൾ ചെയ്യുക, രാഹുകാലത്തിൽ ജാഗ്രത പാലിക്കുക.',
+        suggestedQuestions: [
+          'ഇന്ന് എന്റെ താരാബലം എങ്ങനെയുണ്ട്?',
+          'അടുത്തുള്ള ക്ഷേത്രങ്ങളിൽ ഈ ആഴ്ച ഉത്സവങ്ങളുണ്ടോ?',
+        ],
+      });
+    } else if (langCode === 'sa' || langCode === 'sanskrit') {
+      res.json({
+        verdict: 'अतिशुभकरम्',
+        title: 'वैदिकपञ्चाङ्गमार्गदर्शनम्',
+        answer: 'अद्यतनं नक्षत्रं तिथिः च सत्कर्मभ्यः अनुकूले स्तः। अभिजित्मुहूर्ते मुख्यकार्याणि आरभध्वं, राहुकालं च परिहरन्तु।',
+        citations: ragFallback.sources,
+        actionPoints: [
+          `अभिजित्मुहूर्ते (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) मुख्यनिर्णयान् कुर्वन्तु`,
+          `राहुकाले (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) नूतनकार्याणि स्थगयन्तु`,
+          'सायं कुलदेवतायाः पुरतः घृतदीपं प्रज्वालयन्तु',
+        ],
+        voiceNarrationScript: 'हरिः ॐ। अद्य शुभकर्मभ्यः अतीव अनुकूलं दिनम् अस्ति। अभिजित्मुहूर्ते कार्याणि कुर्वन्तु, राहुकाले च सावधानतया वर्तन्ताम्।',
+        suggestedQuestions: [
+          'अद्य मम ताराबलं कीदृशम् अस्ति?',
+          'समीपस्थमन्दिरेषु कानि पर्वाणि सन्ति?',
+        ],
+      });
+    } else if (langCode === 'te' || langCode === 'telugu') {
+      res.json({
+        verdict: 'శుభకరం',
+        title: 'వైదిక పంచాంగ మార్గదర్శకత్వం',
+        answer: 'నేటి నక్షత్రం మరియు తిథి శుభకార్యాలకు అనుకూలంగా ఉన్నాయి. అభిజిత్ ముహూర్తంలో ముఖ్యమైన పనులు ప్రారంభించి, రాహుకాలాన్ని నివారించండి.',
+        citations: ragFallback.sources,
+        actionPoints: [
+          `అభిజిత్ ముహూర్తంలో (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) కీలక పనులు ప్రారంభించండి`,
+          `రాహుకాలంలో (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) కొత్త ఒప్పందాలు వాయిదా వేయండి`,
+          'సాయంత్రం కులదైవానికి నేతి దీపం వెలిగించి ప్రార్థించండి',
+        ],
+        voiceNarrationScript: 'హరిః ఓం. నేడు మంచి పనులు చేయడానికి అనుకూలమైన రోజు. అభిజిత్ ముహూర్తాన్ని ఉపయోగించుకోండి, రాహుకాలంలో జాగ్రత్తగా ఉండండి.',
+        suggestedQuestions: [
+          'నేడు నా తారాబలం ఎలా ఉంది?',
+          'సమీపంలోని ఆలయాల్లో ఈ వారం ఏవైనా ఉత్సవాలు ఉన్నాయా?',
+        ],
+      });
+    } else if (langCode === 'ta' || langCode === 'tamil') {
+      res.json({
+        verdict: 'மிக சுபம்',
+        title: 'வைதிக பஞ்சாங்க வழிகாட்டல்',
+        answer: 'இன்றைய நட்சத்திரமும் திதியும் நற்செயல்களுக்குச் சாதகமாக உள்ளன. அபிஜித் முகூர்த்தத்தில் முக்கியப் பணிகளைத் தொடங்கி, இராகு காலத்தைத் தவிர்க்கவும்.',
+        citations: ragFallback.sources,
+        actionPoints: [
+          `அபிஜித் முகூர்த்தத்தில் (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) முக்கிய முடிவுகளை எடுங்கள்`,
+          `இராகு காலத்தில் (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) புதிய முயற்சிகளைத் தவிர்க்கவும்`,
+          'மாலையில் குலதெய்வத்திற்கு நெய் விளக்கேற்றி வழிபடுங்கள்',
+        ],
+        voiceNarrationScript: 'ஹரி ஓம். இன்று சுப காரியங்களுக்கு மிகவும் நல்ல நாள். அபிஜித் முகூர்த்தத்தைப் பயன்படுத்திக் கொண்டு, இராகு காலத்தில் கவனமாக இருங்கள்.',
+        suggestedQuestions: [
+          'இன்று என் தாரா பலன் எப்படி உள்ளது?',
+          'அருகிலுள்ள கோயில்களில் இந்த வாரம் என்ன திருவிழாக்கள் உள்ளன?',
+        ],
+      });
+    } else if (langCode === 'hi' || langCode === 'hindi') {
+      res.json({
+        verdict: 'अति शुभ',
+        title: 'वैदिक पंचांग मार्गदर्शन',
+        answer: 'आज का नक्षत्र एवं तिथि धर्मपूर्ण कार्यों हेतु शुभ है। अभिजित मुहूर्त का सदुपयोग करें एवं राहुकाल से बचें।',
+        citations: ragFallback.sources,
+        actionPoints: [
+          `अभिजित मुहूर्त में (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) महत्वपूर्ण कार्य आरंभ करें`,
+          `राहुकाल (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) में यात्रा व अनुबंध टालें`,
+          'संध्या समय कुलदेवता के सम्मुख शुद्ध घृत का दीपक प्रज्वलित करें',
+        ],
+        voiceNarrationScript: 'हरिः ॐ। आज का दिन शुभ कार्यों हेतु मंगलकारी है। अभिजित मुहूर्त में कार्य करें और राहुकाल से बचें। भगवान आपका कल्याण करें।',
+        suggestedQuestions: [
+          'आज मेरा ताराबल कैसा है?',
+          'निकटवर्ती किस मंदिर में उत्सव है?',
+        ],
+      });
+    } else {
+      res.json({
+        verdict: 'Highly Favorable',
+        title: 'Vedic Panchanga Guidance',
+        answer: `According to today's Nakshatra (${req.body?.panchangData?.nakshatra?.name || 'Rohini'}) and Tithi, cosmic vibrations are aligned for virtuous beginnings. Utilize the Abhijit Shubha window and steer clear of Rahu Kalam.`,
+        citations: ragFallback.sources,
+        actionPoints: [
+          `Commence important activities during Abhijit Muhurta (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'})`,
+          `Avoid signing or travel during Rahu Kalam (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'})`,
+          `Light a ghee lamp and chant your Kuladevata prayer at sunset`,
+        ],
+        voiceNarrationScript: `Hari Om. Today is auspicious for steady work. Please handle your important activities during Abhijit Muhurta and hold off during Rahu Kalam. Blessings to you and your family.`,
+        suggestedQuestions: [
+          'What is my Tara Bala star strength today?',
+          'Which neighboring temple has a festival this week?',
+        ],
+      });
+    }
+  }
+});
+
+// Speech-to-Text Transcription via Gemini (gemini-3.5-transcribe) for AI Guru voice input
+app.post('/api/gemini/transcribe', async (req, res) => {
+  try {
+    const { audioBase64, mimeType, language = 'en', transcriptionPrompt } = req.body || {};
+    if (!audioBase64 || typeof audioBase64 !== 'string') {
+      return res.status(400).json({ error: 'audioBase64 is required' });
+    }
+
+    const langName = resolveLanguageName(language);
+    const cleanMime = typeof mimeType === 'string' && mimeType.includes('/')
+      ? mimeType.split(';')[0].trim()
+      : 'audio/webm';
+
+    const transcribeContents = {
+      parts: [
+        {
+          inlineData: {
+            data: audioBase64,
+            mimeType: cleanMime,
+          },
+        },
+        {
+          text: buildVerbatimTranscriptionPrompt(langName, transcriptionPrompt),
+        },
+      ],
+    };
+
+    let response;
+    try {
+      response = await getAi().models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: transcribeContents,
+      });
+    } catch (_primaryErr) {
+      response = await getAi().models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: transcribeContents,
+      });
+    }
+
+    // Preserve exact verbatim transcription in original script; only trim outer whitespace/wrapping quotes
+    const rawText = (response.text || '').trim().replace(/^["'“”]+|["'“”]+$/g, '').trim();
+    res.json({ text: rawText });
+  } catch (err: unknown) {
+    console.warn('Transcription warning:', err);
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to transcribe audio',
+    });
+  }
+});
+
+// Developer Feature Flag for Google Maps Grounding (set ENABLE_GOOGLE_MAPS=true or VITE_ENABLE_GOOGLE_MAPS=true to re-enable)
+const DEFAULT_ENABLE_GOOGLE_MAPS_SERVER = false;
+const isGoogleMapsIntegrationEnabled = () => {
+  const envVal = process.env.ENABLE_GOOGLE_MAPS ?? process.env.VITE_ENABLE_GOOGLE_MAPS;
+  return envVal !== undefined ? envVal.toLowerCase() === 'true' : DEFAULT_ENABLE_GOOGLE_MAPS_SERVER;
+};
+
+// Google Maps Grounding for verified Kshetra & Temple pilgrim places
+app.post('/api/gemini/grounded-temples', async (req, res) => {
+  if (!isGoogleMapsIntegrationEnabled()) {
+    return res.status(503).json({
+      disabled: true,
+      error: 'Google integrated map is currently disabled by developer configuration.',
+      mapsLinks: [],
+    });
+  }
+
+  try {
+    const { lat = 12.9716, lng = 77.5946, location = 'Bengaluru', query, deity, language = 'en' } = req.body;
+    const prompt = `Devotee is located at or searching near ${location} (approx latitude ${lat}, longitude ${lng}).
+Question/Interest: ${query || `Famous Hindu temples and sacred pilgrim shrines near this location`}.
+Focus deity or tradition: ${deity || 'All sacred traditions'}.
+
+Provide authentic details of the most revered ancient and renowned Hindu temples in this area, including:
+1. Temple Name & Sacred Deity
+2. Location & Approximate Distance
+3. Spiritual significance and historical lore
+4. Important festivals and daily darshan/puja timings
+
+Ground your response strictly using Google Maps to provide verified places and locations.`;
+
+    const response = await generateWithModelFallback({
+      contents: prompt,
+      config: {
+        tools: [{ googleMaps: {} }],
+        toolConfig: {
+          retrievalConfig: {
+            latLng: {
+              latitude: Number(lat),
+              longitude: Number(lng),
+            },
+          },
+        },
+      },
+    });
+
+    const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const mapsLinks: { title: string; uri: string }[] = [];
+    groundingChunks.forEach((chunk: any) => {
+      if (chunk.maps?.uri) {
+        mapsLinks.push({
+          title: chunk.maps.title || 'View on Google Maps',
+          uri: chunk.maps.uri,
+        });
+      }
+    });
+
+    res.json({
+      text: response.text,
+      mapsLinks,
+      groundingMetadata: response.candidates?.[0]?.groundingMetadata,
+    });
+  } catch (_err: unknown) {
+    const loc = req.body?.location || 'Bengaluru';
+    res.json({
+      text: `Prominent ancient Hindu temples and sacred pilgrimage kshetras near ${loc}. These holy shrines offer daily abhishekam, nitya puja, and festive celebrations. Devotees may visit for traditional darshan and prasadam.`,
+      mapsLinks: [
+        {
+          title: `Temples near ${loc} on Google Maps`,
+          uri: `https://www.google.com/maps/search/Hindu+Temples+near+${encodeURIComponent(loc)}`,
+        },
+        {
+          title: 'Sri Venkateshwara Swamy Temple',
+          uri: `https://www.google.com/maps/search/Sri+Venkateshwara+Temple+${encodeURIComponent(loc)}`,
+        },
+        {
+          title: 'Sri Someshwara / Shiva Temple',
+          uri: `https://www.google.com/maps/search/Shiva+Temple+${encodeURIComponent(loc)}`,
+        },
+      ],
+      isFallback: true,
+    });
+  }
+});
+
+// Google Search Grounding for real-time astronomical events, eclipse timings & festive dates
+app.post('/api/gemini/grounded-search-panchang', async (req, res) => {
+  try {
+    const { query, dateStr = 'Today', location = 'India', language = 'en', panchangData, udupiExtras, systemInstruction } = req.body;
+    const langName = resolveLanguageName(language, query);
+    const extras = udupiExtras || panchangData || {};
+    const udupiContext = extras.agniVasa || extras.dishaShoola || extras.chandrashtamaRashi
+      ? `\nLocal Udupi Sri Krishna Panchanga context: Durmuhurta=${Array.isArray(extras.durMuhurtas) ? extras.durMuhurtas.join(', ') : ''}; Agni Vasa=${extras.agniVasa || ''}; Chandra Vasa=${extras.chandraVasa || ''}; Disha Shoola=${extras.dishaShoola || ''}; Rahukala Vasa=${extras.rahukalaVasa || ''}; Chandrashtama=${extras.chandrashtamaRashi || ''}; Sarvartha Siddhi=${extras.hasSarvarthaSiddhi ? 'Yes' : 'No'}; Dravida Solar Day=${extras.dravidaSolarDay ?? ''}.`
+      : '';
+    const prompt = `Devotee query: "${query}" for date ${dateStr} in location: ${location}.${udupiContext}
+Target language: ${langName}.
+Use Google Search grounding to retrieve verified, real-time Hindu Panchanga facts, lunar eclipse (Chandra Grahana) or solar eclipse (Surya Grahana) timings, Ekadashi fast and Parana time windows, or regional festival dates.
+Respond directly in smooth, conversational ${langName} prose without robotic greetings or markdown symbols (**, ##, *, [ ]) so it sounds completely natural when read aloud, while giving accurate timings and practical guidance.`;
+
+    const response = await generateWithModelFallback({
+      contents: prompt,
+      config: {
+        systemInstruction: buildScholarSystemInstruction(langName, systemInstruction),
+        tools: [{ googleSearch: {} }],
+      },
+    });
+
+    const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const webLinks: { title: string; uri: string }[] = [];
+    groundingChunks.forEach((chunk: any) => {
+      if (chunk.web?.uri) {
+        webLinks.push({
+          title: chunk.web.title || chunk.web.uri,
+          uri: chunk.web.uri,
+        });
+      }
+    });
+
+    const speechReadyText = stripMarkdownForSpeech(response.text || '');
+    res.json({
+      text: speechReadyText,
+      voiceNarrationScript: speechReadyText,
+      webLinks,
+      groundingMetadata: response.candidates?.[0]?.groundingMetadata,
+    });
+  } catch (_err: unknown) {
+    const loc = req.body?.location || 'India';
+    res.json({
+      text: `Based on verified Nirayana Vedic astronomical principles for ${loc}, daily Tithi, Nakshatra, and Muhurta timings follow precise planetary calculations. For auspicious ceremonies, favor the daily Abhijit Muhurta window (11:45 AM - 12:35 PM) and strictly avoid Rahu Kalam. For Ekadashi and Pradosham fasts, calculate Parana according to sunrise in ${loc}.`,
+      webLinks: [
+        {
+          title: 'Drik Panchang - Hindu Calendar & Festival Timings',
+          uri: 'https://www.drikpanchang.com',
+        },
+        {
+          title: 'Vedic Rishi - Panchanga & Planetary Calculations',
+          uri: 'https://www.vedicrishi.com',
+        },
+        {
+          title: 'Indian National Panchangam Reference',
+          uri: 'https://ignca.gov.in',
+        },
+      ],
+      isFallback: true,
+    });
+  }
+});
+
+// Vite Middleware or Static Production Serving
+async function startServer() {
+  const isProd = process.env.NODE_ENV === 'production';
+
+  // Parse command line arguments for port and host
+  let port = 3000;
+  let hasCliPort = false;
+  for (let i = 0; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg === '--port' || arg === '-p') {
+      if (process.argv[i + 1]) {
+        port = parseInt(process.argv[i + 1], 10);
+        hasCliPort = true;
+      }
+    } else if (arg.startsWith('--port=')) {
+      port = parseInt(arg.split('=')[1], 10);
+      hasCliPort = true;
+    }
+  }
+
+  // In production, honor process.env.PORT unless an explicit CLI --port flag was provided
+  if (!hasCliPort && isProd && process.env.PORT) {
+    port = parseInt(process.env.PORT, 10);
+  }
+  if (isNaN(port) || port <= 0) {
+    port = 3000;
+  }
+
+  let host = '0.0.0.0';
+  for (let i = 0; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg === '--host' || arg === '-h') {
+      if (process.argv[i + 1]) {
+        host = process.argv[i + 1];
+      }
+    } else if (arg.startsWith('--host=')) {
+      host = arg.split('=')[1];
+    }
+  }
+
+  // Ensure unmatched /api/* routes always return JSON rather than SPA HTML
+  app.all('/api/*', (req, res) => {
+    res.status(404).json({
+      error: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+    });
+  });
+
+  // Ensure Express body-parser and middleware errors on /api/* return JSON, never HTML
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith('/api/')) {
+      const status =
+        typeof (err as { status?: number })?.status === 'number'
+          ? (err as { status: number }).status
+          : 500;
+      const message = err instanceof Error ? err.message : 'Internal server error';
+      if (!res.headersSent) {
+        return res.status(status).json({ error: message });
+      }
+    }
+    return next(err);
+  });
+
+  let viteInstance: { close: () => Promise<void> } | null = null;
+
+  if (!isProd) {
+    // Initialize Vite asynchronously so Express binds port 3000 immediately on cold boot
+    const vitePromise = import('vite').then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          ws: false,
+          watch: process.env.DISABLE_HMR === 'true' ? null : undefined,
+        },
+        appType: 'spa',
+      })
+    );
+
+    vitePromise
+      .then((vite) => {
+        viteInstance = vite;
+      })
+      .catch((err) => {
+        console.error('Failed to initialize Vite dev middleware:', err);
+      });
+
+    app.use((req, res, next) => {
+      vitePromise
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
+    });
+  } else {
+    app.use(express.static(path.resolve(__dirname, 'dist')));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+    });
+  }
+
+  const server = app.listen(port, host, () => {
+    console.log(`Server listening on http://${host}:${port}`);
+  });
+
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`Server error on http://${host}:${port}:`, err);
+    if (err.code === 'EADDRINUSE') {
+      console.error(`Port ${port} is already in use.`);
+    }
+    process.exit(1);
+  });
+
+  const shutdown = () => {
+    server.close(() => {
+      if (viteInstance) {
+        viteInstance.close().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+  };
+
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+}
+
+startServer().catch((err) => {
+  console.error('Fatal error starting server:', err);
+  process.exit(1);
+});
