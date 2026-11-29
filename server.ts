@@ -782,28 +782,51 @@ app.post('/api/gemini/tts', async (req, res) => {
       spokenText: string,
       referenceMode: string
     ): Promise<{ data?: string; mimeType?: string; modelUsed: string; referenceMode: string }> => {
-      const response = await ttsClient.models.generateContent({
-        model,
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: spokenText,
-                speechMetadata: { style: profile.style },
-              },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: profile.voiceName },
-            },
+      const requestConfig = {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: profile.voiceName },
           },
         },
-      });
+      };
+
+      let response;
+      try {
+        response = await ttsClient.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: spokenText,
+                  speechMetadata: { style: profile.style },
+                },
+              ],
+            },
+          ],
+          config: requestConfig,
+        });
+      } catch (styledErr) {
+        // Retry without speechMetadata in case the model/API version rejects extra Part fields
+        response = await ttsClient.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `Speak slowly, warmly, and gently like a caring close friend in ${profile.languageName} (${profile.style}):\n\n${spokenText}`,
+                },
+              ],
+            },
+          ],
+          config: requestConfig,
+        });
+        void styledErr;
+      }
+
       const part = response.candidates?.[0]?.content?.parts?.[0];
       return {
         data: part?.inlineData?.data,

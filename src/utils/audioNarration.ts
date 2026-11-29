@@ -5,11 +5,14 @@
  * sentence-chunked parallel streaming, and natural SpeechSynthesis fallback.
  */
 
-export const VOICE_SAMPLE_ASSETS: Partial<Record<'sa' | 'ml' | 'kn' | 'te', string>> = {
+export const VOICE_SAMPLE_ASSETS: Record<'sa' | 'ml' | 'kn' | 'te' | 'hi' | 'ta' | 'en', string> = {
   sa: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
   ml: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
   kn: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
   te: '/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
+  hi: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
+  ta: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
+  en: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
 };
 
 interface SpeakOptions {
@@ -211,7 +214,7 @@ class AudioNarrationService {
    * Generates a gentle, very mild sacred Om resonance (136.1 Hz fundamental + soft harmonics)
    * with slow meditative breathing modulation so narration feels comforting and uplifting.
    */
-  public startGentleOmSound(masterVolume = 0.018) {
+  public startGentleOmSound(masterVolume = 0.032) {
     if (this.isOmActive) return;
     try {
       const ctx = this.ensureAudioContext();
@@ -532,6 +535,9 @@ class AudioNarrationService {
     token: number,
     onFinished?: () => void
   ): void {
+    console.warn(
+      '[AudioNarration] Falling back to browser SpeechSynthesis because /api/gemini/tts-stream and /api/gemini/tts did not return neural audio (ensure server.ts is running with a valid GEMINI_API_KEY).'
+    );
     if (!this.synth) {
       if (onFinished) {
         onFinished();
@@ -952,7 +958,7 @@ class AudioNarrationService {
     if (options.withTanpura === true) {
       this.startTanpuraDrone(0.035);
     } else if (options.withOmSound !== false) {
-      this.startGentleOmSound(0.018);
+      this.startGentleOmSound(0.032);
     }
 
     const runQueue = async () => {
