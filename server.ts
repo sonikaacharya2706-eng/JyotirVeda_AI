@@ -1072,8 +1072,10 @@ app.post('/api/gemini/tts-stream', async (req, res) => {
       }
       writeEvent({ done: true });
     } else if (errorMsg) {
+      console.warn('[Gemini live TTS stream] Failed:', errorMsg);
       writeEvent({ error: errorMsg });
     } else {
+      console.warn('[Gemini live TTS stream] Finished without audio chunks');
       writeEvent({ error: 'No audio chunks generated' });
     }
 

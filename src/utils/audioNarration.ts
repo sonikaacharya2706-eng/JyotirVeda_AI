@@ -415,12 +415,25 @@ class AudioNarrationService {
     })
       .then(async (res) => {
         const contentType = res.headers.get('content-type') || '';
-        if (!res.ok || !contentType.toLowerCase().includes('application/json')) {
+        if (!res.ok) {
+          console.error('[AudioNarration] Gemini TTS request failed', {
+            status: res.status,
+            response: await res.text(),
+          });
+          return null;
+        }
+        if (!contentType.toLowerCase().includes('application/json')) {
+          console.error('[AudioNarration] Gemini TTS returned a non-JSON response', {
+            contentType,
+          });
           return null;
         }
         const data = await res.json();
         const audioBase64 = typeof data?.audioBase64 === 'string' ? data.audioBase64 : null;
-        if (!audioBase64) return null;
+        if (!audioBase64) {
+          console.error('[AudioNarration] Gemini TTS returned no audio', data?.error || data);
+          return null;
+        }
 
         if (this.ttsWavCache.size >= 40) {
           const oldestKey = this.ttsWavCache.keys().next().value;
@@ -429,7 +442,12 @@ class AudioNarrationService {
         this.ttsWavCache.set(key, audioBase64);
         return audioBase64;
       })
-      .catch(() => null)
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) {
+          console.error('[AudioNarration] Gemini TTS request could not reach the server', err);
+        }
+        return null;
+      })
       .finally(() => {
         clearTimeout(timer);
         this.inFlightTts.delete(key);
@@ -761,7 +779,15 @@ class AudioNarrationService {
         signal: controller.signal,
       });
 
-      if (!res.ok || !res.body) {
+      if (!res.ok) {
+        console.error('[AudioNarration] Gemini live TTS request failed', {
+          status: res.status,
+          response: await res.text(),
+        });
+        return false;
+      }
+      if (!res.body) {
+        console.error('[AudioNarration] Gemini live TTS response has no body');
         return false;
       }
 
@@ -771,6 +797,7 @@ class AudioNarrationService {
       let nextStartTime = 0;
       let started = false;
       let receivedAnyAudio = false;
+      let streamError: string | null = null;
       let lastScheduledNode: AudioBufferSourceNode | null = null;
       const rawPcmPieces: Uint8Array[] = [];
 
@@ -842,6 +869,9 @@ class AudioNarrationService {
           if (parsed.pcm24k) {
             schedulePcm24kChunk(parsed.pcm24k, parsed.sampleRate || 24000);
           }
+          if (parsed.error) {
+            streamError = parsed.error;
+          }
         } catch {
           /* ignore partial/malformed chunk */
         }
@@ -863,6 +893,11 @@ class AudioNarrationService {
       }
 
       if (!receivedAnyAudio || this.playbackToken !== token) {
+        if (streamError) {
+          console.error('[AudioNarration] Gemini live TTS produced no audio:', streamError);
+        } else if (!receivedAnyAudio) {
+          console.error('[AudioNarration] Gemini live TTS stream ended without audio or an error');
+        }
         return false;
       }
 
@@ -925,7 +960,10 @@ class AudioNarrationService {
       }
 
       return this.playbackToken === token;
-    } catch {
+    } catch (err: unknown) {
+      if (!controller.signal.aborted) {
+        console.error('[AudioNarration] Gemini live TTS stream failed', err);
+      }
       return false;
     } finally {
       if (this.activeStreamAbort === controller) {
