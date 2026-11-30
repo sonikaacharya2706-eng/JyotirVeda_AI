@@ -362,7 +362,7 @@ const VOICE_PERSONA_PROFILES: Record<
     sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
     style:
-      'Serene, slow, pleasant, soft-spoken human guide reciting gentle Sanskrit with unhurried rhythm, graceful enunciation, and peaceful breath pauses',
+      'Warm, expressive, natural human voice speaking Sanskrit with authentic Indian cadence, gentle warmth, and smooth connected phrasing',
   },
   ml: {
     languageName: 'Malayalam',
@@ -370,7 +370,7 @@ const VOICE_PERSONA_PROFILES: Record<
     sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     style:
-      'Very soft-spoken, pleasant, unhurried native Kerala voice speaking slowly and gently in comforting everyday Malayalam with calm pauses',
+      'Warm, natural, expressive native Kerala voice speaking comforting everyday Malayalam at a natural conversational pace with genuine human inflection',
   },
   kn: {
     languageName: 'Kannada',
@@ -378,7 +378,7 @@ const VOICE_PERSONA_PROFILES: Record<
     sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     style:
-      'Gentle, pleasant, unhurried native Karnataka voice speaking slowly and sweetly in warm everyday Kannada with serene pauses between phrases',
+      'Warm, natural, expressive native Karnataka voice speaking friendly everyday Kannada at a comfortable conversational pace with melodic human inflection',
   },
   te: {
     languageName: 'Telugu',
@@ -386,7 +386,7 @@ const VOICE_PERSONA_PROFILES: Record<
     sampleAsset: '/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
     sampleFileRelPath: 'public/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
     style:
-      'Soft, pleasant, unhurried native Telugu voice speaking slowly and calmly in melodic everyday Telugu with peaceful pauses',
+      'Warm, natural, expressive native Telugu voice speaking melodic everyday Telugu at a comfortable conversational pace with genuine human warmth',
   },
   hi: {
     languageName: 'Hindi',
@@ -394,7 +394,7 @@ const VOICE_PERSONA_PROFILES: Record<
     sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
     style:
-      'Gentle, pleasant, unhurried Indian voice speaking slowly and soothingly in warm everyday Hindi with soft breath pauses',
+      'Warm, natural, expressive Indian voice speaking comforting everyday Hindi at a natural conversational pace with a gentle, encouraging smile',
   },
   ta: {
     languageName: 'Tamil',
@@ -402,7 +402,7 @@ const VOICE_PERSONA_PROFILES: Record<
     sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     style:
-      'Soft, pleasant, unhurried native Tamil voice speaking slowly and gently in soothing everyday Tamil with calm musical pauses',
+      'Warm, natural, expressive native Tamil voice speaking soothing everyday Tamil at a natural conversational pace with genuine human warmth',
   },
   en: {
     languageName: 'Indian English',
@@ -410,11 +410,11 @@ const VOICE_PERSONA_PROFILES: Record<
     sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     style:
-      'Soft-spoken, pleasant, unhurried Indian friend speaking slowly and soothingly in warm Indian English with calm, gentle pauses',
+      'Warm, natural, expressive Indian friend speaking Indian English at a comfortable conversational pace with genuine human warmth and encouragement',
   },
 };
 
-const TTS_CACHE_VERSION = 'v5-warm-om-uplifting';
+const TTS_CACHE_VERSION = 'v6-natural-human-om';
 
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {
@@ -425,8 +425,8 @@ function hasUploadedReferenceSample(relPath: string): boolean {
   }
 }
 
-// Clean raw markdown/symbols into natural spoken prose with soft human breath pauses
-function prepareNaturalSpokenText(rawText: string, addBreathCues = true): string {
+// Clean raw markdown/symbols into natural spoken prose
+function prepareNaturalSpokenText(rawText: string, addBreathCues = false): string {
   let cleaned = stripMarkdownForSpeech(
     String(rawText || '').replace(/<breath>/gi, ', ')
   )
@@ -445,23 +445,23 @@ function prepareNaturalSpokenText(rawText: string, addBreathCues = true): string
   return cleaned.slice(0, 1800);
 }
 
-// Add gentle unhurried pause cues so Gemini Live naturally slows down and breathes calmly between thoughts
+// Keep natural sentence punctuation without artificial ellipsis breaks so speech flows like a real human
 function formatTextForSlowPleasantDelivery(cleanedText: string): string {
   return cleanedText
-    .replace(/([.!?।॥])\s+/g, '$1 ... ')
-    .replace(/,\s+/g, ', ')
+    .replace(/\s*\.\.\.\s*/g, '. ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
 function buildSlowPleasantLiveSystemInstruction(
   profile: (typeof VOICE_PERSONA_PROFILES)[string]
 ): string {
-  return `You are a serene, soft-spoken, deeply comforting and uplifting close friend speaking ${profile.languageName} (${profile.style}).
-CRITICAL PLEASANT, HUMAN & UPLIFTING VOICE RULES:
-1. SPEAK SLOWLY, WARMLY & NATURALLY: Deliver every word at a genuinely slow, relaxed, unhurried human pace (about 75% of normal conversational speed). Sound like a caring, real human friend—never robotic, flat, brisk, or mechanical.
-2. PLEASANT, MOTIVATING & COMFORTING TONE: Keep your voice soft, sweet, gentle, warm, and encouraging—uplifting the listener's day with quiet confidence and peace, mirroring the calm human softness and unhurried rhythm of the reference audio sample from public/assets/voice-samples/.
-3. CALM BREATH PAUSES: Pause gently and unhurriedly after every comma, ellipsis, and sentence so the listener feels peaceful, motivated, and completely comfortable.
-4. NATURAL HUMAN FLOW: Stay 100% in ${profile.languageName} and keep every Panchanga detail, Tithi, Nakshatra, temple name, deity, and timing accurate. Never add robotic openers ("Sure!", "Here is...") or robotic sign-offs.`;
+  return `You are a warm, caring, expressive close friend speaking ${profile.languageName} (${profile.style}).
+CRITICAL HUMANIZED VOICE RULES:
+1. NATURAL HUMAN CADENCE: Speak at a natural, comfortable, conversational human pace—just like the speaker in the attached .wav sample. NEVER over-slow syllables, never pause artificially between words, and never sound like a stiff announcer or robotic reader.
+2. WARM, EXPRESSIVE & MOTIVATING TONE: Let genuine human warmth, gentle encouragement, and a soft smile come through in your voice inflection so the listener feels comforted, uplifted, and motivated for their day.
+3. SMOOTH CONNECTED PHRASING: Connect words naturally with authentic ${profile.languageName} intonation, pitch rise-and-fall, and natural breath rhythm matching the reference audio sample from public/assets/voice-samples/.
+4. 100% NATIVE AUTHENTICITY: Stay 100% in ${profile.languageName} and keep every Panchanga detail, Tithi, Nakshatra, temple name, deity, and timing accurate. Never add robotic openers ("Sure!", "Here is...") or robotic sign-offs.`;
 }
 
 function buildSlowPleasantLiveUserPrompt(
@@ -469,11 +469,11 @@ function buildSlowPleasantLiveUserPrompt(
   spokenText: string,
   hasSampleReference: boolean
 ): string {
-  const pacedText = formatTextForSlowPleasantDelivery(spokenText);
+  const naturalText = formatTextForSlowPleasantDelivery(spokenText);
   if (hasSampleReference) {
-    return `Listen carefully to the slow, soft, pleasant, unhurried voice rhythm and gentle pauses in the attached human audio sample above. Adopt that exact serene, slow, soothing pacing and sweet human warmth. Now speak the message below in ${profile.languageName} very slowly, softly, and pleasantly—pausing calmly at every comma and ellipsis, keeping all Panchanga details and timings accurate, with zero robotic intro or outro:\n\n${pacedText}`;
+    return `Listen to the natural human voice, regional accent, conversational rhythm, and warm inflection in the attached audio sample above. Speak the message below in ${profile.languageName} with that exact natural, expressive, comforting human voice—smoothly connected, warm, and uplifting, never stiff or robotic:\n\n${naturalText}`;
   }
-  return `Speak the message below in ${profile.languageName} very slowly, softly, and pleasantly (about 75% of normal speed), pausing calmly at every comma and ellipsis—like a gentle, soothing close friend sitting peacefully beside you, keeping all details and timings accurate, with zero robotic intro or outro:\n\n${pacedText}`;
+  return `Speak the message below in ${profile.languageName} with a warm, expressive, natural human voice—like a caring close friend uplifting someone's morning, smoothly connected and never robotic:\n\n${naturalText}`;
 }
 
 function ensureWavBase64(base64Data: string, mimeType?: string): string {

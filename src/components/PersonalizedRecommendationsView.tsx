@@ -82,8 +82,17 @@ export const PersonalizedRecommendationsView: React.FC<PersonalizedRecommendatio
       audioNarration.stop();
       setPlayingItemId(item.id);
 
-      const titleToSpeak = getLocalizedAdviceTitle(item, language);
-      const text = `${titleToSpeak}. ${getLocalizedAdviceDescription(item, language)}`;
+      const titleToSpeak = getLocalizedAdviceTitle(item, language).replace(/[()]/g, ', ');
+      const descToSpeak = getLocalizedAdviceDescription(item, language);
+      const warmClosing =
+        language === 'kn' ? 'ಆತ್ಮವಿಶ್ವಾಸದಿಂದ ಮುನ್ನಡೆಯಿರಿ, ಶುಭವಾಗಲಿ.' :
+        language === 'hi' ? 'मुस्कुराते हुए आगे बढ़िए, आपका दिन मंगलमय हो।' :
+        language === 'ml' ? 'ശുഭാപ്തിവിശ്വാസത്തോടെ മുന്നോട്ടു പോകൂ, നല്ലൊരു ദിവസം നേരുന്നു.' :
+        language === 'te' ? 'చిరునవ్వుతో ముందుకు సాగండి, శుభం కలుగుతుంది.' :
+        language === 'ta' ? 'நம்பிக்கையோடு தொடங்குங்கள், எல்லாம் நன்மையாகவே நடக்கும்.' :
+        language === 'sa' ? 'प्रसन्नमनसा अग्रे गच्छ, शुभं भवतु।' :
+        'Stay calm and confident today—you have got this.';
+      const text = `${titleToSpeak}. ${descToSpeak} ${warmClosing}`;
       const speechCode =
         LANGUAGE_OPTIONS.find((l) => l.code === language)?.speechCode || 'en-IN';
 

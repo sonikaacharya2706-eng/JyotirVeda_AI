@@ -214,7 +214,7 @@ class AudioNarrationService {
    * Generates a gentle, very mild sacred Om resonance (136.1 Hz fundamental + soft harmonics)
    * with slow meditative breathing modulation so narration feels comforting and uplifting.
    */
-  public startGentleOmSound(masterVolume = 0.032) {
+  public startGentleOmSound(masterVolume = 0.045) {
     if (this.isOmActive) return;
     try {
       const ctx = this.ensureAudioContext();
@@ -572,8 +572,8 @@ class AudioNarrationService {
     }
 
     let idx = 0;
-    const baseRate = options.rate || 0.86;
-    const basePitch = options.pitch || 1.03;
+    const baseRate = options.rate || 0.96;
+    const basePitch = options.pitch || 1.02;
 
     const speakNext = () => {
       if (this.playbackToken !== token || !this.synth) return;
@@ -958,7 +958,7 @@ class AudioNarrationService {
     if (options.withTanpura === true) {
       this.startTanpuraDrone(0.035);
     } else if (options.withOmSound !== false) {
-      this.startGentleOmSound(0.032);
+      this.startGentleOmSound(0.045);
     }
 
     const runQueue = async () => {
