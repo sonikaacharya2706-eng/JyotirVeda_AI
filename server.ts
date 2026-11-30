@@ -358,7 +358,7 @@ const VOICE_PERSONA_PROFILES: Record<
 > = {
   sa: {
     languageName: 'Sanskrit',
-    voiceName: 'Kore',
+    voiceName: 'Zephyr',
     sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
     style:
@@ -366,7 +366,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   ml: {
     languageName: 'Malayalam',
-    voiceName: 'Kore',
+    voiceName: 'Zephyr',
     sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     style:
@@ -374,7 +374,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   kn: {
     languageName: 'Kannada',
-    voiceName: 'Kore',
+    voiceName: 'Zephyr',
     sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     style:
@@ -382,7 +382,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   te: {
     languageName: 'Telugu',
-    voiceName: 'Kore',
+    voiceName: 'Zephyr',
     sampleAsset: '/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
     sampleFileRelPath: 'public/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
     style:
@@ -390,7 +390,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   hi: {
     languageName: 'Hindi',
-    voiceName: 'Kore',
+    voiceName: 'Zephyr',
     sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
     style:
@@ -398,7 +398,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   ta: {
     languageName: 'Tamil',
-    voiceName: 'Kore',
+    voiceName: 'Zephyr',
     sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     style:
@@ -406,7 +406,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   en: {
     languageName: 'Indian English',
-    voiceName: 'Kore',
+    voiceName: 'Zephyr',
     sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     style:
@@ -414,7 +414,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
 };
 
-const TTS_CACHE_VERSION = 'v7-kore-neural-tts-om';
+const TTS_CACHE_VERSION = 'v8-live-all-langs-om';
 
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {

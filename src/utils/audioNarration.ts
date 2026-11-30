@@ -975,8 +975,13 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Primary path: Dedicated Neural TTS (/api/gemini/tts -> gemini-3.8-flash-tts with Kore)
-        const wavBase64 = await this.fetchChunkTts(chunk, shortLang, 35000);
+        // Primary path: Progressive live 24kHz PCM streaming (/api/gemini/tts-stream) — works across all 7 languages
+        const streamed = await this.streamLiveHumanAudio(chunk, shortLang, options, token);
+        if (this.playbackToken !== token) return;
+        if (streamed) continue;
+
+        // Secondary path: Unary /api/gemini/tts with generous 45s timeout
+        const wavBase64 = await this.fetchChunkTts(chunk, shortLang, 45000);
         if (this.playbackToken !== token) return;
 
         if (wavBase64) {
@@ -984,11 +989,6 @@ class AudioNarrationService {
           if (this.playbackToken !== token) return;
           if (played) continue;
         }
-
-        // Secondary path: Progressive live 24kHz PCM streaming (/api/gemini/tts-stream)
-        const streamed = await this.streamLiveHumanAudio(chunk, shortLang, options, token);
-        if (this.playbackToken !== token) return;
-        if (streamed) continue;
 
         // Last resort ONLY if device is genuinely offline or server completely unreachable
         const remaining = chunks.slice(i).join(' ');
