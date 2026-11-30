@@ -214,7 +214,7 @@ class AudioNarrationService {
    * Generates a gentle, very mild sacred Om resonance (136.1 Hz fundamental + soft harmonics)
    * with slow meditative breathing modulation so narration feels comforting and uplifting.
    */
-  public startGentleOmSound(masterVolume = 0.045) {
+  public startGentleOmSound(masterVolume = 0.075) {
     if (this.isOmActive) return;
     try {
       const ctx = this.ensureAudioContext();
@@ -223,23 +223,23 @@ class AudioNarrationService {
       const now = ctx.currentTime;
       const filterNode = ctx.createBiquadFilter();
       filterNode.type = 'lowpass';
-      filterNode.frequency.setValueAtTime(300, now);
+      filterNode.frequency.setValueAtTime(650, now);
       filterNode.Q.setValueAtTime(0.7, now);
 
       const masterGain = ctx.createGain();
       masterGain.gain.setValueAtTime(0.0001, now);
-      masterGain.gain.exponentialRampToValueAtTime(masterVolume, now + 1.0);
+      masterGain.gain.exponentialRampToValueAtTime(masterVolume, now + 0.7);
 
       filterNode.connect(masterGain);
       masterGain.connect(ctx.destination);
 
       const oscillators: OscillatorNode[] = [];
-      // Sacred Om (136.1 Hz) + gentle warm harmonics
+      // Sacred Om (136.1 Hz) + warm audible-yet-mild harmonics for laptop & mobile speakers
       const layers = [
-        { freq: 68.05, gain: 0.25 },  // Soft sub-octave warmth
-        { freq: 136.1, gain: 0.55 },  // Sacred Om fundamental
-        { freq: 204.15, gain: 0.18 }, // Gentle fifth
-        { freq: 272.2, gain: 0.12 },  // Soft upper octave
+        { freq: 136.1, gain: 0.48 },  // Sacred Om fundamental
+        { freq: 204.15, gain: 0.28 }, // Gentle fifth
+        { freq: 272.2, gain: 0.22 },  // Soft octave
+        { freq: 408.3, gain: 0.08 },  // Mild warm "Ommm" formant overtone
       ];
 
       // Slow meditative breathing LFO (approx 1 breath every 7 seconds)
@@ -958,7 +958,7 @@ class AudioNarrationService {
     if (options.withTanpura === true) {
       this.startTanpuraDrone(0.035);
     } else if (options.withOmSound !== false) {
-      this.startGentleOmSound(0.045);
+      this.startGentleOmSound(0.075);
     }
 
     const runQueue = async () => {
@@ -975,13 +975,8 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Primary path: Progressive live 24kHz PCM streaming (starts speaking in ~1-2s, never times out)
-        const streamed = await this.streamLiveHumanAudio(chunk, shortLang, options, token);
-        if (this.playbackToken !== token) return;
-        if (streamed) continue;
-
-        // Secondary path: Unary /api/gemini/tts with generous 45s timeout
-        const wavBase64 = await this.fetchChunkTts(chunk, shortLang, 45000);
+        // Primary path: Dedicated Neural TTS (/api/gemini/tts -> gemini-3.8-flash-tts with Kore)
+        const wavBase64 = await this.fetchChunkTts(chunk, shortLang, 35000);
         if (this.playbackToken !== token) return;
 
         if (wavBase64) {
@@ -989,6 +984,11 @@ class AudioNarrationService {
           if (this.playbackToken !== token) return;
           if (played) continue;
         }
+
+        // Secondary path: Progressive live 24kHz PCM streaming (/api/gemini/tts-stream)
+        const streamed = await this.streamLiveHumanAudio(chunk, shortLang, options, token);
+        if (this.playbackToken !== token) return;
+        if (streamed) continue;
 
         // Last resort ONLY if device is genuinely offline or server completely unreachable
         const remaining = chunks.slice(i).join(' ');

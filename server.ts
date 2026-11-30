@@ -358,7 +358,7 @@ const VOICE_PERSONA_PROFILES: Record<
 > = {
   sa: {
     languageName: 'Sanskrit',
-    voiceName: 'Zephyr',
+    voiceName: 'Kore',
     sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
     style:
@@ -366,7 +366,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   ml: {
     languageName: 'Malayalam',
-    voiceName: 'Zephyr',
+    voiceName: 'Kore',
     sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     style:
@@ -374,7 +374,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   kn: {
     languageName: 'Kannada',
-    voiceName: 'Zephyr',
+    voiceName: 'Kore',
     sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     style:
@@ -382,7 +382,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   te: {
     languageName: 'Telugu',
-    voiceName: 'Zephyr',
+    voiceName: 'Kore',
     sampleAsset: '/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
     sampleFileRelPath: 'public/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
     style:
@@ -390,7 +390,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   hi: {
     languageName: 'Hindi',
-    voiceName: 'Zephyr',
+    voiceName: 'Kore',
     sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
     style:
@@ -398,7 +398,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   ta: {
     languageName: 'Tamil',
-    voiceName: 'Zephyr',
+    voiceName: 'Kore',
     sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     style:
@@ -406,7 +406,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
   en: {
     languageName: 'Indian English',
-    voiceName: 'Zephyr',
+    voiceName: 'Kore',
     sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     style:
@@ -414,7 +414,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
 };
 
-const TTS_CACHE_VERSION = 'v6-natural-human-om';
+const TTS_CACHE_VERSION = 'v7-kore-neural-tts-om';
 
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {
@@ -842,24 +842,19 @@ app.post('/api/gemini/tts', async (req, res) => {
       run: () => Promise<{ data?: string; mimeType?: string; modelUsed: string; referenceMode: string }>;
     }> = [];
 
-    // Primary: Native-audio Gemini 3.8 Live directly conditioned on the user's attached human .wav sample
-    // for genuinely warm, calm, comforting human narration in every language.
-    if (hasSample && (modelCooldownUntil.get('gemini-3.8-live-ref') || 0) <= now) {
+    // Primary: Dedicated Gemini 3.8 Neural TTS models (expressive, natural human prosody)
+    if ((modelCooldownUntil.get('gemini-3.8-flash-tts') || 0) <= now) {
       attempts.push({
-        name: 'gemini-3.8-live-ref',
-        run: () => synthesizeViaGeminiLive(liteText, profile, true),
+        name: 'gemini-3.8-flash-tts',
+        run: () =>
+          synthesizeStyled(
+            'gemini-3.8-flash-tts',
+            expressiveText,
+            hasSample ? 'wav_calibrated_flash' : 'voice_design_flash'
+          ),
       });
     }
 
-    // Secondary: Text-prompted Gemini 3.8 Live warm narrator
-    if ((modelCooldownUntil.get('gemini-3.8-live') || 0) <= now) {
-      attempts.push({
-        name: 'gemini-3.8-live',
-        run: () => synthesizeViaGeminiLive(liteText, profile, false),
-      });
-    }
-
-    // Tertiary fallbacks: Dedicated Gemini 3.8 TTS models with calibrated Voice Design
     if ((modelCooldownUntil.get('gemini-3.8-flash-lite-tts') || 0) <= now) {
       attempts.push({
         name: 'gemini-3.8-flash-lite-tts',
@@ -872,15 +867,18 @@ app.post('/api/gemini/tts', async (req, res) => {
       });
     }
 
-    if ((modelCooldownUntil.get('gemini-3.8-flash-tts') || 0) <= now) {
+    // Secondary fallback: Native-audio Gemini 3.8 Live conditioned on the user's attached human .wav sample
+    if (hasSample && (modelCooldownUntil.get('gemini-3.8-live-ref') || 0) <= now) {
       attempts.push({
-        name: 'gemini-3.8-flash-tts',
-        run: () =>
-          synthesizeStyled(
-            'gemini-3.8-flash-tts',
-            expressiveText,
-            hasSample ? 'wav_calibrated_flash' : 'voice_design_flash'
-          ),
+        name: 'gemini-3.8-live-ref',
+        run: () => synthesizeViaGeminiLive(liteText, profile, true),
+      });
+    }
+
+    if ((modelCooldownUntil.get('gemini-3.8-live') || 0) <= now) {
+      attempts.push({
+        name: 'gemini-3.8-live',
+        run: () => synthesizeViaGeminiLive(liteText, profile, false),
       });
     }
 
