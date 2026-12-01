@@ -6,13 +6,13 @@
  */
 
 export const VOICE_SAMPLE_ASSETS: Record<'sa' | 'ml' | 'kn' | 'te' | 'hi' | 'ta' | 'en', string> = {
-  sa: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
-  ml: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
-  kn: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
-  te: '/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
-  hi: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
-  ta: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
-  en: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
+  sa: '/assets/voice-samples/sent_10_87b7c87d.wav',
+  ml: '/assets/voice-samples/mlf_01130_00265871390_e5ba1e1d.wav',
+  kn: '/assets/voice-samples/knf_09696_02117259523_51556912.wav',
+  te: '/assets/voice-samples/tef_09935_01765757183_a17010c5.wav',
+  hi: '/assets/voice-samples/sent_10_87b7c87d.wav',
+  ta: '/assets/voice-samples/mlf_01130_00265871390_e5ba1e1d.wav',
+  en: '/assets/voice-samples/knf_09696_02117259523_51556912.wav',
 };
 
 interface SpeakOptions {
