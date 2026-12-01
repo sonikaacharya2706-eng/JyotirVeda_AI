@@ -12,6 +12,36 @@ export interface LocalAudioScript {
   recommendedPuja: string;
 }
 
+function formatClockPart(part: string, lang: SupportedLanguage): string {
+  const m = part.trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+  if (!m) return part.trim();
+  const h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  const period = (m[3] || '').toUpperCase();
+
+  if (lang === 'kn') {
+    const pLabel = period === 'AM' ? 'ಬೆಳಿಗ್ಗೆ ' : period === 'PM' ? (h < 4 ? 'ಮಧ್ಯಾಹ್ನ ' : 'ಸಂಜೆ ') : '';
+    return min === 0 ? `${pLabel}${h} ಗಂಟೆ` : `${pLabel}${h} ಗಂಟೆ ${min} ನಿಮಿಷ`;
+  }
+  if (lang === 'hi') {
+    const pLabel = period === 'AM' ? 'सुबह ' : period === 'PM' ? (h < 4 ? 'दोपहर ' : 'शाम ') : '';
+    return min === 0 ? `${pLabel}${h} बजे` : `${pLabel}${h} बजकर ${min} मिनट`;
+  }
+  if (lang === 'te') {
+    const pLabel = period === 'AM' ? 'ఉదయం ' : period === 'PM' ? (h < 4 ? 'మధ్యాహ్నం ' : 'సాయంత్రం ') : '';
+    return min === 0 ? `${pLabel}${h} గంటలకు` : `${pLabel}${h} గంటల ${min} నిమిషాలకు`;
+  }
+  if (lang === 'ta') {
+    const pLabel = period === 'AM' ? 'காலை ' : period === 'PM' ? (h < 4 ? 'மதியம் ' : 'மாலை ') : '';
+    return min === 0 ? `${pLabel}${h} மணி` : `${pLabel}${h} மணி ${min} நிமிடம்`;
+  }
+  if (lang === 'ml') {
+    const pLabel = period === 'AM' ? 'രാവിലെ ' : period === 'PM' ? (h < 4 ? 'ഉച്ചയ്ക്ക് ' : 'വൈകുന്നേരം ') : '';
+    return min === 0 ? `${pLabel}${h} മണി` : `${pLabel}${h}:${String(min).padStart(2, '0')} ${period}`.trim();
+  }
+  return part.trim();
+}
+
 function humanizeTimeRange(range: string, lang: SupportedLanguage): string {
   const cleaned = String(range || '').trim();
   if (!cleaned) return '';
@@ -23,6 +53,10 @@ function humanizeTimeRange(range: string, lang: SupportedLanguage): string {
     lang === 'ta' ? ' முதல் ' :
     lang === 'sa' ? ' तः ' :
     ' to ';
+  const parts = cleaned.split(/\s*[-–—]\s*/);
+  if (parts.length === 2) {
+    return `${formatClockPart(parts[0], lang)}${connector}${formatClockPart(parts[1], lang)}`;
+  }
   return cleaned.replace(/\s*[-–—]\s*/g, connector);
 }
 

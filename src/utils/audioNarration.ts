@@ -27,7 +27,6 @@ interface SpeakOptions {
 }
 
 class AudioNarrationService {
-  private synth: SpeechSynthesis | null = null;
   private audioCtx: AudioContext | null = null;
   private tanpuraNodes: {
     oscillators: OscillatorNode[];
@@ -51,28 +50,6 @@ class AudioNarrationService {
   private playbackToken = 0;
   private isSpeaking = false;
   private isTanpuraActive = false;
-
-  private cachedBrowserVoices: SpeechSynthesisVoice[] = [];
-
-  constructor() {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      this.synth = window.speechSynthesis;
-      const loadVoices = () => {
-        try {
-          const v = this.synth?.getVoices() || [];
-          if (v.length > 0) this.cachedBrowserVoices = v;
-        } catch {
-          /* ignore */
-        }
-      };
-      loadVoices();
-      if (typeof this.synth.addEventListener === 'function') {
-        this.synth.addEventListener('voiceschanged', loadVoices);
-      } else {
-        this.synth.onvoiceschanged = loadVoices;
-      }
-    }
-  }
 
   /**
    * Ensures a single persistent AudioContext exists and resumes it synchronously
@@ -508,143 +485,6 @@ class AudioNarrationService {
     return true;
   }
 
-  private pickNaturalBrowserVoice(
-    voices: SpeechSynthesisVoice[],
-    targetLang: string
-  ): SpeechSynthesisVoice | null {
-    const short = targetLang.slice(0, 2).toLowerCase();
-    const isHumanQuality = (v: SpeechSynthesisVoice) =>
-      /natural|neural|google|wavenet|online|sangeeta|lekha|kalpana|heera|rishi|veena|aditi|kajal|shruti|sapna|rekha|sohana|sobhan|pallavi/i.test(
-        v.name
-      );
-
-    const exactCandidates = voices.filter(
-      (v) =>
-        v.lang.toLowerCase() === targetLang.toLowerCase() ||
-        v.lang.replace('_', '-').toLowerCase() === targetLang.toLowerCase()
-    );
-    const exactHuman = exactCandidates.find(isHumanQuality);
-    if (exactHuman) return exactHuman;
-    if (exactCandidates.length > 0) return exactCandidates[0];
-
-    const prefixCandidates = voices.filter((v) => v.lang.toLowerCase().startsWith(short));
-    const prefixHuman = prefixCandidates.find(isHumanQuality);
-    if (prefixHuman) return prefixHuman;
-    if (prefixCandidates.length > 0) return prefixCandidates[0];
-
-    if (short === 'sa') {
-      const hiOrIn =
-        voices.find((v) => v.lang.toLowerCase().startsWith('hi') && isHumanQuality(v)) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('hi')) ||
-        voices.find((v) => v.lang.includes('IN') && isHumanQuality(v));
-      if (hiOrIn) return hiOrIn;
-    }
-
-    return (
-      voices.find((v) => v.lang.includes('IN') && isHumanQuality(v)) ||
-      voices.find((v) => v.lang.includes('IN') || v.name.includes('India')) ||
-      null
-    );
-  }
-
-  private speakViaBrowserFallback(
-    text: string,
-    options: SpeakOptions,
-    token: number,
-    onFinished?: () => void
-  ): void {
-    console.warn(
-      '[AudioNarration] Falling back to browser SpeechSynthesis because /api/gemini/tts-stream and /api/gemini/tts did not return neural audio (ensure server.ts is running with a valid GEMINI_API_KEY).'
-    );
-    if (!this.synth) {
-      if (onFinished) {
-        onFinished();
-      } else {
-        this.isSpeaking = false;
-        this.stopTanpuraDrone();
-        options.onError?.();
-      }
-      return;
-    }
-
-    const cleaned = this.cleanForSpeech(text);
-    const targetLang = options.lang || 'en-IN';
-    const liveVoices = this.synth.getVoices();
-    const voices = liveVoices.length > 0 ? liveVoices : this.cachedBrowserVoices;
-    const selectedVoice = this.pickNaturalBrowserVoice(voices, targetLang);
-
-    const sentences = cleaned
-      .split(/(?<=[.!?।॥])\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    if (sentences.length === 0) {
-      if (onFinished) {
-        onFinished();
-      } else {
-        this.isSpeaking = false;
-        this.stopTanpuraDrone();
-        options.onEnd?.();
-      }
-      return;
-    }
-
-    let idx = 0;
-    const baseRate = options.rate || 0.96;
-    const basePitch = options.pitch || 1.02;
-
-    const speakNext = () => {
-      if (this.playbackToken !== token || !this.synth) return;
-      if (idx >= sentences.length) {
-        if (onFinished) {
-          onFinished();
-        } else {
-          this.isSpeaking = false;
-          this.stopTanpuraDrone();
-          this.stopGentleOmSound();
-          options.onEnd?.();
-        }
-        return;
-      }
-
-      const chunk = sentences[idx++];
-      const utterance = new SpeechSynthesisUtterance(chunk);
-      utterance.lang = targetLang;
-      if (selectedVoice) utterance.voice = selectedVoice;
-      utterance.rate = idx === 1 ? baseRate * 0.95 : baseRate;
-      utterance.pitch = basePitch;
-
-      utterance.onstart = () => {
-        if (this.playbackToken === token) {
-          this.isSpeaking = true;
-          if (idx === 1) options.onStart?.();
-        }
-      };
-
-      utterance.onend = () => {
-        if (this.playbackToken !== token) return;
-        setTimeout(() => {
-          speakNext();
-        }, 320);
-      };
-
-      utterance.onerror = () => {
-        if (this.playbackToken !== token) return;
-        if (onFinished) {
-          onFinished();
-        } else {
-          this.isSpeaking = false;
-          this.stopTanpuraDrone();
-          options.onError?.();
-        }
-      };
-
-      this.synth.speak(utterance);
-    };
-
-    speakNext();
-  }
-
   /**
    * Decodes and plays a base64 WAV via the unlocked shared AudioContext (100% autoplay-safe),
    * falling back to HTMLAudioElement if Web Audio decoding is unavailable.
@@ -1013,12 +853,7 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Primary path: Progressive live 24kHz PCM streaming (/api/gemini/tts-stream) — works across all 7 languages
-        const streamed = await this.streamLiveHumanAudio(chunk, shortLang, options, token);
-        if (this.playbackToken !== token) return;
-        if (streamed) continue;
-
-        // Secondary path: Unary /api/gemini/tts with generous 45s timeout
+        // Primary path: Gemini TTS (/api/gemini/tts -> gemini-2.5-flash-preview-tts / Aoede)
         const wavBase64 = await this.fetchChunkTts(chunk, shortLang, 45000);
         if (this.playbackToken !== token) return;
 
@@ -1028,9 +863,21 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Last resort ONLY if device is genuinely offline or server completely unreachable
-        const remaining = chunks.slice(i).join(' ');
-        this.speakViaBrowserFallback(remaining, options, token);
+        // Secondary path: Progressive live 24kHz PCM streaming (/api/gemini/tts-stream)
+        const streamed = await this.streamLiveHumanAudio(chunk, shortLang, options, token);
+        if (this.playbackToken !== token) return;
+        if (streamed) continue;
+
+        // No browser SpeechSynthesis fallback: fail cleanly and surface error
+        console.error('[AudioNarration] Backend Gemini TTS did not return audio for lang:', shortLang);
+        if (this.playbackToken === token) {
+          this.isSpeaking = false;
+          if (options.withTanpura === true) {
+            this.stopTanpuraDrone();
+          }
+          this.stopGentleOmSound();
+          options.onError?.();
+        }
         return;
       }
 
@@ -1092,14 +939,6 @@ class AudioNarrationService {
         /* ignore */
       }
       this.currentAudioEl = null;
-    }
-
-    if (this.synth) {
-      try {
-        this.synth.cancel();
-      } catch {
-        /* ignore */
-      }
     }
 
     this.isSpeaking = false;

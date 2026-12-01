@@ -350,7 +350,7 @@ const VOICE_PERSONA_PROFILES: Record<
   string,
   {
     languageName: string;
-    voiceName: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+    voiceName: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir' | 'Aoede';
     sampleAsset: string;
     sampleFileRelPath: string;
     style: string;
@@ -358,63 +358,63 @@ const VOICE_PERSONA_PROFILES: Record<
 > = {
   sa: {
     languageName: 'Sanskrit',
-    voiceName: 'Zephyr',
+    voiceName: 'Aoede',
     sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
     style:
-      'Warm, expressive, natural human voice speaking Sanskrit with authentic Indian cadence, gentle warmth, and smooth connected phrasing',
+      'Warm, expressive, natural Indian female voice speaking Sanskrit with authentic cadence, gentle warmth, and smooth connected phrasing',
   },
   ml: {
     languageName: 'Malayalam',
-    voiceName: 'Zephyr',
+    voiceName: 'Aoede',
     sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     style:
-      'Warm, natural, expressive native Kerala voice speaking comforting everyday Malayalam at a natural conversational pace with genuine human inflection',
+      'Warm, natural, expressive native Kerala female voice speaking comforting everyday Malayalam at a natural conversational pace',
   },
   kn: {
     languageName: 'Kannada',
-    voiceName: 'Zephyr',
+    voiceName: 'Aoede',
     sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     style:
-      'Warm, natural, expressive native Karnataka voice speaking friendly everyday Kannada at a comfortable conversational pace with melodic human inflection',
+      'Warm, natural, expressive native Karnataka female voice speaking friendly everyday Kannada at a comfortable conversational pace',
   },
   te: {
     languageName: 'Telugu',
-    voiceName: 'Zephyr',
+    voiceName: 'Aoede',
     sampleAsset: '/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
     sampleFileRelPath: 'public/assets/voice-samples/tef_09935_01765757183__1__a17010c5.wav',
     style:
-      'Warm, natural, expressive native Telugu voice speaking melodic everyday Telugu at a comfortable conversational pace with genuine human warmth',
+      'Warm, natural, expressive native Telugu female voice speaking melodic everyday Telugu at a comfortable conversational pace',
   },
   hi: {
     languageName: 'Hindi',
-    voiceName: 'Zephyr',
+    voiceName: 'Aoede',
     sampleAsset: '/assets/voice-samples/sent_10__1__87b7c87d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/sent_10__1__87b7c87d.wav',
     style:
-      'Warm, natural, expressive Indian voice speaking comforting everyday Hindi at a natural conversational pace with a gentle, encouraging smile',
+      'Warm, natural, expressive Indian female voice speaking comforting everyday Hindi at a natural conversational pace',
   },
   ta: {
     languageName: 'Tamil',
-    voiceName: 'Zephyr',
+    voiceName: 'Aoede',
     sampleAsset: '/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     sampleFileRelPath: 'public/assets/voice-samples/mlf_01130_00265871390__1__e5ba1e1d.wav',
     style:
-      'Warm, natural, expressive native Tamil voice speaking soothing everyday Tamil at a natural conversational pace with genuine human warmth',
+      'Warm, natural, expressive native Tamil female voice speaking soothing everyday Tamil at a natural conversational pace',
   },
   en: {
     languageName: 'Indian English',
-    voiceName: 'Zephyr',
+    voiceName: 'Aoede',
     sampleAsset: '/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     sampleFileRelPath: 'public/assets/voice-samples/knf_09696_02117259523__1__51556912.wav',
     style:
-      'Warm, natural, expressive Indian friend speaking Indian English at a comfortable conversational pace with genuine human warmth and encouragement',
+      'Warm, natural, expressive Indian female friend speaking Indian English at a comfortable conversational pace',
   },
 };
 
-const TTS_CACHE_VERSION = 'v8-live-all-langs-om';
+const TTS_CACHE_VERSION = 'v9-gemini-25-aoede-tts';
 
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {
@@ -782,50 +782,27 @@ app.post('/api/gemini/tts', async (req, res) => {
       spokenText: string,
       referenceMode: string
     ): Promise<{ data?: string; mimeType?: string; modelUsed: string; referenceMode: string }> => {
-      const requestConfig = {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: profile.voiceName },
+      const response = await ttsClient.models.generateContent({
+        model,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: spokenText,
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: profile.voiceName || 'Aoede' },
+            },
           },
         },
-      };
-
-      let response;
-      try {
-        response = await ttsClient.models.generateContent({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: spokenText,
-                  speechMetadata: { style: profile.style },
-                },
-              ],
-            },
-          ],
-          config: requestConfig,
-        });
-      } catch (styledErr) {
-        // Retry without speechMetadata in case the model/API version rejects extra Part fields
-        response = await ttsClient.models.generateContent({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: `Speak slowly, warmly, and gently like a caring close friend in ${profile.languageName} (${profile.style}):\n\n${spokenText}`,
-                },
-              ],
-            },
-          ],
-          config: requestConfig,
-        });
-        void styledErr;
-      }
+      });
 
       const part = response.candidates?.[0]?.content?.parts?.[0];
       return {
@@ -842,7 +819,32 @@ app.post('/api/gemini/tts', async (req, res) => {
       run: () => Promise<{ data?: string; mimeType?: string; modelUsed: string; referenceMode: string }>;
     }> = [];
 
-    // Primary: Dedicated Gemini 3.8 Neural TTS models (expressive, natural human prosody)
+    // Primary: Gemini 2.5 Preview TTS models with Aoede (warm, gentle Indian female voice)
+    if ((modelCooldownUntil.get('gemini-2.5-flash-preview-tts') || 0) <= now) {
+      attempts.push({
+        name: 'gemini-2.5-flash-preview-tts',
+        run: () =>
+          synthesizeStyled(
+            'gemini-2.5-flash-preview-tts',
+            liteText,
+            'gemini_25_flash_tts_aoede'
+          ),
+      });
+    }
+
+    if ((modelCooldownUntil.get('gemini-2.5-pro-preview-tts') || 0) <= now) {
+      attempts.push({
+        name: 'gemini-2.5-pro-preview-tts',
+        run: () =>
+          synthesizeStyled(
+            'gemini-2.5-pro-preview-tts',
+            liteText,
+            'gemini_25_pro_tts_aoede'
+          ),
+      });
+    }
+
+    // Secondary: Gemini 3.8 Neural TTS & Live fallbacks
     if ((modelCooldownUntil.get('gemini-3.8-flash-tts') || 0) <= now) {
       attempts.push({
         name: 'gemini-3.8-flash-tts',
@@ -867,7 +869,6 @@ app.post('/api/gemini/tts', async (req, res) => {
       });
     }
 
-    // Secondary fallback: Native-audio Gemini 3.8 Live conditioned on the user's attached human .wav sample
     if (hasSample && (modelCooldownUntil.get('gemini-3.8-live-ref') || 0) <= now) {
       attempts.push({
         name: 'gemini-3.8-live-ref',
