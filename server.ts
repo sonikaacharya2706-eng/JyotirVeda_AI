@@ -15,11 +15,15 @@ const __dirname = path.dirname(__filename);
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 
+function getGeminiApiKey(): string {
+  return (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+}
+
 let _aiClient: GoogleGenAI | null = null;
 function getAi(): GoogleGenAI {
   if (!_aiClient) {
     _aiClient = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY || '',
+      apiKey: getGeminiApiKey(),
     });
   }
   return _aiClient;
@@ -599,7 +603,10 @@ async function synthesizeWithGemini25Tts(
   profile: (typeof VOICE_PERSONA_PROFILES)[string]
 ): Promise<{ wavBase64: string; modelUsed: string; referenceMode: string }> {
   const ttsClient = getAi();
-  const apiKey = process.env.GEMINI_API_KEY || '';
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is missing or empty on the server environment.');
+  }
   const promptText = `Speak warmly, gently, and naturally like a caring Indian friend in ${profile.languageName}: ${spokenText}`;
   const candidateModels = [
     { model: 'gemini-2.5-flash-preview-tts', referenceMode: 'gemini_25_flash_tts_aoede' },
