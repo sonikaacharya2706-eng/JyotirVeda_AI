@@ -114,6 +114,14 @@ export default function App() {
     return generateDailyPanchanga(new Date(), profile.location, profile.latitude, profile.longitude);
   }, [profile.location, profile.latitude, profile.longitude]);
 
+  // Lightweight background prefetch for Today's Panchanga narration when day or language changes
+  useEffect(() => {
+    const lang = profile.language || 'en';
+    const textToSpeak = buildPanchangaSpokenText(todayPanchang, lang);
+    const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
+    audioNarration.prefetch(textToSpeak, speechCode);
+  }, [todayPanchang, profile.language]);
+
   const loadAllProfiles = useCallback(async () => {
     try {
       const roomDb = AppRoomDatabase.getInstance();
@@ -775,6 +783,28 @@ export default function App() {
         profile.isElderMode ? 'text-base sm:text-lg' : ''
       }`}
     >
+      {/* Top Sign-In Banner when user is not signed in */}
+      {(isGuestMode || profile.isLoggedIn === false) && (
+        <div className="bg-gradient-to-r from-amber-800 via-amber-700 to-orange-700 text-white px-4 py-2.5 border-b border-amber-500/40 shadow-xs">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-medium">
+              <Sparkles className="w-4 h-4 text-amber-200 shrink-0" />
+              <span>
+                Sign in / Log in to unlock personalized Tara Bala, Chandra Bala, and Daily Muhurta guidance
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleOpenAuthModal('signin')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-950 text-xs font-bold shadow-xs transition-colors shrink-0 self-start sm:self-center cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5 text-amber-700" />
+              <span>Sign In / Log In</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Navigation Header with Language Dropdown, GPS Auto-detect & Full Controls */}
       <Navbar
         activeTab={activeTab}
@@ -802,25 +832,6 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
-        {/* Subtle Non-Intrusive Guest Mode Banner */}
-        {isGuestMode && (
-          <div className="bg-amber-50/90 border border-amber-200 rounded-2xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
-            <div className="flex items-center gap-2.5 text-xs text-amber-950">
-              <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>
-                <strong>Daily Panchanga (Guest Mode)</strong> — Sign in with Google to personalize your Janma Rashi, Nakshatra, Tara Bala &amp; Chandra Bala.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleOneClickGoogleSignIn}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold shadow-2xs transition-colors shrink-0 self-start sm:self-center cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5 text-amber-700" />
-              <span>Sign in with Google to Personalize</span>
-            </button>
-          </div>
-        )}
         {/* Sacred Festival Morning Notification & Push Opt-in Banner */}
         {!dismissedAlertBanner && (activeFestivalAlerts.length > 0 || needsPushOptInPrompt) && (
           <div className="bg-gradient-to-r from-amber-950 via-stone-900 to-amber-950 text-amber-50 rounded-2xl p-4 sm:p-5 border border-amber-700/60 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">

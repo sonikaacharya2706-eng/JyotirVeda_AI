@@ -629,17 +629,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       (matched?.name && !matched.name.includes('(') ? matched.name : '') ||
       'Sonika Acharya';
 
-    // Compute precise Vedic birth coordinates, Moon Rashi, and Nakshatra (gracefully defaults blank birthTime to 06:00 or 12:00)
-    const { rashi, nakshatra, latitude, longitudeCoords, location, resolvedBirthTime } =
-      computeVedicBirthDetails(
-        birthDate,
-        birthTime,
-        birthPlace,
-        birthTimeFallbackMode
-      );
+    // Compute precise Vedic birth coordinates, Moon Rashi, Nakshatra, and Pada via /api/vedic/calculate-birth-chart
+    const localBirth = computeVedicBirthDetails(
+      birthDate,
+      birthTime,
+      birthPlace,
+      birthTimeFallbackMode
+    );
+    let rashi = localBirth.rashi;
+    let nakshatra = localBirth.nakshatra;
+    let pada = localBirth.pada;
+    const { latitude, longitudeCoords, location, resolvedBirthTime } = localBirth;
+
+    try {
+      const coords = lookupLocationCoordinates(birthPlace);
+      const res = await fetch('/api/vedic/calculate-birth-chart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          birthDate,
+          birthTime: resolvedBirthTime,
+          tzOffsetHours: coords.tzOffsetHours,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.rashi) rashi = data.rashi;
+        if (data?.nakshatra) nakshatra = data.nakshatra;
+        if (typeof data?.pada === 'number') pada = data.pada;
+      }
+    } catch {
+      // Use localBirth fallback
+    }
 
     if (matched) {
-      // Update with selected devotee name, occupation, precise birth coordinates, and select
       const updated: UserProfile = {
         ...matched,
         name: chosenDevoteeName,
@@ -651,14 +674,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         longitude: longitudeCoords || matched.longitude || 77.5946,
         rashi: rashi || matched.rashi,
         nakshatra: nakshatra || matched.nakshatra,
-        occupation,
-        role:
-          occupation === 'marriage'
-            ? 'marriage'
-            : occupation === 'business'
-            ? 'business'
-            : 'general',
+        pada: pada ?? matched.pada,
         isLoggedIn: true,
+        isGuestMode: false,
+        isOnboarded: true,
       };
       await onCreateProfile(updated);
       setFeedbackMsg(`${t('welcomeBack')} ${updated.name}`);
@@ -668,29 +687,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClose();
       }, 500);
     } else {
-      // If not yet registered, register and sign in seamlessly with the devotee name and precise birth details
       const newProfile: UserProfile = {
         id: `profile_${Date.now()}`,
         name: chosenDevoteeName,
         birthDate,
         birthTime: resolvedBirthTime,
         birthPlace: birthPlace.trim(),
-        occupation,
-        role:
-          occupation === 'marriage'
-            ? 'marriage'
-            : occupation === 'business'
-            ? 'business'
-            : 'general',
+        occupation: 'general' as OccupationType,
+        role: 'general',
         sampradaya: 'smartha',
         location: location || birthPlace.trim(),
         latitude,
         longitude: longitudeCoords,
         rashi,
         nakshatra,
+        pada,
         language,
-        isElderMode: occupation === 'elder',
         isLoggedIn: true,
+        isGuestMode: false,
         isOnboarded: true,
         createdAt: new Date().toISOString(),
       };
@@ -705,20 +719,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  // Register / Add Account with Devotee Name, Birth Date, Time of Birth, Place of Birth & Occupation
+  // Register / Add Account with Birth Date, Time of Birth & Place of Birth
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!birthDate || !birthPlace.trim()) return;
 
     setIsSubmitting(true);
-    const { rashi, nakshatra, latitude, longitudeCoords, location, resolvedBirthTime } =
-      computeVedicBirthDetails(
-        birthDate,
-        birthTime,
-        birthPlace,
-        birthTimeFallbackMode
-      );
-    const chosenDevoteeName = devoteeName.trim() || 'Sonika Acharya';
+    const localBirth = computeVedicBirthDetails(
+      birthDate,
+      birthTime,
+      birthPlace,
+      birthTimeFallbackMode
+    );
+    let rashi = localBirth.rashi;
+    let nakshatra = localBirth.nakshatra;
+    let pada = localBirth.pada;
+    const { latitude, longitudeCoords, location, resolvedBirthTime } = localBirth;
+
+    try {
+      const coords = lookupLocationCoordinates(birthPlace);
+      const res = await fetch('/api/vedic/calculate-birth-chart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          birthDate,
+          birthTime: resolvedBirthTime,
+          tzOffsetHours: coords.tzOffsetHours,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.rashi) rashi = data.rashi;
+        if (data?.nakshatra) nakshatra = data.nakshatra;
+        if (typeof data?.pada === 'number') pada = data.pada;
+      }
+    } catch {
+      // Use localBirth fallback
+    }
+
+    const chosenDevoteeName = devoteeName.trim() || 'Devotee';
 
     const newProfile: UserProfile = {
       id: `profile_${Date.now()}`,
@@ -726,22 +765,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       birthDate,
       birthTime: resolvedBirthTime,
       birthPlace: birthPlace.trim(),
-      occupation,
-      role:
-        occupation === 'marriage'
-          ? 'marriage'
-          : occupation === 'business'
-          ? 'business'
-          : 'general',
+      occupation: 'general' as OccupationType,
+      role: 'general',
       sampradaya: 'smartha',
       location: location || birthPlace.trim(),
       latitude,
       longitude: longitudeCoords,
       rashi,
       nakshatra,
+      pada,
       language,
-      isElderMode: occupation === 'elder',
       isLoggedIn: true,
+      isGuestMode: false,
       isOnboarded: true,
       createdAt: new Date().toISOString(),
     };
@@ -1010,7 +1045,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="border-t border-stone-200 w-full" />
           </div>
 
-          {/* Form: Devotee Name, Date of Birth, Time of Birth, Place of Birth, Occupation Dropdown */}
+          {/* Form: Date of Birth, Time of Birth, Place of Birth */}
           <form
             onSubmit={activeTab === 'signin' ? handleSignIn : handleRegister}
             className="space-y-4"
@@ -1022,22 +1057,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ? `${t('login')} (${t('birthDetailsLoginNote')})`
                   : t('enterDevoteeDetails')}
               </span>
-            </div>
-
-            {/* Devotee Name */}
-            <div>
-              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-amber-700" />
-                <span>{t('devoteeName')} *</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={devoteeName}
-                onChange={(e) => setDevoteeName(e.target.value)}
-                placeholder={t('devoteeNamePlaceholder')}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-amber-300 text-xs sm:text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-amber-500 bg-white shadow-2xs placeholder:text-stone-400"
-              />
             </div>
 
             {/* 1. Date of Birth */}
@@ -1087,26 +1106,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 placeholder={placePlaceholder}
                 language={language}
               />
-            </div>
-
-            {/* 4. Occupation Dropdown */}
-            <div>
-              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                <Briefcase className="w-3.5 h-3.5 text-amber-700" />
-                <span>{t('selectOccupation')} *</span>
-              </label>
-              <select
-                required
-                value={occupation}
-                onChange={(e) => setOccupation(e.target.value as OccupationType)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-amber-300 text-xs sm:text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-amber-500 bg-white shadow-2xs"
-              >
-                {OCCUPATION_OPTIONS.map((opt) => (
-                  <option key={opt.type} value={opt.type}>
-                    {getLocalizedOccupationTitle(opt.type, language)}
-                  </option>
-                ))}
-              </select>
             </div>
 
             {/* Live Vedic Birth Astrology Preview Card */}

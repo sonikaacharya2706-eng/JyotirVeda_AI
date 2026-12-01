@@ -435,11 +435,27 @@ class AudioNarrationService {
   }
 
   /**
-   * No-op placeholder: progressive /api/gemini/tts-stream starts warm human playback in ~1-2s
-   * directly on click and caches the completed WAV automatically without competing background calls.
+   * Lightweight background prefetch: warms up the first chunk in ttsWavCache via /api/gemini/tts
+   * so clicking Audio starts speaking almost instantaneously from cache.
    */
-  public prefetch(_text: string, _lang = 'en-IN'): void {
-    // Intentionally stream on-demand via /api/gemini/tts-stream for instant, glitch-free human voice
+  public prefetch(text: string, lang = 'en-IN'): void {
+    if (typeof window === 'undefined' || !text || !text.trim()) return;
+    const now = Date.now();
+    if (now - this.lastPrefetchAt < 1200) return;
+    this.lastPrefetchAt = now;
+
+    const chunks = this.splitIntoSpeechChunks(text);
+    if (chunks.length === 0) return;
+    const shortLang = lang.slice(0, 2).toLowerCase();
+    void this.fetchChunkTts(chunks[0], shortLang, 35000);
+  }
+
+  private startAmbienceForNarration(options: SpeakOptions): void {
+    if (options.withTanpura === true) {
+      this.startTanpuraDrone(0.035);
+    } else if (options.withOmSound !== false) {
+      this.startGentleOmSound(0.06);
+    }
   }
 
   /**
@@ -582,6 +598,7 @@ class AudioNarrationService {
           };
 
           if (isFirstChunk) {
+            this.startAmbienceForNarration(options);
             options.onStart?.();
           }
           source.start(0);
@@ -614,6 +631,7 @@ class AudioNarrationService {
 
         audio.onplay = () => {
           if (this.playbackToken === token && isFirstChunk) {
+            this.startAmbienceForNarration(options);
             options.onStart?.();
           }
         };
@@ -743,6 +761,7 @@ class AudioNarrationService {
         if (!started) {
           started = true;
           this.isSpeaking = true;
+          this.startAmbienceForNarration(options);
           options.onStart?.();
         }
       };
@@ -882,13 +901,6 @@ class AudioNarrationService {
     const targetLang = options.lang || 'en-IN';
     const shortLang = targetLang.slice(0, 2).toLowerCase();
     this.isSpeaking = true;
-
-    // Keep voice narration crystal-clear and human-forward; gentle mild Om sound runs softly underneath by default
-    if (options.withTanpura === true) {
-      this.startTanpuraDrone(0.035);
-    } else if (options.withOmSound !== false) {
-      this.startGentleOmSound(0.075);
-    }
 
     const runQueue = async () => {
       for (let i = 0; i < chunks.length; i++) {
