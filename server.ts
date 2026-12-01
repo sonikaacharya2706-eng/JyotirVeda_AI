@@ -599,6 +599,7 @@ async function synthesizeWithGemini25Tts(
   profile: (typeof VOICE_PERSONA_PROFILES)[string]
 ): Promise<{ wavBase64: string; modelUsed: string; referenceMode: string }> {
   const ttsClient = getAi();
+  const apiKey = process.env.GEMINI_API_KEY || '';
   const promptText = `Speak warmly, gently, and naturally like a caring Indian friend in ${profile.languageName}: ${spokenText}`;
   const candidateModels = [
     { model: 'gemini-2.5-flash-preview-tts', referenceMode: 'gemini_25_flash_tts_aoede' },
@@ -606,6 +607,43 @@ async function synthesizeWithGemini25Tts(
   ];
   const now = Date.now();
   const errorReasons: string[] = [];
+
+  const callRestTts = async (model: string, includeSpeechConfig: boolean) => {
+    const restUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const generationConfig: Record<string, unknown> = {
+      responseModalities: ['AUDIO'],
+    };
+    if (includeSpeechConfig) {
+      generationConfig.speechConfig = {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: 'Aoede' },
+        },
+      };
+    }
+    const restRes = await fetch(restUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: promptText }],
+          },
+        ],
+        generationConfig,
+      }),
+    });
+    const restText = await restRes.text();
+    if (!restRes.ok) {
+      throw new Error(`REST ${restRes.status}: ${restText}`);
+    }
+    const restJson = JSON.parse(restText) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
+      }>;
+    };
+    return restJson.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+  };
 
   for (const candidate of candidateModels) {
     if ((modelCooldownUntil.get(candidate.model) || 0) > now) continue;
@@ -639,7 +677,40 @@ async function synthesizeWithGemini25Tts(
       errorReasons.push(`${candidate.model}: Empty audio response`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      errorReasons.push(`${candidate.model}: ${msg}`);
+      if (msg.includes('speechConfig') && apiKey) {
+        try {
+          const restInline = await callRestTts(candidate.model, true);
+          if (restInline?.data) {
+            return {
+              wavBase64: ensureWavBase64(restInline.data, restInline.mimeType),
+              modelUsed: candidate.model,
+              referenceMode: `${candidate.referenceMode}_rest`,
+            };
+          }
+        } catch (restErr1: unknown) {
+          const restMsg1 = restErr1 instanceof Error ? restErr1.message : String(restErr1);
+          if (restMsg1.includes('speechConfig')) {
+            try {
+              const restInlineNoSpeech = await callRestTts(candidate.model, false);
+              if (restInlineNoSpeech?.data) {
+                return {
+                  wavBase64: ensureWavBase64(restInlineNoSpeech.data, restInlineNoSpeech.mimeType),
+                  modelUsed: candidate.model,
+                  referenceMode: `${candidate.referenceMode}_rest_audio`,
+                };
+              }
+            } catch (restErr2: unknown) {
+              errorReasons.push(
+                `${candidate.model} (REST fallback): ${restErr2 instanceof Error ? restErr2.message : String(restErr2)}`
+              );
+            }
+          } else {
+            errorReasons.push(`${candidate.model} (REST): ${restMsg1}`);
+          }
+        }
+      } else {
+        errorReasons.push(`${candidate.model}: ${msg}`);
+      }
       if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota')) {
         modelCooldownUntil.set(candidate.model, Date.now() + 5 * 60 * 1000);
       }
