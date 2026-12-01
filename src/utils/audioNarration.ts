@@ -498,24 +498,72 @@ class AudioNarrationService {
     if (this.playbackToken !== token) return false;
 
     const binary = atob(base64Wav);
-    const bytes = new Uint8Array(binary.length);
+    const rawBytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
+      rawBytes[i] = binary.charCodeAt(i);
+    }
+
+    // Ensure a 44-byte RIFF/WAV header (24kHz 16-bit mono PCM) if raw PCM bytes arrived without header
+    const hasRiffHeader =
+      rawBytes.length >= 12 &&
+      rawBytes[0] === 0x52 && // R
+      rawBytes[1] === 0x49 && // I
+      rawBytes[2] === 0x46 && // F
+      rawBytes[3] === 0x46;   // F
+
+    let bytes = rawBytes;
+    if (!hasRiffHeader) {
+      const pcmLen = rawBytes.length - (rawBytes.length % 2);
+      const wavBytes = new Uint8Array(44 + pcmLen);
+      const dv = new DataView(wavBytes.buffer);
+      const writeAscii = (offset: number, str: string) => {
+        for (let i = 0; i < str.length; i++) wavBytes[offset + i] = str.charCodeAt(i);
+      };
+      writeAscii(0, 'RIFF');
+      dv.setUint32(4, 36 + pcmLen, true);
+      writeAscii(8, 'WAVE');
+      writeAscii(12, 'fmt ');
+      dv.setUint32(16, 16, true);
+      dv.setUint16(20, 1, true); // PCM
+      dv.setUint16(22, 1, true); // Mono
+      dv.setUint32(24, 24000, true); // 24kHz
+      dv.setUint32(28, 48000, true); // 24000 * 2
+      dv.setUint16(32, 2, true);
+      dv.setUint16(34, 16, true);
+      writeAscii(36, 'data');
+      dv.setUint32(40, pcmLen, true);
+      wavBytes.set(rawBytes.subarray(0, pcmLen), 44);
+      bytes = wavBytes;
     }
 
     // Primary path: Web Audio API AudioBufferSourceNode on pre-unlocked AudioContext
-    // Always keep playbackRate at native 1.0 so human voice pitch & timbre remain 100% natural (never tape-warped)
+    // Always keep playbackRate at native 1.0 so human voice pitch & timbre remain 100% natural
     const ctx = this.ensureAudioContext();
     if (ctx) {
       try {
         if (ctx.state === 'suspended') {
           await ctx.resume();
         }
-        const arrayBuffer = bytes.buffer.slice(
-          bytes.byteOffset,
-          bytes.byteOffset + bytes.byteLength
-        );
-        const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+        let audioBuffer: AudioBuffer;
+        try {
+          const arrayBuffer = bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength
+          );
+          audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+        } catch (decodeErr) {
+          console.error('[AudioNarration] AudioContext.decodeAudioData failed, decoding as 24kHz 16-bit mono PCM:', decodeErr);
+          const pcmOffset = hasRiffHeader ? 44 : 0;
+          const pcmByteLen = Math.max(0, bytes.length - pcmOffset - ((bytes.length - pcmOffset) % 2));
+          const sampleCount = pcmByteLen / 2;
+          const floatSamples = new Float32Array(sampleCount);
+          const dv = new DataView(bytes.buffer, bytes.byteOffset + pcmOffset, pcmByteLen);
+          for (let i = 0; i < sampleCount; i++) {
+            floatSamples[i] = dv.getInt16(i * 2, true) / 32768;
+          }
+          audioBuffer = ctx.createBuffer(1, sampleCount, 24000);
+          audioBuffer.copyToChannel(floatSamples, 0);
+        }
         if (this.playbackToken !== token) return false;
 
         return await new Promise<boolean>((resolve) => {
@@ -538,8 +586,8 @@ class AudioNarrationService {
           }
           source.start(0);
         });
-      } catch {
-        // Fall through to HTMLAudioElement path
+      } catch (ctxErr) {
+        console.error('[AudioNarration] AudioContext playback error, falling back to HTMLAudioElement:', ctxErr);
       }
     }
 
@@ -576,15 +624,18 @@ class AudioNarrationService {
         };
 
         audio.onerror = () => {
+          console.error('[AudioNarration] HTMLAudioElement playback error:', audio.error);
           cleanup();
           resolve(false);
         };
 
-        audio.play().catch(() => {
+        audio.play().catch((playErr) => {
+          console.error('[AudioNarration] HTMLAudioElement play() rejected:', playErr);
           cleanup();
           resolve(false);
         });
-      } catch {
+      } catch (err) {
+        console.error('[AudioNarration] HTMLAudioElement setup error:', err);
         resolve(false);
       }
     });
