@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import WebSocket from 'ws';
 import * as Astronomy from 'astronomy-engine';
 
 dotenv.config({ quiet: true });
@@ -529,6 +530,158 @@ const EDGE_TTS_VOICES: Record<string, { primary: string; fallback?: string; rate
   sa: { primary: 'hi-IN-SwaraNeural', rate: '-8%' },
 };
 
+function escapeXmlText(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function generateEdgeSecMsGec(): string {
+  const TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+  const WIN_EPOCH = 11644473600;
+  let ticks = Date.now() / 1000 + WIN_EPOCH;
+  ticks -= ticks % 300;
+  ticks *= 1e7;
+  return crypto
+    .createHash('sha256')
+    .update(`${Math.round(ticks)}${TRUSTED_CLIENT_TOKEN}`, 'ascii')
+    .digest('hex')
+    .toUpperCase();
+}
+
+async function synthesizeEdgeViaWebSocket(
+  spokenText: string,
+  voiceName: string,
+  rate?: string
+): Promise<Buffer> {
+  const TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+  const requestId = crypto.randomUUID().replace(/-/g, '');
+  const secMsGec = generateEdgeSecMsGec();
+  const wsUrl =
+    `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1` +
+    `?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}` +
+    `&Sec-MS-GEC=${secMsGec}` +
+    `&Sec-MS-GEC-Version=1-130.0.2849.68` +
+    `&ConnectionId=${requestId}`;
+
+  return await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let settled = false;
+
+    const ws = new WebSocket(wsUrl, {
+      headers: {
+        Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0',
+      },
+    });
+
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
+      } catch {
+        /* ignore */
+      }
+      if (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      } else {
+        const combined = Buffer.concat(chunks);
+        if (combined.length === 0) {
+          reject(new Error(`Edge TTS returned empty audio for ${voiceName}`));
+        } else {
+          resolve(combined);
+        }
+      }
+    };
+
+    const timer = setTimeout(() => {
+      finish(new Error(`Edge TTS timed out for ${voiceName}`));
+    }, 25000);
+
+    ws.on('open', () => {
+      const timestamp = new Date().toUTCString();
+      const speechConfigMsg =
+        `X-Timestamp:${timestamp}\r\n` +
+        `Content-Type:application/json; charset=utf-8\r\n` +
+        `Path:speech.config\r\n\r\n` +
+        JSON.stringify({
+          context: {
+            synthesis: {
+              audio: {
+                metadataoptions: {
+                  sentenceBoundaryEnabled: 'false',
+                  wordBoundaryEnabled: 'false',
+                },
+                outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+              },
+            },
+          },
+        });
+      ws.send(speechConfigMsg);
+
+      const xmlLang = voiceName.slice(0, 5) || 'en-IN';
+      const rateAttr = rate || '+0%';
+      const ssml =
+        `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${xmlLang}'>` +
+        `<voice name='${voiceName}'><prosody pitch='+0Hz' rate='${rateAttr}' volume='+0%'>` +
+        `${escapeXmlText(spokenText)}` +
+        `</prosody></voice></speak>`;
+      const ssmlMsg =
+        `X-RequestId:${requestId}\r\n` +
+        `Content-Type:application/ssml+xml\r\n` +
+        `X-Timestamp:${timestamp}\r\n` +
+        `Path:ssml\r\n\r\n${ssml}`;
+      ws.send(ssmlMsg);
+    });
+
+    ws.on('message', (data: WebSocket.RawData, isBinary: boolean) => {
+      if (settled) return;
+      if (!isBinary) {
+        const text = data.toString();
+        if (text.includes('Path:turn.end')) {
+          finish();
+        }
+        return;
+      }
+      const buf = Buffer.isBuffer(data)
+        ? data
+        : Array.isArray(data)
+        ? Buffer.concat(data)
+        : Buffer.from(data);
+      if (buf.length < 2) return;
+      const headerLen = buf.readUInt16BE(0);
+      const headerEnd = 2 + headerLen;
+      if (headerEnd > buf.length) return;
+      const headerStr = buf.subarray(2, headerEnd).toString('utf8');
+      if (headerStr.includes('Path:audio')) {
+        const audioData = buf.subarray(headerEnd);
+        if (audioData.length > 0) {
+          chunks.push(audioData);
+        }
+      }
+    });
+
+    ws.on('error', (err) => finish(err));
+    ws.on('close', () => {
+      if (!settled) {
+        if (chunks.length > 0) {
+          finish();
+        } else {
+          finish(new Error(`Edge TTS WebSocket closed before audio received (${voiceName})`));
+        }
+      }
+    });
+  });
+}
+
 async function synthesizeWithEdgeTts(
   spokenText: string,
   shortCode: string
@@ -539,14 +692,6 @@ async function synthesizeWithEdgeTts(
   modelUsed: string;
   referenceMode: string;
 }> {
-  const edgePkg = 'msedge-tts';
-  const { MsEdgeTTS, OUTPUT_FORMAT } = (await import(edgePkg)) as {
-    MsEdgeTTS: new () => {
-      setMetadata: (voice: string, format: unknown) => Promise<void>;
-      toStream: (text: string, options?: { rate?: string }) => { audioStream: NodeJS.ReadableStream };
-    };
-    OUTPUT_FORMAT: { AUDIO_24KHZ_48KBITRATE_MONO_MP3: unknown };
-  };
   const voiceCfg = EDGE_TTS_VOICES[shortCode] || EDGE_TTS_VOICES.en;
   const candidateVoices = voiceCfg.fallback
     ? [voiceCfg.primary, voiceCfg.fallback]
@@ -555,29 +700,7 @@ async function synthesizeWithEdgeTts(
   let lastErr: unknown = null;
   for (const voiceName of candidateVoices) {
     try {
-      const tts = new MsEdgeTTS();
-      await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-      const { audioStream } = tts.toStream(
-        spokenText,
-        voiceCfg.rate ? { rate: voiceCfg.rate } : undefined
-      );
-
-      const mp3Buffer = await new Promise<Buffer>((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        audioStream.on('data', (chunk: Buffer | Uint8Array) => {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        });
-        audioStream.on('end', () => {
-          const combined = Buffer.concat(chunks);
-          if (combined.length === 0) {
-            reject(new Error(`Edge TTS returned empty stream for ${voiceName}`));
-          } else {
-            resolve(combined);
-          }
-        });
-        audioStream.on('error', (err: unknown) => reject(err));
-      });
-
+      const mp3Buffer = await synthesizeEdgeViaWebSocket(spokenText, voiceName, voiceCfg.rate);
       return {
         audioBase64: mp3Buffer.toString('base64'),
         mimeType: 'audio/mpeg',
