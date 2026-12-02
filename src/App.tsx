@@ -12,6 +12,7 @@ import { LocationSelectorModal } from './components/LocationSelectorModal';
 import { ShubhaMuhurtaFinder } from './components/ShubhaMuhurtaFinder';
 import { EventsManager } from './components/EventsManager';
 import { AstrologicalJournal } from './components/AstrologicalJournal';
+import { FEATURE_FLAGS } from './config/featureFlags';
 import { MuhurtaAdvisorModal } from './components/MuhurtaAdvisorModal';
 import { AIAssistantModal } from './components/AIAssistantModal';
 import { NeighboringTemplesModal } from './components/NeighboringTemplesModal';
@@ -40,9 +41,10 @@ import {
   isPushAlertsEnabled,
   TriggeredFestivalAlert,
 } from './utils/notificationService';
-import { Sparkles, Compass, ShieldCheck, Flame, BellRing, Bell, Check, X, LogIn } from 'lucide-react';
+import { Sparkles, BellRing, Bell, Check, X } from 'lucide-react';
 
 const GUEST_MODE_STORAGE_KEY = 'jyotirveda_guest_mode';
+const DARK_MODE_STORAGE_KEY = 'jyotirveda_dark_mode';
 
 const DEFAULT_PROFILE: UserProfile = {
   id: 'active_profile',
@@ -108,6 +110,22 @@ export default function App() {
 
   // Audio / Tanpura drone state
   const [isTanpuraActive, setIsTanpuraActive] = useState(false);
+
+  // Dark / Light mode state persisted in localStorage
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem(DARK_MODE_STORAGE_KEY) === 'true';
+  });
+
+  const handleToggleDarkMode = useCallback(() => {
+    setIsDarkMode((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(DARK_MODE_STORAGE_KEY, String(next));
+      }
+      return next;
+    });
+  }, []);
 
   // Today's Panchang memoized for AI assistant and quick views
   const todayPanchang = useMemo(() => {
@@ -525,10 +543,14 @@ export default function App() {
     }
   }, [loadAllProfiles]);
 
-  // Universally apply elder-mode to all fonts across the document
+  // Universally apply elder-mode and dark-mode across the document
   useEffect(() => {
     document.documentElement.classList.toggle('elder-mode', !!profile.isElderMode);
   }, [profile.isElderMode]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+  }, [isDarkMode]);
 
   // Register Service Worker (sw.js) and evaluate saved festival reminders for 1-day / 3-day prior alerts
   const [activeFestivalAlerts, setActiveFestivalAlerts] = useState<TriggeredFestivalAlert[]>([]);
@@ -771,42 +793,18 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen bg-stone-100/70 text-stone-900 font-sans flex flex-col selection:bg-amber-200 selection:text-amber-950 ${
+      className={`min-h-screen bg-stone-100/70 dark:bg-slate-950 text-stone-900 dark:text-slate-100 font-sans flex flex-col selection:bg-amber-200 selection:text-amber-950 ${
         profile.isElderMode ? 'text-base sm:text-lg' : ''
       }`}
     >
-      {/* Top Sign-In Banner when user is not signed in */}
-      {(isGuestMode || profile.isLoggedIn === false) && (
-        <div className="bg-gradient-to-r from-amber-800 via-amber-700 to-orange-700 text-white px-4 py-2.5 border-b border-amber-500/40 shadow-xs">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-medium">
-              <Sparkles className="w-4 h-4 text-amber-200 shrink-0" />
-              <span>
-                Sign in / Log in to unlock personalized Tara Bala, Chandra Bala, and Daily Muhurta guidance
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleOpenAuthModal('signin')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-950 text-xs font-bold shadow-xs transition-colors shrink-0 self-start sm:self-center cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5 text-amber-700" />
-              <span>Sign In / Log In</span>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Navigation Header with Language Dropdown, GPS Auto-detect & Full Controls */}
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         profile={profile}
-        isGuestMode={isGuestMode}
         allProfiles={allProfiles}
         onSelectProfile={handleSelectProfile}
         onOpenAuthModal={handleOpenAuthModal}
-        onOneClickGoogleSignIn={handleOneClickGoogleSignIn}
         onSignOut={handleSignOut}
         onUpdateLanguage={handleUpdateLanguage}
         onOpenLocationPicker={() => setIsLocationPickerOpen(true)}
@@ -819,11 +817,38 @@ export default function App() {
         isAudioPlaying={isTodayAudioPlaying}
         onToggleTanpura={handleToggleTanpura}
         isTanpuraActive={isTanpuraActive}
+        isDarkMode={isDarkMode}
+        onToggleDarkMode={handleToggleDarkMode}
         onOpenTranslationCorpus={() => setIsTranslationCorpusOpen(true)}
       />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        {/* Top Personalization Callout Card when user is not signed in */}
+        {(isGuestMode || profile.isLoggedIn === false) && (
+          <div className="bg-gradient-to-br from-amber-50 via-orange-50/70 to-stone-50 dark:from-slate-900 dark:via-amber-950/30 dark:to-slate-900 rounded-3xl p-5 sm:p-6 border border-amber-200/90 dark:border-amber-500/30 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-serif text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Personalize Tara Bala, Chandra Bala &amp; Daily Muhurta
+                </h2>
+                <p className="text-xs text-stone-600 dark:text-slate-300">
+                  Sign in with Google and add your birth details to compute your Janma Rashi, Nakshatra, Pada &amp; daily recommendations.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleOneClickGoogleSignIn}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-sm transition-colors shrink-0 self-start sm:self-center cursor-pointer"
+            >
+              Sign In with Google to Personalize
+            </button>
+          </div>
+        )}
         {/* Sacred Festival Morning Notification & Push Opt-in Banner */}
         {!dismissedAlertBanner && (activeFestivalAlerts.length > 0 || needsPushOptInPrompt) && (
           <div className="bg-gradient-to-r from-amber-950 via-stone-900 to-amber-950 text-amber-50 rounded-2xl p-4 sm:p-5 border border-amber-700/60 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -935,7 +960,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'journal' && (
+        {FEATURE_FLAGS.ENABLE_ASTROLOGICAL_JOURNAL && activeTab === 'journal' && (
           <AstrologicalJournal
             userRole={profile.role}
             profile={profile}

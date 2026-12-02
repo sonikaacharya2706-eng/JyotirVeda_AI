@@ -33,6 +33,7 @@ import {
   calculateRashiAndNakshatra,
   normalizeBirthTime,
   formatTo12Hour,
+  formatDateDDMMYYYY,
   getDaysInMonth,
 } from '../utils/panchangaEngine';
 import { ALL_INDIA_LOCATIONS, searchAllIndiaLocations } from '../utils/allIndiaLocationsData';
@@ -1061,9 +1062,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             {/* 1. Date of Birth */}
             <div>
-              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-amber-700" />
-                <span>{t('dateOfBirth')} *</span>
+              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1 flex items-center justify-between gap-1.5">
+                <span className="flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                  <span>{t('dateOfBirth')} *</span>
+                </span>
+                <span className="text-[11px] font-mono text-amber-800 normal-case">
+                  {birthDate ? formatDateDDMMYYYY(birthDate) : 'dd/mm/yyyy'}
+                </span>
               </label>
               <input
                 type="date"
@@ -1220,8 +1226,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             )}
                           </div>
                           <div className="text-[10px] text-stone-500 truncate">
-                            {p.birthDate ? `${p.birthDate} · ` : ''}
-                            {getLocalizedOccupationTitle(p.occupation, language)}
+                            {p.birthDate ? `${formatDateDDMMYYYY(p.birthDate)} · ` : ''}
+                            {p.birthPlace || p.location}
                           </div>
                         </div>
                       </button>

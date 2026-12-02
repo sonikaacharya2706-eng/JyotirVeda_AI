@@ -31,7 +31,7 @@ import {
   EventShubhaMuhurta,
   UserProfile,
 } from '../types/panchanga';
-import { getUpcomingEventMuhurtas } from '../utils/panchangaEngine';
+import { getUpcomingEventMuhurtas, formatDateDDMMYYYY } from '../utils/panchangaEngine';
 import {
   SupportedLanguage,
   getTranslation,
@@ -545,7 +545,7 @@ export const ShubhaMuhurtaFinder: React.FC<ShubhaMuhurtaFinderProps> = ({
                     <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-xs">
                       {getLocalizedVaraName(item.dayName, language)}
                     </span>
-                    <span className="text-xs font-bold text-slate-500">{item.dateStr}</span>
+                    <span className="text-xs font-bold text-slate-500">{formatDateDDMMYYYY(item.dateStr)}</span>
                   </div>
                   <div className="font-serif font-bold text-lg text-slate-900 mt-1">
                     {getLocalizedTithiName(item.tithi, language)} · {getLocalizedNakshatraName(item.nakshatra, language)}

@@ -21,6 +21,7 @@ import {
 import { EventReminder, UserRole } from '../types/panchanga';
 import { AppRoomDatabase } from '../db/room/AppDatabase';
 import { exportRemindersToPDF } from '../utils/pdfExport';
+import { formatDateDDMMYYYY } from '../utils/panchangaEngine';
 import {
   SupportedLanguage,
   getTranslation,
@@ -663,7 +664,7 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
                     <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 mt-1">
                       <span className="flex items-center gap-1 font-mono text-stone-700">
                         <Calendar className="w-3.5 h-3.5 text-amber-600" />
-                        {r.dateStr}
+                        {formatDateDDMMYYYY(r.dateStr)}
                       </span>
                       {r.tithiName && (
                         <>

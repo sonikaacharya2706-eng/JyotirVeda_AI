@@ -1,4 +1,5 @@
 import { EventReminder } from '../types/panchanga';
+import { formatDateDDMMYYYY } from './panchangaEngine';
 
 export interface TriggeredFestivalAlert {
   reminder: EventReminder;
@@ -157,7 +158,7 @@ export function buildFestivalNotificationMessage(
     ? ` — ${reminder.notes}`
     : ' — Prepare puja samagri & observe Sankalpa during Shubha Muhurta.';
 
-  const body = `Scheduled for ${reminder.dateStr}${tithiSegment}${notesSegment}`;
+  const body = `Scheduled for ${formatDateDDMMYYYY(reminder.dateStr)}${tithiSegment}${notesSegment}`;
   return { title, body };
 }
 

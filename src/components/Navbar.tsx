@@ -22,7 +22,11 @@ import {
   Users,
   Settings,
   Trash2,
+  Sun,
+  Moon,
+  MoreVertical,
 } from 'lucide-react';
+import { FEATURE_FLAGS } from '../config/featureFlags';
 import { UserProfile } from '../types/panchanga';
 import {
   SupportedLanguage,
@@ -55,6 +59,8 @@ interface NavbarProps {
   isAudioPlaying: boolean;
   onToggleTanpura: () => void;
   isTanpuraActive: boolean;
+  isDarkMode?: boolean;
+  onToggleDarkMode?: () => void;
   onOpenTranslationCorpus?: () => void;
 }
 
@@ -62,11 +68,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   setActiveTab,
   profile,
-  isGuestMode = false,
   allProfiles = [],
   onSelectProfile,
   onOpenAuthModal,
-  onOneClickGoogleSignIn,
   onSignOut,
   onDeleteProfile,
   onUpdateLanguage,
@@ -79,14 +83,19 @@ export const Navbar: React.FC<NavbarProps> = ({
   onExportPdf,
   onToggleTanpura,
   isTanpuraActive,
+  isDarkMode = false,
+  onToggleDarkMode,
   onOpenTranslationCorpus,
 }) => {
   const [showLanguageDropdown, setShowLanguageDropdown] = useState(false);
   const [dropdownCoords, setDropdownCoords] = useState<{ top: number; right: number } | null>(null);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [profileDropdownCoords, setProfileDropdownCoords] = useState<{ top: number; right: number } | null>(null);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [moreMenuCoords, setMoreMenuCoords] = useState<{ top: number; right: number } | null>(null);
   const langButtonRef = useRef<HTMLButtonElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   const t = (k: string) => getTranslation(profile.language, k);
 
@@ -115,11 +124,23 @@ export const Navbar: React.FC<NavbarProps> = ({
     }
   };
 
+  const updateMoreMenuPosition = () => {
+    if (moreButtonRef.current) {
+      const rect = moreButtonRef.current.getBoundingClientRect();
+      const rightOffset = Math.max(12, window.innerWidth - rect.right);
+      setMoreMenuCoords({
+        top: rect.bottom + 8,
+        right: rightOffset,
+      });
+    }
+  };
+
   const handleToggleLanguageDropdown = () => {
     if (!showLanguageDropdown) {
       updateDropdownPosition();
       setShowLanguageDropdown(true);
       setShowProfileDropdown(false);
+      setShowMoreMenu(false);
     } else {
       setShowLanguageDropdown(false);
     }
@@ -130,17 +151,30 @@ export const Navbar: React.FC<NavbarProps> = ({
       updateProfileDropdownPosition();
       setShowProfileDropdown(true);
       setShowLanguageDropdown(false);
+      setShowMoreMenu(false);
     } else {
       setShowProfileDropdown(false);
     }
   };
 
+  const handleToggleMoreMenu = () => {
+    if (!showMoreMenu) {
+      updateMoreMenuPosition();
+      setShowMoreMenu(true);
+      setShowLanguageDropdown(false);
+      setShowProfileDropdown(false);
+    } else {
+      setShowMoreMenu(false);
+    }
+  };
+
   // Re-calculate position when window resizes or scrolls so dropdown stays aligned
   useEffect(() => {
-    if (!showLanguageDropdown && !showProfileDropdown) return;
+    if (!showLanguageDropdown && !showProfileDropdown && !showMoreMenu) return;
     const handleReposition = () => {
       if (showLanguageDropdown) updateDropdownPosition();
       if (showProfileDropdown) updateProfileDropdownPosition();
+      if (showMoreMenu) updateMoreMenuPosition();
     };
     window.addEventListener('resize', handleReposition);
     window.addEventListener('scroll', handleReposition, true);
@@ -148,7 +182,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
     };
-  }, [showLanguageDropdown, showProfileDropdown]);
+  }, [showLanguageDropdown, showProfileDropdown, showMoreMenu]);
 
 
   return (
@@ -208,8 +242,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           </div>
 
-          {/* Desktop Controls Bar: Language, Temples, Elder Mode, PDF Export, Tanpura, Profile */}
+          {/* Controls Bar: Inline on wide desktop, grouped into More menu on mobile/tablet beside Profile Avatar */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="hidden lg:flex items-center gap-2 shrink-0">
             {/* Language Selector Dropdown - Floating & Unblocked */}
             <div className="relative shrink-0">
               <button
@@ -369,23 +404,148 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </button>
 
-            {/* One-Click Google Sign-In button if in Guest / Signed-Out mode */}
-            {(isGuestMode || profile.isLoggedIn === false) && (
+            {/* Compact Dark / Light Mode Toggle */}
+            {onToggleDarkMode && (
               <button
-                onClick={() => (onOneClickGoogleSignIn ? onOneClickGoogleSignIn() : onOpenAuthModal?.('signin'))}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-amber-50 text-slate-800 border border-amber-300 shadow-xs transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
-                title="Sign in with Google to Personalize"
+                onClick={onToggleDarkMode}
+                className={`p-2 rounded-xl text-xs font-medium border transition-all shrink-0 cursor-pointer ${
+                  isDarkMode
+                    ? 'bg-slate-800 text-amber-300 border-amber-500/40 hover:bg-slate-700'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+                title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                aria-label={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               >
-                <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                </svg>
-                <span className="hidden sm:inline">Sign in with Google</span>
-                <span className="sm:hidden">{t('signIn')}</span>
+                {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             )}
+            </div>
+
+            {/* Responsive More / Menu Dropdown beside Profile Avatar (for mobile & tablet) */}
+            <div className="relative lg:hidden shrink-0">
+              <button
+                ref={moreButtonRef}
+                onClick={handleToggleMoreMenu}
+                className="p-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-slate-800 transition-colors cursor-pointer"
+                title="Menu & Controls"
+                aria-haspopup="true"
+                aria-expanded={showMoreMenu}
+              >
+                <MoreVertical className="w-4 h-4 text-amber-800" />
+              </button>
+
+              {showMoreMenu && (
+                <>
+                  <div
+                    className="fixed inset-0 z-[9998] bg-black/15 backdrop-blur-[0.5px]"
+                    onClick={() => setShowMoreMenu(false)}
+                    aria-hidden="true"
+                  />
+                  <div
+                    style={{
+                      position: 'fixed',
+                      top: moreMenuCoords?.top ?? 68,
+                      right: moreMenuCoords?.right ?? 12,
+                    }}
+                    className="z-[9999] w-64 max-w-[calc(100vw-24px)] bg-white rounded-2xl shadow-2xl border-2 border-amber-400 py-2 animate-in fade-in zoom-in-95 divide-y divide-stone-100"
+                    role="menu"
+                    aria-label="Controls Menu"
+                  >
+                    {/* Language Picker */}
+                    <div className="px-3 py-2 space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
+                        <Globe className="w-3 h-3 text-amber-700" />
+                        <span>{t('selectLanguageTitle')}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {LANGUAGE_OPTIONS.map((lang) => (
+                          <button
+                            key={lang.code}
+                            onClick={() => {
+                              onUpdateLanguage(lang.code);
+                              setShowMoreMenu(false);
+                            }}
+                            className={`text-left px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors truncate ${
+                              profile.language === lang.code
+                                ? 'bg-amber-100 text-amber-950 font-bold border border-amber-300'
+                                : 'hover:bg-amber-50 text-slate-700'
+                            }`}
+                          >
+                            {lang.nativeName}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Quick Controls */}
+                    <div className="p-2 space-y-1">
+                      {onOpenNeighboringTemples && (
+                        <button
+                          onClick={() => {
+                            setShowMoreMenu(false);
+                            onOpenNeighboringTemples();
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-amber-50 flex items-center gap-2.5"
+                        >
+                          <Compass className="w-4 h-4 text-red-600" />
+                          <span>{t('temples')}</span>
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() => {
+                          setShowMoreMenu(false);
+                          onExportPdf();
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-amber-50 flex items-center gap-2.5"
+                      >
+                        <FileDown className="w-4 h-4 text-amber-700" />
+                        <span>{t('exportPDF')}</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          onToggleTanpura();
+                          setShowMoreMenu(false);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-amber-50 flex items-center justify-between"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          {isTanpuraActive ? <Volume2 className="w-4 h-4 text-amber-700" /> : <VolumeX className="w-4 h-4 text-stone-500" />}
+                          <span>{isTanpuraActive ? `${t('audio')} (On)` : `${t('audio')} / Tanpura`}</span>
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          onToggleElderMode();
+                          setShowMoreMenu(false);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-amber-50 flex items-center justify-between"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Eye className="w-4 h-4 text-amber-700" />
+                          <span>{profile.isElderMode ? t('elderModeActive') : t('enableElderMode')}</span>
+                        </span>
+                      </button>
+
+                      {onToggleDarkMode && (
+                        <button
+                          onClick={() => {
+                            onToggleDarkMode();
+                            setShowMoreMenu(false);
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-amber-50 flex items-center gap-2.5"
+                        >
+                          {isDarkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-slate-600" />}
+                          <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
 
             {/* Profile Avatar & Interactive Account Dropdown Anchor */}
             <div className="relative shrink-0">
@@ -661,17 +821,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>{t('eventsTab')}</span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('journal')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors shrink-0 ${
-              activeTab === 'journal'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>{t('journalTab')}</span>
-          </button>
+          {FEATURE_FLAGS.ENABLE_ASTROLOGICAL_JOURNAL && (
+            <button
+              onClick={() => setActiveTab('journal')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors shrink-0 ${
+                activeTab === 'journal'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>{t('journalTab')}</span>
+            </button>
+          )}
         </nav>
       </div>
     </header>

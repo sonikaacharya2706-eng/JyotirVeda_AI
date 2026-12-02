@@ -27,6 +27,7 @@ import {
   NeighboringTempleWithDistance,
 } from '../utils/neighboringTemples';
 import { UserProfile } from '../types/panchanga';
+import { formatDateDDMMYYYY } from '../utils/panchangaEngine';
 import {
   SupportedLanguage,
   getTranslation,
@@ -832,7 +833,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                                 Next Utsava: {activeSelectedTemple.upcomingFestivals[0].title}
                               </span>
                               <span className="font-mono text-[11px] text-amber-800">
-                                {activeSelectedTemple.upcomingFestivals[0].dateStr}
+                                {formatDateDDMMYYYY(activeSelectedTemple.upcomingFestivals[0].dateStr)}
                               </span>
                             </div>
                             <p className="text-[11px] text-stone-600">
@@ -995,7 +996,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3.5 h-3.5 text-amber-600" />
                             <span>
-                              Date: <strong>{event.dateStr}</strong> ({event.tithiDesc})
+                              Date: <strong>{formatDateDDMMYYYY(event.dateStr)}</strong> ({event.tithiDesc})
                             </span>
                           </span>
                           {FEATURE_FLAGS.ENABLE_GOOGLE_MAPS && (

@@ -1917,3 +1917,34 @@ export function getUdupiPanchangaExtras(params: {
     dravidaSolarDay,
   };
 }
+
+/**
+ * Formats any YYYY-MM-DD, ISO string, or Date into strict dd/mm/yyyy display format.
+ */
+export function formatDateDDMMYYYY(input?: string | Date | null): string {
+  if (!input) return '';
+  if (input instanceof Date) {
+    if (isNaN(input.getTime())) return '';
+    const dd = String(input.getDate()).padStart(2, '0');
+    const mm = String(input.getMonth() + 1).padStart(2, '0');
+    const yyyy = input.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  const trimmed = String(input).trim();
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[3].padStart(2, '0')}/${isoMatch[2].padStart(2, '0')}/${isoMatch[1]}`;
+  }
+  const dmyMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (dmyMatch) {
+    return `${dmyMatch[1].padStart(2, '0')}/${dmyMatch[2].padStart(2, '0')}/${dmyMatch[3]}`;
+  }
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    const dd = String(parsed.getDate()).padStart(2, '0');
+    const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+    const yyyy = parsed.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return trimmed;
+}

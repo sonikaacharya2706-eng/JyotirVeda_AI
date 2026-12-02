@@ -127,41 +127,7 @@ export const PersonalizedRecommendationsView: React.FC<PersonalizedRecommendatio
   };
 
   if (profile.isGuestMode || profile.isLoggedIn === false) {
-    return (
-      <div
-        onClick={() => onRequestSignIn?.()}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') onRequestSignIn?.();
-        }}
-        className="bg-gradient-to-br from-amber-50/70 via-orange-50/40 to-stone-50 rounded-3xl p-5 sm:p-6 border border-amber-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer hover:border-amber-400 transition-all group"
-      >
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shadow-xs shrink-0">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="font-serif text-base sm:text-lg font-bold text-slate-900">
-              Personalize Tara Bala, Chandra Bala &amp; Daily Muhurta
-            </h2>
-            <p className="text-xs text-stone-600">
-              Sign in with Google and add your birth details to compute your Janma Rashi, Nakshatra, Pada &amp; daily recommendations.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRequestSignIn?.();
-          }}
-          className="px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-600 group-hover:bg-amber-700 text-white shadow-sm transition-colors shrink-0 cursor-pointer"
-        >
-          Sign in with Google to Personalize
-        </button>
-      </div>
-    );
+    return null;
   }
 
   return (

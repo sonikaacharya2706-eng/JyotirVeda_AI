@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { PanchangaDay, UserProfile, EventReminder, UserRole } from '../types/panchanga';
+import { formatDateDDMMYYYY } from './panchangaEngine';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -249,7 +250,7 @@ export function exportMonthlyPanchangToPDF(
         doc.addPage();
         y = 20;
       }
-      doc.text(`• [${rem.dateStr}] ${rem.title} (${rem.category.toUpperCase()}) ${rem.notes ? '- ' + rem.notes.slice(0, 50) : ''}`, 16, y + 3);
+      doc.text(`• [${formatDateDDMMYYYY(rem.dateStr)}] ${rem.title} (${rem.category.toUpperCase()}) ${rem.notes ? '- ' + rem.notes.slice(0, 50) : ''}`, 16, y + 3);
       y += 5.5;
     });
   }
@@ -292,7 +293,7 @@ export function exportRemindersToPDF(
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.text(
-    `Role: ${(userRole || 'General').toUpperCase()} | Generated: ${new Date().toLocaleDateString()}`,
+    `Role: ${(userRole || 'General').toUpperCase()} | Generated: ${formatDateDDMMYYYY(new Date())}`,
     pageWidth / 2,
     17.5,
     { align: 'center' }
@@ -354,7 +355,7 @@ export function exportRemindersToPDF(
     }
 
     doc.setTextColor(20, 20, 20);
-    doc.text(rem.dateStr, 16, y + 3.5);
+    doc.text(formatDateDDMMYYYY(rem.dateStr), 16, y + 3.5);
 
     const catBadge = rem.category.replace('_', ' ').toUpperCase();
     doc.text(catBadge.slice(0, 14), 45, y + 3.5);

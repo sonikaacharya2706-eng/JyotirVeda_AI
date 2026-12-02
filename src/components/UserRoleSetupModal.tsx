@@ -11,6 +11,7 @@ import { TimePicker12Hour } from './TimePicker12Hour';
 import {
   calculateJanmaAstrologyFromBirthDetails,
   formatTo12Hour,
+  formatDateDDMMYYYY,
 } from '../utils/panchangaEngine';
 import { lookupLocationCoordinates } from './AuthModal';
 
@@ -176,9 +177,14 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
         <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-5">
           {/* 1. Date of Birth */}
           <div>
-            <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-amber-700" />
-              <span>{t('dateOfBirth')} *</span>
+            <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5 flex items-center justify-between gap-1.5">
+              <span className="flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                <span>{t('dateOfBirth')} *</span>
+              </span>
+              <span className="text-[11px] font-mono text-amber-800 normal-case">
+                {profile.birthDate ? formatDateDDMMYYYY(profile.birthDate) : 'dd/mm/yyyy'}
+              </span>
             </label>
             <input
               type="date"

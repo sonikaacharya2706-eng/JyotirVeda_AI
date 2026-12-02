@@ -67,7 +67,8 @@ import {
 import { audioNarration } from '../utils/audioNarration';
 import { buildPanchangaNarrationScript, buildPanchangaSpokenText } from '../utils/panchangaNarration';
 import { parseJsonResponse } from '../utils/safeApiJson';
-import { generateDailyPanchanga } from '../utils/panchangaEngine';
+import { generateDailyPanchanga, formatDateDDMMYYYY } from '../utils/panchangaEngine';
+import { FEATURE_FLAGS } from '../config/featureFlags';
 
 interface DailyPanchangaModalProps {
   day: PanchangaDay | null;
@@ -208,12 +209,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
   };
 
   const dateObj = new Date(day.dateStr);
-  const formattedDate = dateObj.toLocaleDateString(lang === 'kn' ? 'kn-IN' : 'en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  const formattedDate = formatDateDDMMYYYY(day.dateStr) || dateObj.toLocaleDateString('en-GB');
 
   const enrichedDay: PanchangaDay = (() => {
     if (day.gowriDay && day.horaSchedule && day.agniVasa) {
@@ -332,7 +328,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
 
       const bulletinText = [
         `JYOTIRVEDA VEDIC PANCHANGA (UDUPI SRI KRISHNA PANCHANGA)`,
-        `Date: ${enrichedDay.dateStr}`,
+        `Date: ${formatDateDDMMYYYY(enrichedDay.dateStr)}`,
         `Location: ${enrichedDay.location}`,
         `Tithi: ${enrichedDay.tithi.name} (${enrichedDay.tithi.paksha} Paksha) | Ends: ${enrichedDay.tithi.endTime}`,
         `Nakshatra: ${enrichedDay.nakshatra.name} (Pada ${enrichedDay.nakshatra.pada}) | Ends: ${enrichedDay.nakshatra.endTime}`,
@@ -979,15 +975,17 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
                       {lang === 'kn' ? 'ಜ್ಞಾಪನೆಗೆ ಸೇರಿಸಿ' : lang === 'hi' ? 'स्मरण में जोड़ें' : lang === 'ta' ? 'நினைவூட்டலில் சேர்க்க' : lang === 'te' ? 'రిమైండర్ జోడించండి' : lang === 'ml' ? 'ഓർമ്മപ്പെടുത്തൽ ചേർക്കുക' : lang === 'sa' ? 'स्मरणे योजयतु' : 'Add to Reminders'}
                     </span>
                   </button>
-                  <button
-                    onClick={() => onOpenJournal(day.dateStr, day.nakshatra.name, day.tithi.name)}
-                    className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <BookOpen className="w-4 h-4" />
-                    <span>
-                      {lang === 'kn' ? 'ದೈನಿಕ ಡೈರಿಯಲ್ಲಿ ದಾಖಲಿಸಿ' : lang === 'hi' ? 'दैनिक डायरी में लिखें' : lang === 'ta' ? 'தினசரி டைரியில் பதிவு செய்ய' : lang === 'te' ? 'డైరీలో నమోదు చేయండి' : lang === 'ml' ? 'ഡയറിയിൽ രേഖപ്പെടുത്തുക' : lang === 'sa' ? 'दैनन्दिनी-लेखनम्' : 'Reflect in AI Journal'}
-                    </span>
-                  </button>
+                  {FEATURE_FLAGS.ENABLE_ASTROLOGICAL_JOURNAL && (
+                    <button
+                      onClick={() => onOpenJournal(day.dateStr, day.nakshatra.name, day.tithi.name)}
+                      className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <BookOpen className="w-4 h-4" />
+                      <span>
+                        {lang === 'kn' ? 'ದೈನಿಕ ಡೈರಿಯಲ್ಲಿ ದಾಖಲಿಸಿ' : lang === 'hi' ? 'दैनिक डायरी में लिखें' : lang === 'ta' ? 'தினசரி டைரியில் பதிவு செய்ய' : lang === 'te' ? 'డైరీలో నమోదు చేయండి' : lang === 'ml' ? 'ഡയറിയിൽ രേഖപ്പെടുത്തുക' : lang === 'sa' ? 'दैनन्दिनी-लेखनम्' : 'Reflect in AI Journal'}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
             );
