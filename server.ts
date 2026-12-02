@@ -541,13 +541,14 @@ function escapeXmlText(str: string): string {
 
 function generateEdgeSecMsGec(): string {
   const TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
-  const WIN_EPOCH = 11644473600;
-  let ticks = Date.now() / 1000 + WIN_EPOCH;
-  ticks -= ticks % 300;
-  ticks *= 1e7;
+  const WIN_EPOCH = 11644473600n;
+  const unixSec = BigInt(Math.floor(Date.now() / 1000));
+  let ticks = unixSec + WIN_EPOCH;
+  ticks -= ticks % 300n;
+  const ticks100ns = ticks * 10000000n;
   return crypto
     .createHash('sha256')
-    .update(`${Math.round(ticks)}${TRUSTED_CLIENT_TOKEN}`, 'ascii')
+    .update(`${ticks100ns.toString()}${TRUSTED_CLIENT_TOKEN}`, 'ascii')
     .digest('hex')
     .toUpperCase();
 }
@@ -559,12 +560,13 @@ async function synthesizeEdgeViaWebSocket(
 ): Promise<Buffer> {
   const TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
   const requestId = crypto.randomUUID().replace(/-/g, '');
+  const muid = crypto.randomBytes(16).toString('hex').toUpperCase();
   const secMsGec = generateEdgeSecMsGec();
   const wsUrl =
     `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1` +
     `?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}` +
     `&Sec-MS-GEC=${secMsGec}` +
-    `&Sec-MS-GEC-Version=1-130.0.2849.68` +
+    `&Sec-MS-GEC-Version=1-131.0.2903.51` +
     `&ConnectionId=${requestId}`;
 
   return await new Promise<Buffer>((resolve, reject) => {
@@ -573,9 +575,14 @@ async function synthesizeEdgeViaWebSocket(
 
     const ws = new WebSocket(wsUrl, {
       headers: {
+        Pragma: 'no-cache',
+        'Cache-Control': 'no-cache',
         Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+        Cookie: `muid=${muid};`,
+        'Accept-Encoding': 'gzip, deflate, br',
+        'Accept-Language': 'en-US,en;q=0.9',
         'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
       },
     });
 
@@ -932,6 +939,103 @@ async function synthesizeWithGemini25Tts(
   throw new Error(errorReasons.join(' | ') || 'No audio generated from Gemini 2.5 TTS');
 }
 
+const GOOGLE_TTS_LANG_MAP: Record<string, string> = {
+  en: 'en',
+  kn: 'kn',
+  ml: 'ml',
+  te: 'te',
+  ta: 'ta',
+  hi: 'hi',
+  sa: 'hi',
+};
+
+function splitTtsShortChunks(text: string, maxLen = 175): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+  const sentences = clean.split(/(?<=[.!?।॥,])\s+/).filter(Boolean);
+  const chunks: string[] = [];
+  let buf = '';
+  for (const s of sentences) {
+    if ((buf ? `${buf} ${s}` : s).length <= maxLen) {
+      buf = buf ? `${buf} ${s}` : s;
+    } else {
+      if (buf) chunks.push(buf);
+      if (s.length <= maxLen) {
+        buf = s;
+      } else {
+        const words = s.split(' ');
+        let wBuf = '';
+        for (const w of words) {
+          if ((wBuf ? `${wBuf} ${w}` : w).length <= maxLen) {
+            wBuf = wBuf ? `${wBuf} ${w}` : w;
+          } else {
+            if (wBuf) chunks.push(wBuf);
+            wBuf = w.slice(0, maxLen);
+          }
+        }
+        buf = wBuf;
+      }
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+async function synthesizeWithGoogleTranslateTts(
+  spokenText: string,
+  shortCode: string
+): Promise<{
+  audioBase64: string;
+  mimeType: string;
+  voiceName: string;
+  modelUsed: string;
+  referenceMode: string;
+}> {
+  const tl = GOOGLE_TTS_LANG_MAP[shortCode] || 'en';
+  const chunks = splitTtsShortChunks(spokenText, 175);
+  const mp3Parts: Buffer[] = [];
+  for (const chunk of chunks) {
+    const url =
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}` +
+      `&q=${encodeURIComponent(chunk)}`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+    });
+    if (!res.ok) {
+      const altUrl =
+        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}` +
+        `&q=${encodeURIComponent(chunk)}`;
+      const altRes = await fetch(altUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        },
+      });
+      if (!altRes.ok) {
+        throw new Error(`Google HTTP TTS failed: ${altRes.status}`);
+      }
+      mp3Parts.push(Buffer.from(await altRes.arrayBuffer()));
+    } else {
+      mp3Parts.push(Buffer.from(await res.arrayBuffer()));
+    }
+  }
+  const combined = Buffer.concat(mp3Parts);
+  if (combined.length === 0) {
+    throw new Error('Google HTTP TTS returned empty audio');
+  }
+  return {
+    audioBase64: combined.toString('base64'),
+    mimeType: 'audio/mpeg',
+    voiceName: `google-neural-${tl}`,
+    modelUsed: 'google-translate-tts',
+    referenceMode: `google_http_tts_${shortCode}`,
+  };
+}
+
 async function synthesizeMultilingualTts(
   spokenText: string,
   shortCode: string,
@@ -963,14 +1067,25 @@ async function synthesizeMultilingualTts(
     } catch (geminiErr: unknown) {
       const msg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
       console.warn('[TTS] Gemini TTS unavailable/rate-limited, switching to Edge Neural Indian TTS:', msg);
-      if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota')) {
+      if (
+        msg.includes('429') ||
+        msg.includes('RESOURCE_EXHAUSTED') ||
+        msg.includes('quota') ||
+        msg.includes('API_KEY_INVALID')
+      ) {
         modelCooldownUntil.set('gemini-2.5-flash-preview-tts', Date.now() + 15 * 60 * 1000);
         modelCooldownUntil.set('gemini-2.5-pro-preview-tts', Date.now() + 15 * 60 * 1000);
       }
     }
   }
 
-  return await synthesizeWithEdgeTts(spokenText, shortCode);
+  try {
+    return await synthesizeWithEdgeTts(spokenText, shortCode);
+  } catch (edgeErr: unknown) {
+    const edgeMsg = edgeErr instanceof Error ? edgeErr.message : String(edgeErr);
+    console.warn('[TTS] Edge TTS unavailable, falling back to multilingual HTTP TTS:', edgeMsg);
+    return await synthesizeWithGoogleTranslateTts(spokenText, shortCode);
+  }
 }
 
 function getDiskCacheHit(hashKey: string, shortCode: string, profile: (typeof VOICE_PERSONA_PROFILES)[string]) {
