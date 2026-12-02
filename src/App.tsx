@@ -114,14 +114,6 @@ export default function App() {
     return generateDailyPanchanga(new Date(), profile.location, profile.latitude, profile.longitude);
   }, [profile.location, profile.latitude, profile.longitude]);
 
-  // Lightweight background prefetch for Today's Panchanga narration when day or language changes
-  useEffect(() => {
-    const lang = profile.language || 'en';
-    const textToSpeak = buildPanchangaSpokenText(todayPanchang, lang);
-    const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
-    audioNarration.prefetch(textToSpeak, speechCode);
-  }, [todayPanchang, profile.language]);
-
   const loadAllProfiles = useCallback(async () => {
     try {
       const roomDb = AppRoomDatabase.getInstance();

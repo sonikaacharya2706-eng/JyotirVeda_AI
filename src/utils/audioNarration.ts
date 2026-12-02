@@ -26,6 +26,11 @@ interface SpeakOptions {
   onError?: () => void;
 }
 
+interface TtsAudioPayload {
+  audioBase64: string;
+  mimeType: string;
+}
+
 class AudioNarrationService {
   private audioCtx: AudioContext | null = null;
   private tanpuraNodes: {
@@ -44,9 +49,8 @@ class AudioNarrationService {
   private activeStreamNodes: AudioBufferSourceNode[] = [];
   private activeStreamAbort: AbortController | null = null;
   private currentAudioEl: HTMLAudioElement | null = null;
-  private ttsWavCache: Map<string, string> = new Map();
-  private inFlightTts: Map<string, Promise<string | null>> = new Map();
-  private lastPrefetchAt = 0;
+  private ttsWavCache: Map<string, TtsAudioPayload> = new Map();
+  private inFlightTts: Map<string, Promise<TtsAudioPayload | null>> = new Map();
   private playbackToken = 0;
   private isSpeaking = false;
   private isTanpuraActive = false;
@@ -364,7 +368,7 @@ class AudioNarrationService {
     chunk: string,
     shortLang: string,
     timeoutMs = 26000
-  ): Promise<string | null> {
+  ): Promise<TtsAudioPayload | null> {
     const key = this.getCacheKey(shortLang, chunk);
     const cached = this.ttsWavCache.get(key);
     if (cached) return Promise.resolve(cached);
@@ -393,14 +397,14 @@ class AudioNarrationService {
       .then(async (res) => {
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok) {
-          console.error('[AudioNarration] Gemini TTS request failed', {
+          console.error('[AudioNarration] TTS request failed', {
             status: res.status,
             response: await res.text(),
           });
           return null;
         }
         if (!contentType.toLowerCase().includes('application/json')) {
-          console.error('[AudioNarration] Gemini TTS returned a non-JSON response', {
+          console.error('[AudioNarration] TTS returned a non-JSON response', {
             contentType,
           });
           return null;
@@ -408,20 +412,22 @@ class AudioNarrationService {
         const data = await res.json();
         const audioBase64 = typeof data?.audioBase64 === 'string' ? data.audioBase64 : null;
         if (!audioBase64) {
-          console.error('[AudioNarration] Gemini TTS returned no audio', data?.error || data);
+          console.error('[AudioNarration] TTS returned no audio', data?.error || data);
           return null;
         }
+        const mimeType = typeof data?.mimeType === 'string' && data.mimeType ? data.mimeType : 'audio/wav';
+        const payload: TtsAudioPayload = { audioBase64, mimeType };
 
         if (this.ttsWavCache.size >= 40) {
           const oldestKey = this.ttsWavCache.keys().next().value;
           if (oldestKey) this.ttsWavCache.delete(oldestKey);
         }
-        this.ttsWavCache.set(key, audioBase64);
-        return audioBase64;
+        this.ttsWavCache.set(key, payload);
+        return payload;
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) {
-          console.error('[AudioNarration] Gemini TTS request could not reach the server', err);
+          console.error('[AudioNarration] TTS request could not reach the server', err);
         }
         return null;
       })
@@ -435,19 +441,10 @@ class AudioNarrationService {
   }
 
   /**
-   * Lightweight background prefetch: warms up the first chunk in ttsWavCache via /api/gemini/tts
-   * so clicking Audio starts speaking almost instantaneously from cache.
+   * Disabled no-op: zero TTS API requests are made until the user explicitly clicks an Audio button.
    */
-  public prefetch(text: string, lang = 'en-IN'): void {
-    if (typeof window === 'undefined' || !text || !text.trim()) return;
-    const now = Date.now();
-    if (now - this.lastPrefetchAt < 1200) return;
-    this.lastPrefetchAt = now;
-
-    const chunks = this.splitIntoSpeechChunks(text);
-    if (chunks.length === 0) return;
-    const shortLang = lang.slice(0, 2).toLowerCase();
-    void this.fetchChunkTts(chunks[0], shortLang, 35000);
+  public prefetch(_text: string, _lang = 'en-IN'): void {
+    // Intentionally disabled to preserve free-tier TTS quota
   }
 
   private startAmbienceForNarration(options: SpeakOptions): void {
@@ -502,24 +499,32 @@ class AudioNarrationService {
   }
 
   /**
-   * Decodes and plays a base64 WAV via the unlocked shared AudioContext (100% autoplay-safe),
+   * Decodes and plays a base64 audio payload (WAV/MP3/PCM) via the unlocked shared AudioContext,
    * falling back to HTMLAudioElement if Web Audio decoding is unavailable.
    */
   private async playWavBase64Promise(
-    base64Wav: string,
+    base64Audio: string,
     options: SpeakOptions,
     token: number,
-    isFirstChunk: boolean
+    isFirstChunk: boolean,
+    mimeType = 'audio/wav'
   ): Promise<boolean> {
     if (this.playbackToken !== token) return false;
 
-    const binary = atob(base64Wav);
+    const binary = atob(base64Audio);
     const rawBytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
       rawBytes[i] = binary.charCodeAt(i);
     }
 
-    // Ensure a 44-byte RIFF/WAV header (24kHz 16-bit mono PCM) if raw PCM bytes arrived without header
+    const isMp3Mime = /mpeg|mp3/i.test(mimeType);
+    const hasId3OrMp3Sync =
+      rawBytes.length >= 3 &&
+      ((rawBytes[0] === 0x49 && rawBytes[1] === 0x44 && rawBytes[2] === 0x33) ||
+        (rawBytes[0] === 0xff && (rawBytes[1] & 0xe0) === 0xe0));
+    const isMp3 = isMp3Mime || hasId3OrMp3Sync;
+
+    // Ensure a 44-byte RIFF/WAV header (24kHz 16-bit mono PCM) only if raw PCM arrived without header
     const hasRiffHeader =
       rawBytes.length >= 12 &&
       rawBytes[0] === 0x52 && // R
@@ -528,7 +533,7 @@ class AudioNarrationService {
       rawBytes[3] === 0x46;   // F
 
     let bytes = rawBytes;
-    if (!hasRiffHeader) {
+    if (!isMp3 && !hasRiffHeader) {
       const pcmLen = rawBytes.length - (rawBytes.length % 2);
       const wavBytes = new Uint8Array(44 + pcmLen);
       const dv = new DataView(wavBytes.buffer);
@@ -552,6 +557,8 @@ class AudioNarrationService {
       bytes = wavBytes;
     }
 
+    const effectiveMime = isMp3 ? 'audio/mpeg' : 'audio/wav';
+
     // Primary path: Web Audio API AudioBufferSourceNode on pre-unlocked AudioContext
     // Always keep playbackRate at native 1.0 so human voice pitch & timbre remain 100% natural
     const ctx = this.ensureAudioContext();
@@ -568,6 +575,9 @@ class AudioNarrationService {
           );
           audioBuffer = await ctx.decodeAudioData(arrayBuffer);
         } catch (decodeErr) {
+          if (isMp3) {
+            throw decodeErr;
+          }
           console.error('[AudioNarration] AudioContext.decodeAudioData failed, decoding as 24kHz 16-bit mono PCM:', decodeErr);
           const pcmOffset = hasRiffHeader ? 44 : 0;
           const pcmByteLen = Math.max(0, bytes.length - pcmOffset - ((bytes.length - pcmOffset) % 2));
@@ -611,7 +621,7 @@ class AudioNarrationService {
     // Secondary path: HTMLAudioElement (preservesPitch enabled natively)
     return await new Promise<boolean>((resolve) => {
       try {
-        const blob = new Blob([bytes], { type: 'audio/wav' });
+        const blob = new Blob([bytes], { type: effectiveMime });
         const objectUrl = URL.createObjectURL(blob);
         const audio = new Audio(objectUrl);
         audio.playbackRate = 1.0;
@@ -766,18 +776,27 @@ class AudioNarrationService {
         }
       };
 
+      let directAudioPayload = null as TtsAudioPayload | null;
+
       const processLine = (line: string) => {
         const trimmed = line.trim();
         if (!trimmed) return;
         try {
           const parsed = JSON.parse(trimmed) as {
             pcm24k?: string;
+            audioBase64?: string;
+            mimeType?: string;
             sampleRate?: number;
             error?: string;
             done?: boolean;
           };
           if (parsed.pcm24k) {
             schedulePcm24kChunk(parsed.pcm24k, parsed.sampleRate || 24000);
+          } else if (parsed.audioBase64) {
+            directAudioPayload = {
+              audioBase64: parsed.audioBase64,
+              mimeType: parsed.mimeType || 'audio/mpeg',
+            };
           }
           if (parsed.error) {
             streamError = parsed.error;
@@ -800,6 +819,18 @@ class AudioNarrationService {
       }
       if (lineBuffer.trim()) {
         processLine(lineBuffer);
+      }
+
+      if (directAudioPayload && !receivedAnyAudio && this.playbackToken === token) {
+        const cacheKey = this.getCacheKey(shortLang, text);
+        this.ttsWavCache.set(cacheKey, directAudioPayload);
+        return await this.playWavBase64Promise(
+          directAudioPayload.audioBase64,
+          options,
+          token,
+          true,
+          directAudioPayload.mimeType
+        );
       }
 
       if (!receivedAnyAudio || this.playbackToken !== token) {
@@ -849,7 +880,7 @@ class AudioNarrationService {
             const oldestKey = this.ttsWavCache.keys().next().value;
             if (oldestKey) this.ttsWavCache.delete(oldestKey);
           }
-          this.ttsWavCache.set(cacheKey, wavB64);
+          this.ttsWavCache.set(cacheKey, { audioBase64: wavB64, mimeType: 'audio/wav' });
         }
       } catch {
         /* ignore local cache encoding issues */
@@ -908,20 +939,32 @@ class AudioNarrationService {
 
         const chunk = chunks[i];
         const key = this.getCacheKey(shortLang, chunk);
-        const cachedWav = this.ttsWavCache.get(key);
+        const cachedAudio = this.ttsWavCache.get(key);
 
-        if (cachedWav) {
-          const played = await this.playWavBase64Promise(cachedWav, options, token, i === 0);
+        if (cachedAudio) {
+          const played = await this.playWavBase64Promise(
+            cachedAudio.audioBase64,
+            options,
+            token,
+            i === 0,
+            cachedAudio.mimeType
+          );
           if (this.playbackToken !== token) return;
           if (played) continue;
         }
 
-        // Primary path: Gemini TTS (/api/gemini/tts -> gemini-2.5-flash-preview-tts / Aoede)
-        const wavBase64 = await this.fetchChunkTts(chunk, shortLang, 45000);
+        // Primary path: Gemini TTS / Edge Neural TTS (/api/gemini/tts)
+        const ttsPayload = await this.fetchChunkTts(chunk, shortLang, 45000);
         if (this.playbackToken !== token) return;
 
-        if (wavBase64) {
-          const played = await this.playWavBase64Promise(wavBase64, options, token, i === 0);
+        if (ttsPayload) {
+          const played = await this.playWavBase64Promise(
+            ttsPayload.audioBase64,
+            options,
+            token,
+            i === 0,
+            ttsPayload.mimeType
+          );
           if (this.playbackToken !== token) return;
           if (played) continue;
         }

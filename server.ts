@@ -509,8 +509,89 @@ try {
 
 const ttsServerCache = new Map<
   string,
-  { audioBase64: string; voiceName: string; sampleAsset: string | null; modelUsed: string; referenceMode: string }
+  {
+    audioBase64: string;
+    mimeType: string;
+    voiceName: string;
+    sampleAsset: string | null;
+    modelUsed: string;
+    referenceMode: string;
+  }
 >();
+
+const EDGE_TTS_VOICES: Record<string, { primary: string; fallback?: string; rate?: string }> = {
+  en: { primary: 'en-IN-NeerjaExpressiveNeural', fallback: 'en-IN-NeerjaNeural' },
+  kn: { primary: 'kn-IN-SapnaNeural' },
+  ml: { primary: 'ml-IN-SobhanaNeural' },
+  te: { primary: 'te-IN-ShrutiNeural' },
+  ta: { primary: 'ta-IN-PallaviNeural' },
+  hi: { primary: 'hi-IN-SwaraNeural' },
+  sa: { primary: 'hi-IN-SwaraNeural', rate: '-8%' },
+};
+
+async function synthesizeWithEdgeTts(
+  spokenText: string,
+  shortCode: string
+): Promise<{
+  audioBase64: string;
+  mimeType: string;
+  voiceName: string;
+  modelUsed: string;
+  referenceMode: string;
+}> {
+  const edgePkg = 'msedge-tts';
+  const { MsEdgeTTS, OUTPUT_FORMAT } = (await import(edgePkg)) as {
+    MsEdgeTTS: new () => {
+      setMetadata: (voice: string, format: unknown) => Promise<void>;
+      toStream: (text: string, options?: { rate?: string }) => { audioStream: NodeJS.ReadableStream };
+    };
+    OUTPUT_FORMAT: { AUDIO_24KHZ_48KBITRATE_MONO_MP3: unknown };
+  };
+  const voiceCfg = EDGE_TTS_VOICES[shortCode] || EDGE_TTS_VOICES.en;
+  const candidateVoices = voiceCfg.fallback
+    ? [voiceCfg.primary, voiceCfg.fallback]
+    : [voiceCfg.primary];
+
+  let lastErr: unknown = null;
+  for (const voiceName of candidateVoices) {
+    try {
+      const tts = new MsEdgeTTS();
+      await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      const { audioStream } = tts.toStream(
+        spokenText,
+        voiceCfg.rate ? { rate: voiceCfg.rate } : undefined
+      );
+
+      const mp3Buffer = await new Promise<Buffer>((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        audioStream.on('data', (chunk: Buffer | Uint8Array) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        audioStream.on('end', () => {
+          const combined = Buffer.concat(chunks);
+          if (combined.length === 0) {
+            reject(new Error(`Edge TTS returned empty stream for ${voiceName}`));
+          } else {
+            resolve(combined);
+          }
+        });
+        audioStream.on('error', (err: unknown) => reject(err));
+      });
+
+      return {
+        audioBase64: mp3Buffer.toString('base64'),
+        mimeType: 'audio/mpeg',
+        voiceName,
+        modelUsed: 'msedge-tts',
+        referenceMode: `edge_neural_${shortCode}`,
+      };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr || 'Edge TTS synthesis failed'));
+}
 
 // Load up to 6.0 seconds of active human speech (trimming leading silence) from the uploaded .wav
 // samples in public/assets/voice-samples/ as clean 16kHz mono 16-bit LE PCM so Gemini Live hears the
@@ -718,8 +799,9 @@ async function synthesizeWithGemini25Tts(
       } else {
         errorReasons.push(`${candidate.model}: ${msg}`);
       }
-      if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota')) {
-        modelCooldownUntil.set(candidate.model, Date.now() + 5 * 60 * 1000);
+      const joined = errorReasons[errorReasons.length - 1] || msg;
+      if (joined.includes('429') || joined.includes('RESOURCE_EXHAUSTED') || joined.includes('quota')) {
+        modelCooldownUntil.set(candidate.model, Date.now() + 15 * 60 * 1000);
       }
     }
   }
@@ -727,7 +809,104 @@ async function synthesizeWithGemini25Tts(
   throw new Error(errorReasons.join(' | ') || 'No audio generated from Gemini 2.5 TTS');
 }
 
-// Neural Human-Like Multilingual TTS Endpoint (Voice Design + Live Audio calibrated from uploaded human .wav samples)
+async function synthesizeMultilingualTts(
+  spokenText: string,
+  shortCode: string,
+  profile: (typeof VOICE_PERSONA_PROFILES)[string]
+): Promise<{
+  audioBase64: string;
+  mimeType: string;
+  voiceName: string;
+  modelUsed: string;
+  referenceMode: string;
+}> {
+  const now = Date.now();
+  const hasGeminiKey = Boolean(getGeminiApiKey());
+  const geminiAvailable =
+    hasGeminiKey &&
+    ((modelCooldownUntil.get('gemini-2.5-flash-preview-tts') || 0) <= now ||
+      (modelCooldownUntil.get('gemini-2.5-pro-preview-tts') || 0) <= now);
+
+  if (geminiAvailable) {
+    try {
+      const geminiResult = await synthesizeWithGemini25Tts(spokenText, profile);
+      return {
+        audioBase64: geminiResult.wavBase64,
+        mimeType: 'audio/wav',
+        voiceName: profile.voiceName || 'Aoede',
+        modelUsed: geminiResult.modelUsed,
+        referenceMode: geminiResult.referenceMode,
+      };
+    } catch (geminiErr: unknown) {
+      const msg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
+      console.warn('[TTS] Gemini TTS unavailable/rate-limited, switching to Edge Neural Indian TTS:', msg);
+      if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota')) {
+        modelCooldownUntil.set('gemini-2.5-flash-preview-tts', Date.now() + 15 * 60 * 1000);
+        modelCooldownUntil.set('gemini-2.5-pro-preview-tts', Date.now() + 15 * 60 * 1000);
+      }
+    }
+  }
+
+  return await synthesizeWithEdgeTts(spokenText, shortCode);
+}
+
+function getDiskCacheHit(hashKey: string, shortCode: string, profile: (typeof VOICE_PERSONA_PROFILES)[string]) {
+  try {
+    const wavPath = path.join(TTS_DISK_CACHE_DIR, `${hashKey}.wav`);
+    if (fs.existsSync(wavPath)) {
+      return {
+        audioBase64: fs.readFileSync(wavPath).toString('base64'),
+        mimeType: 'audio/wav',
+        voiceName: profile.voiceName,
+        sampleAsset: profile.sampleAsset || null,
+        modelUsed: 'gemini-2.5-flash-preview-tts',
+        referenceMode: 'gemini_25_flash_tts_aoede_cache',
+      };
+    }
+    const mp3Path = path.join(TTS_DISK_CACHE_DIR, `${hashKey}.mp3`);
+    if (fs.existsSync(mp3Path)) {
+      const voiceCfg = EDGE_TTS_VOICES[shortCode] || EDGE_TTS_VOICES.en;
+      return {
+        audioBase64: fs.readFileSync(mp3Path).toString('base64'),
+        mimeType: 'audio/mpeg',
+        voiceName: voiceCfg.primary,
+        sampleAsset: profile.sampleAsset || null,
+        modelUsed: 'msedge-tts',
+        referenceMode: `edge_neural_${shortCode}_cache`,
+      };
+    }
+  } catch {
+    /* ignore disk cache read issues */
+  }
+  return null;
+}
+
+function saveTtsCache(
+  cacheKey: string,
+  hashKey: string,
+  entry: {
+    audioBase64: string;
+    mimeType: string;
+    voiceName: string;
+    sampleAsset: string | null;
+    modelUsed: string;
+    referenceMode: string;
+  }
+) {
+  if (ttsServerCache.size >= 100) {
+    const oldestKey = ttsServerCache.keys().next().value;
+    if (oldestKey) ttsServerCache.delete(oldestKey);
+  }
+  ttsServerCache.set(cacheKey, entry);
+  try {
+    const ext = /mpeg|mp3/i.test(entry.mimeType) ? 'mp3' : 'wav';
+    fs.writeFileSync(path.join(TTS_DISK_CACHE_DIR, `${hashKey}.${ext}`), Buffer.from(entry.audioBase64, 'base64'));
+  } catch {
+    /* ignore disk cache write issues */
+  }
+}
+
+// Neural Human-Like Multilingual TTS Endpoint (Gemini 2.5 Aoede primary + unlimited Edge Neural Indian voices fallback)
 app.post('/api/gemini/tts', async (req, res) => {
   try {
     const { text, language = 'en' } = req.body || {};
@@ -737,107 +916,56 @@ app.post('/api/gemini/tts', async (req, res) => {
 
     const shortCode = String(language || 'en').toLowerCase().slice(0, 2);
     const profile = VOICE_PERSONA_PROFILES[shortCode] || VOICE_PERSONA_PROFILES.en;
-    const expressiveText = prepareNaturalSpokenText(text, true);
     const liteText = prepareNaturalSpokenText(text, false);
 
     const cacheKey = `${TTS_CACHE_VERSION}::${shortCode}::${liteText}`;
     const cachedHit = ttsServerCache.get(cacheKey);
     if (cachedHit) {
       return res.json({
-        audioBase64: cachedHit.audioBase64,
-        mimeType: 'audio/wav',
+        ...cachedHit,
         language: shortCode,
-        voiceName: cachedHit.voiceName,
-        sampleAsset: cachedHit.sampleAsset,
-        modelUsed: cachedHit.modelUsed,
-        referenceMode: cachedHit.referenceMode,
       });
     }
 
-    // Check persistent temp disk cache so restarts never burn extra narration quota
+    // Check persistent temp disk cache so repeated clicks play in 0ms
     const hashKey = crypto
       .createHash('sha1')
       .update(`${TTS_CACHE_VERSION}|${shortCode}|${profile.voiceName}|${profile.sampleAsset}|${liteText}`)
       .digest('hex');
-    const diskCachePath = path.join(TTS_DISK_CACHE_DIR, `${hashKey}.wav`);
-    try {
-      if (fs.existsSync(diskCachePath)) {
-        const wavBase64 = fs.readFileSync(diskCachePath).toString('base64');
-        const hit = {
-          audioBase64: wavBase64,
-          voiceName: profile.voiceName,
-          sampleAsset: profile.sampleAsset || null,
-          modelUsed: 'gemini-2.5-flash-preview-tts',
-          referenceMode: 'gemini_25_flash_tts_aoede_cache',
-        };
-        ttsServerCache.set(cacheKey, hit);
-        return res.json({
-          ...hit,
-          mimeType: 'audio/wav',
-          language: shortCode,
-        });
-      }
-    } catch {
-      /* ignore disk cache read issues */
-    }
-
-    let wavBase64: string;
-    let modelUsed: string;
-    let referenceMode: string;
-    try {
-      const result = await synthesizeWithGemini25Tts(liteText, profile);
-      wavBase64 = result.wavBase64;
-      modelUsed = result.modelUsed;
-      referenceMode = result.referenceMode;
-    } catch (ttsErr: unknown) {
-      const exactMessage = ttsErr instanceof Error ? ttsErr.message : String(ttsErr);
-      console.error('Gemini TTS attempts failed:', exactMessage);
-      const isRateLimit =
-        exactMessage.includes('429') ||
-        exactMessage.includes('RESOURCE_EXHAUSTED') ||
-        exactMessage.includes('quota');
-      return res.status(isRateLimit ? 429 : 502).json({
-        error: exactMessage || 'No audio generated from Gemini TTS',
+    const diskHit = getDiskCacheHit(hashKey, shortCode, profile);
+    if (diskHit) {
+      ttsServerCache.set(cacheKey, diskHit);
+      return res.json({
+        ...diskHit,
+        language: shortCode,
       });
     }
-    if (ttsServerCache.size >= 100) {
-      const oldestKey = ttsServerCache.keys().next().value;
-      if (oldestKey) ttsServerCache.delete(oldestKey);
-    }
-    ttsServerCache.set(cacheKey, {
-      audioBase64: wavBase64,
-      voiceName: profile.voiceName,
-      sampleAsset: profile.sampleAsset || null,
-      modelUsed,
-      referenceMode,
-    });
 
-    try {
-      fs.writeFileSync(diskCachePath, Buffer.from(wavBase64, 'base64'));
-    } catch {
-      /* ignore disk cache write issues */
-    }
+    const result = await synthesizeMultilingualTts(liteText, shortCode, profile);
+    const entry = {
+      audioBase64: result.audioBase64,
+      mimeType: result.mimeType,
+      voiceName: result.voiceName,
+      sampleAsset: profile.sampleAsset || null,
+      modelUsed: result.modelUsed,
+      referenceMode: result.referenceMode,
+    };
+    saveTtsCache(cacheKey, hashKey, entry);
 
     res.json({
-      audioBase64: wavBase64,
-      mimeType: 'audio/wav',
+      ...entry,
       language: shortCode,
-      voiceName: profile.voiceName,
-      sampleAsset: profile.sampleAsset || null,
-      modelUsed,
-      referenceMode,
     });
   } catch (err: unknown) {
-    console.warn('Gemini TTS error:', err);
-    res.status(500).json({
-      error: err instanceof Error ? err.message : 'Unable to generate natural speech audio',
+    const exactMessage = err instanceof Error ? err.message : 'Unable to generate natural speech audio';
+    console.error('TTS error:', exactMessage);
+    res.status(502).json({
+      error: exactMessage,
     });
   }
 });
 
-// Progressive Streaming Warm Human Narration Endpoint (NDJSON 24kHz PCM chunks)
-// Delivers first audio chunk in ~1-2s directly from Gemini 3.8 Live conditioned on the user's attached .wav sample
-// so long Panchanga narrations NEVER time out or fall back to robotic browser SpeechSynthesis.
+// Progressive Streaming Warm Human Narration Endpoint (NDJSON)
 app.post('/api/gemini/tts-stream', async (req, res) => {
   const { text, language = 'en' } = req.body || {};
   if (!text || typeof text !== 'string' || !text.trim()) {
@@ -852,7 +980,6 @@ app.post('/api/gemini/tts-stream', async (req, res) => {
     .createHash('sha1')
     .update(`${TTS_CACHE_VERSION}|${shortCode}|${profile.voiceName}|${profile.sampleAsset}|${liteText}`)
     .digest('hex');
-  const diskCachePath = path.join(TTS_DISK_CACHE_DIR, `${hashKey}.wav`);
 
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -877,74 +1004,66 @@ app.post('/api/gemini/tts-stream', async (req, res) => {
     return wavB64;
   };
 
+  const emitAudioEntry = (
+    entry: {
+      audioBase64: string;
+      mimeType: string;
+      modelUsed: string;
+      referenceMode: string;
+    },
+    cached = false
+  ) => {
+    if (/mpeg|mp3/i.test(entry.mimeType)) {
+      writeEvent({
+        audioBase64: entry.audioBase64,
+        mimeType: entry.mimeType,
+        modelUsed: entry.modelUsed,
+        referenceMode: entry.referenceMode,
+        cached,
+      });
+    } else {
+      writeEvent({
+        pcm24k: wavBase64ToPcm24k(entry.audioBase64),
+        sampleRate: 24000,
+        modelUsed: entry.modelUsed,
+        referenceMode: entry.referenceMode,
+        cached,
+      });
+    }
+    writeEvent({ done: true });
+  };
+
   // Instant memory cache hit
   const memHit = ttsServerCache.get(cacheKey);
   if (memHit?.audioBase64) {
-    writeEvent({
-      pcm24k: wavBase64ToPcm24k(memHit.audioBase64),
-      sampleRate: 24000,
-      modelUsed: memHit.modelUsed,
-      referenceMode: memHit.referenceMode,
-      cached: true,
-    });
-    writeEvent({ done: true });
+    emitAudioEntry(memHit, true);
     return res.end();
   }
 
   // Instant disk cache hit
-  try {
-    if (fs.existsSync(diskCachePath)) {
-      const wavB64 = fs.readFileSync(diskCachePath).toString('base64');
-      ttsServerCache.set(cacheKey, {
-        audioBase64: wavB64,
-        voiceName: profile.voiceName,
-        sampleAsset: profile.sampleAsset || null,
-        modelUsed: 'gemini-2.5-flash-preview-tts',
-        referenceMode: 'gemini_25_flash_tts_aoede_cache',
-      });
-      writeEvent({
-        pcm24k: wavBase64ToPcm24k(wavB64),
-        sampleRate: 24000,
-        modelUsed: 'gemini-2.5-flash-preview-tts',
-        referenceMode: 'gemini_25_flash_tts_aoede_cache',
-        cached: true,
-      });
-      writeEvent({ done: true });
-      return res.end();
-    }
-  } catch {
-    /* ignore disk cache read issues */
+  const diskHit = getDiskCacheHit(hashKey, shortCode, profile);
+  if (diskHit) {
+    ttsServerCache.set(cacheKey, diskHit);
+    emitAudioEntry(diskHit, true);
+    return res.end();
   }
 
   try {
-    const { wavBase64, modelUsed, referenceMode } = await synthesizeWithGemini25Tts(liteText, profile);
-    if (ttsServerCache.size >= 100) {
-      const oldestKey = ttsServerCache.keys().next().value;
-      if (oldestKey) ttsServerCache.delete(oldestKey);
-    }
-    ttsServerCache.set(cacheKey, {
-      audioBase64: wavBase64,
-      voiceName: profile.voiceName,
+    const result = await synthesizeMultilingualTts(liteText, shortCode, profile);
+    const entry = {
+      audioBase64: result.audioBase64,
+      mimeType: result.mimeType,
+      voiceName: result.voiceName,
       sampleAsset: profile.sampleAsset || null,
-      modelUsed,
-      referenceMode,
-    });
-    try {
-      fs.writeFileSync(diskCachePath, Buffer.from(wavBase64, 'base64'));
-    } catch {
-      /* ignore cache save errors */
-    }
-    writeEvent({
-      pcm24k: wavBase64ToPcm24k(wavBase64),
-      sampleRate: 24000,
-      modelUsed,
-      referenceMode,
-    });
-    writeEvent({ done: true });
+      modelUsed: result.modelUsed,
+      referenceMode: result.referenceMode,
+    };
+    saveTtsCache(cacheKey, hashKey, entry);
+    emitAudioEntry(entry, false);
     if (!res.writableEnded) res.end();
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error('[Gemini TTS stream] Failed:', msg);
+    console.error('[TTS stream] Failed:', msg);
     writeEvent({ error: msg || 'Unable to generate speech audio' });
     if (!res.writableEnded) res.end();
   }
