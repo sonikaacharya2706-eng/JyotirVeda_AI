@@ -208,35 +208,42 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
     const systemInstruction = buildJyotirVedaSystemInstruction(activeLanguageName);
     const enrichedPanchang: PanchangaDay | null = (() => {
-      if (!todayPanchang) return null;
-      if (todayPanchang.gowriDay && todayPanchang.horaSchedule && todayPanchang.agniVasa) {
+      if (todayPanchang) {
+        if (todayPanchang.gowriDay && todayPanchang.horaSchedule && todayPanchang.agniVasa) {
+          return todayPanchang;
+        }
+        const [y, m, d] = (todayPanchang.dateStr || '').split('-').map(Number);
+        if (y && m && d) {
+          const computed = generateDailyPanchanga(
+            new Date(y, m - 1, d, 12, 0, 0),
+            todayPanchang.location || profile.location,
+            profile.latitude,
+            profile.longitude
+          );
+          return {
+            ...todayPanchang,
+            durMuhurtas: todayPanchang.durMuhurtas ?? computed.durMuhurtas,
+            gowriDay: todayPanchang.gowriDay ?? computed.gowriDay,
+            gowriNight: todayPanchang.gowriNight ?? computed.gowriNight,
+            horaSchedule: todayPanchang.horaSchedule ?? computed.horaSchedule,
+            agniVasa: todayPanchang.agniVasa ?? computed.agniVasa,
+            chandraVasa: todayPanchang.chandraVasa ?? computed.chandraVasa,
+            dishaShoola: todayPanchang.dishaShoola ?? computed.dishaShoola,
+            rahukalaVasa: todayPanchang.rahukalaVasa ?? computed.rahukalaVasa,
+            chandrashtamaRashi: todayPanchang.chandrashtamaRashi ?? computed.chandrashtamaRashi,
+            chandrashtamaPadas: todayPanchang.chandrashtamaPadas ?? computed.chandrashtamaPadas,
+            hasSarvarthaSiddhi: todayPanchang.hasSarvarthaSiddhi ?? computed.hasSarvarthaSiddhi,
+            dravidaSolarDay: todayPanchang.dravidaSolarDay ?? computed.dravidaSolarDay,
+          };
+        }
         return todayPanchang;
       }
-      const [y, m, d] = (todayPanchang.dateStr || '').split('-').map(Number);
-      if (y && m && d) {
-        const computed = generateDailyPanchanga(
-          new Date(y, m - 1, d, 12, 0, 0),
-          todayPanchang.location || profile.location,
-          profile.latitude,
-          profile.longitude
-        );
-        return {
-          ...todayPanchang,
-          durMuhurtas: todayPanchang.durMuhurtas ?? computed.durMuhurtas,
-          gowriDay: todayPanchang.gowriDay ?? computed.gowriDay,
-          gowriNight: todayPanchang.gowriNight ?? computed.gowriNight,
-          horaSchedule: todayPanchang.horaSchedule ?? computed.horaSchedule,
-          agniVasa: todayPanchang.agniVasa ?? computed.agniVasa,
-          chandraVasa: todayPanchang.chandraVasa ?? computed.chandraVasa,
-          dishaShoola: todayPanchang.dishaShoola ?? computed.dishaShoola,
-          rahukalaVasa: todayPanchang.rahukalaVasa ?? computed.rahukalaVasa,
-          chandrashtamaRashi: todayPanchang.chandrashtamaRashi ?? computed.chandrashtamaRashi,
-          chandrashtamaPadas: todayPanchang.chandrashtamaPadas ?? computed.chandrashtamaPadas,
-          hasSarvarthaSiddhi: todayPanchang.hasSarvarthaSiddhi ?? computed.hasSarvarthaSiddhi,
-          dravidaSolarDay: todayPanchang.dravidaSolarDay ?? computed.dravidaSolarDay,
-        };
-      }
-      return todayPanchang;
+      return generateDailyPanchanga(
+        new Date(),
+        profile.location || 'Bengaluru Urban, Karnataka',
+        profile.latitude,
+        profile.longitude
+      );
     })();
 
     const udupiExtras = enrichedPanchang
@@ -255,6 +262,100 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           dravidaSolarDay: enrichedPanchang.dravidaSolarDay,
         }
       : undefined;
+
+    const buildOfflineLocalResponse = (): AssistantResponse => {
+      const p = enrichedPanchang;
+      const tithiLabel = p ? `${p.tithi.name} (${p.tithi.paksha} Paksha)` : 'Current Tithi';
+      const nakLabel = p ? p.nakshatra.name : 'Current Nakshatra';
+      const yogaLabel = p ? p.yoga.name : 'Shubha Yoga';
+      const abhijit = p?.shubhaTimings?.abhijit || '11:45 AM - 12:33 PM';
+      const rahu = p?.ashubhaTimings?.rahuKalam || 'Check local Rahu Kalam';
+      const birthStar = profile.nakshatra || 'Rohini';
+      const birthRashi = profile.rashi || '';
+      const ql = q.toLowerCase();
+
+      if (/tara|bala|star|ನಕ್ಷತ್ರ|नक्षत्र|நட்சத்திர|తారా/.test(ql)) {
+        const answerEn = `Computed locally for your birth star ${birthStar}${birthRashi ? ` (${birthRashi})` : ''}: Today features ${tithiLabel} with ${nakLabel} nakshatra and ${yogaLabel} yoga at ${profile.location || 'your location'}. Best auspicious window is Abhijit Muhurta (${abhijit}); avoid Rahu Kalam (${rahu}).`;
+        return {
+          verdict: language === 'kn' ? 'ಶುಭ ತಾರಾಬಲ' : language === 'hi' ? 'शुभ ताराबल' : 'Local Vedic RAG · Tara Bala',
+          title: language === 'kn' ? `ಆಫ್‌ಲೈನ್ ತಾರಾಬಲ (${birthStar})` : `Offline Vedic Guidance · ${birthStar}`,
+          answer:
+            language === 'kn'
+              ? `${birthStar} ಜನ್ಮ ನಕ್ಷತ್ರಕ್ಕೆ ಇಂದಿನ ಪಂಚಾಂಗ (${tithiLabel}, ${nakLabel} ನಕ್ಷತ್ರ): ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (${abhijit}) ಶುಭಕಾರ್ಯಗಳಿಗೆ ಉತ್ತಮವಾಗಿದೆ. ರಾಹುಕಾಲ (${rahu}) ತಪ್ಪಿಸಿ.`
+              : answerEn,
+          citations: ['Surya Siddhanta (Local Ephemeris)', 'Tara Bala Chakra'],
+          actionPoints: [
+            `Auspicious Window: Abhijit Muhurta (${abhijit})`,
+            `Avoid New Starts: Rahu Kalam (${rahu})`,
+            `Active Ephemeris: ${tithiLabel} · ${nakLabel} · ${yogaLabel}`,
+          ],
+          voiceNarrationScript:
+            language === 'kn'
+              ? `ಹರಿಃ ಓಂ. ಇಂದು ${nakLabel} ನಕ್ಷತ್ರ ಮತ್ತು ${tithiLabel}. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`
+              : `Hari Om. Computed offline for ${birthStar}: Today is ${tithiLabel} with ${nakLabel} nakshatra. Abhijit Muhurta is ${abhijit}.`,
+          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+        };
+      }
+
+      if (/vehicle|house|griha|ವಾಹನ|ಗೃಹ|वाहन|गृह/.test(ql)) {
+        const vivahaOk = Boolean(p?.marriageSuitability?.isVivahaMuhurta);
+        const bizOk = p?.businessSuitability?.rating === 'Excellent';
+        return {
+          verdict: vivahaOk || bizOk ? 'Auspicious (Local Ephemeris)' : 'Use Abhijit Window',
+          title: 'Offline Shubha Muhurta Guidance',
+          answer: `Local Panchanga check for ${p?.dateStr || 'Today'} (${tithiLabel}, ${nakLabel} Nakshatra, ${yogaLabel}): Business/Purchase Rating is ${p?.businessSuitability?.rating || 'Moderate'}. Preferred auspicious window today is Abhijit Muhurta (${abhijit}). Avoid Rahu Kalam (${rahu}).`,
+          citations: ['Muhurta Chintamani (Offline RAG)', 'Astronomy Engine Drik Ganita'],
+          actionPoints: [
+            `Preferred Signing/Purchase Time: Abhijit Muhurta (${abhijit})`,
+            `Rahu Kalam Avoidance: ${rahu}`,
+            `Disha Shoola: ${p?.dishaShoola || 'Check local directional rule'}`,
+          ],
+          voiceNarrationScript: `Hari Om. Today has ${tithiLabel} and ${nakLabel} nakshatra. The primary auspicious timing is ${abhijit}, while Rahu Kalam is ${rahu}.`,
+          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+        };
+      }
+
+      if (language === 'kn') {
+        return {
+          verdict: 'ಆಫ್‌ಲೈನ್ ಶಾಸ್ತ್ರ ಮಾರ್ಗದರ್ಶಿ',
+          title: 'ಸ್ಥಳೀಯ ವೈದಿಕ ಪಂಚಾಂಗ ಮಾರ್ಗದರ್ಶನ',
+          answer: `${profile.location || 'ನಿಮ್ಮ ಪ್ರದೇಶ'}ದ ಇಂದಿನ ಪಂಚಾಂಗ: ${tithiLabel}, ${nakLabel} ನಕ್ಷತ್ರ, ${yogaLabel} ಯೋಗ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ: ${abhijit}. ರಾಹುಕಾಲ: ${rahu}.`,
+          citations: ['ಮುಹೂರ್ತ ಚಿಂತಾಮಣಿ (ಸ್ಥಳೀಯ ಗಣನೆ)', 'ಸೂರ್ಯ ಸಿದ್ಧಾಂತ'],
+          actionPoints: [
+            `ಶುಭ ಮುಹೂರ್ತ: ${abhijit}`,
+            `ರಾಹುಕಾಲ ತಪ್ಪಿಸಿ: ${rahu}`,
+            'ಕುಲದೇವರಿಗೆ ಭಕ್ತಿಯಿಂದ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ',
+          ],
+          voiceNarrationScript: `ಹರಿಃ ಓಂ. ಇಂದು ${tithiLabel} ಮತ್ತು ${nakLabel} ನಕ್ಷತ್ರ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`,
+          suggestedQuestions: ['ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?'],
+        };
+      }
+
+      return {
+        verdict: 'Offline Vedic RAG',
+        title: `Local Panchanga Guidance (${profile.location?.split(',')[0] || 'India'})`,
+        answer: `Computed locally offline for ${p?.dateStr || 'Today'}: ${tithiLabel}, ${nakLabel} Nakshatra, and ${yogaLabel} Yoga. Recommended Shubha Muhurta is Abhijit (${abhijit}); avoid starting new ventures during Rahu Kalam (${rahu}).`,
+        citations: ['Muhurta Chintamani', 'Drik Ganita Ephemeris (Offline)'],
+        actionPoints: [
+          `Best Window Today: Abhijit Muhurta (${abhijit})`,
+          `Avoid New Starts: Rahu Kalam (${rahu})`,
+          p?.specialEvents?.[0]
+            ? `Today's Observance: ${p.specialEvents[0].title}`
+            : 'Offer morning prayers and light a ghee lamp',
+        ],
+        voiceNarrationScript: `Hari Om. Today is ${tithiLabel} with ${nakLabel} nakshatra. Abhijit Muhurta is ${abhijit} and Rahu Kalam is ${rahu}.`,
+        suggestedQuestions: ['What is my Tara Bala today?'],
+      };
+    };
+
+    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    if (!isOnline) {
+      const localResp = buildOfflineLocalResponse();
+      setResponse(localResp);
+      if (autoSpeak) speakResponse(localResp);
+      setIsLoading(false);
+      return;
+    }
 
     if (useSearchGrounding) {
       try {
@@ -335,106 +436,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       setResponse(speechSafeResp);
       if (autoSpeak) speakResponse(speechSafeResp);
     } catch (_err) {
-      let fallbackResp: AssistantResponse;
-      if (language === 'kn') {
-        fallbackResp = {
-          verdict: 'ಶುಭಕರ',
-          title: 'ವೈದಿಕ ಪಂಚಾಂಗ ಮಾರ್ಗದರ್ಶನ',
-          answer: 'ಇಂದಿನ ತಿಥಿ ಮತ್ತು ನಕ್ಷತ್ರವು ಸತ್ಕಾರ್ಯಗಳಿಗೆ ಪ್ರಶಸ್ತವಾಗಿದೆ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ ಮತ್ತು ರಾಹುಕಾಲದಲ್ಲಿ ಮುಖ್ಯ ಕಾರ್ಯಗಳನ್ನು ನಿಲ್ಲಿಸಿ.',
-          citations: ['ಮುಹೂರ್ತ ಚಿಂತಾಮಣಿ', 'ಸೂರ್ಯ ಸಿದ್ಧಾಂತ'],
-          actionPoints: [
-            'ಅಭಿಜಿತ್ ಮುಹೂರ್ತದ ಶುಭ ಅವಧಿಯಲ್ಲಿ ಮುಖ್ಯ ಕೆಲಸಗಳನ್ನು ಮಾಡಿ',
-            'ರಾಹುಕಾಲದಲ್ಲಿ ಹೊಸ ಒಪ್ಪಂದ ಅಥವಾ ಪ್ರಯಾಣ ತಪ್ಪಿಸಿ',
-            'ಕುಲದೇವರಿಗೆ ಭಕ್ತಿಯಿಂದ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ',
-          ],
-          voiceNarrationScript: 'ಹರಿಃ ಓಂ. ಇಂದು ಸತ್ಕಾರ್ಯಗಳಿಗೆ ಶುಭಕರ ದಿನ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತವನ್ನು ಬಳಸಿಕೊಳ್ಳಿ ಮತ್ತು ರಾಹುಕಾಲದಲ್ಲಿ ಎಚ್ಚರವಿರಲಿ.',
-          suggestedQuestions: ['ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?'],
-        };
-      } else if (language === 'hi') {
-        fallbackResp = {
-          verdict: 'शुभकर',
-          title: 'वैदिक पंचांग मार्गदर्शन',
-          answer: 'आज की तिथि एवं नक्षत्र सत्कर्मों हेतु अनुकूल हैं। अभिजित मुहूर्त का सदुपयोग करें एवं राहुकाल से बचें।',
-          citations: ['मुहूर्त चिंतामणि', 'सूर्य सिद्धांत'],
-          actionPoints: [
-            'अभिजित मुहूर्त में मुख्य कार्य संपन्न करें',
-            'राहुकाल में नया अनुबंध अथवा यात्रा टालें',
-            'कुलदेवता का स्मरण कर दीप प्रज्वलित करें',
-          ],
-          voiceNarrationScript: 'हरिः ॐ। आज शुभ कार्यों हेतु अनुकूल दिन है। अभिजित मुहूर्त का उपयोग करें।',
-          suggestedQuestions: ['आज मेरा तारा बल कैसा है?'],
-        };
-      } else if (language === 'te') {
-        fallbackResp = {
-          verdict: 'శుభకరం',
-          title: 'వైదిక పంచాంగ మార్గదర్శకత్వం',
-          answer: 'నేటి తిథి మరియు నక్షత్రం శుభ కార్యాలకు అనుకూలం. అభిజిత్ ముహూర్తంలో ప్రారంభించండి.',
-          citations: ['ముహూర్త చింతామణి', 'సూర్య సిద్ధాంతం'],
-          actionPoints: [
-            'అభిజిత్ ముహూర్తంలో ముఖ్యమైన పనులు ప్రారంభించండి',
-            'రాహుకాలంలో నూతన ఒప్పందాలు నివారించండి',
-            'కులదైవానికి దీపారాధన చేయండి',
-          ],
-          voiceNarrationScript: 'హరిః ఓం. నేడు శుభకార్యాలకు అనుకూలమైన రోజు. అభిజిత్ ముహూర్తాన్ని ఉపయోగించుకోండి.',
-          suggestedQuestions: ['నేడు నా తారాబలం ఎలా ఉంది?'],
-        };
-      } else if (language === 'ta') {
-        fallbackResp = {
-          verdict: 'சுபகரம்',
-          title: 'வைதிக பஞ்சாங்க வழிகாட்டல்',
-          answer: 'இன்றைய திதி மற்றும் நட்சத்திரம் நற்செயல்களுக்கு சாதகமானது. அபிஜித் முகூர்த்தத்தை பயன்படுத்தவும்.',
-          citations: ['முகூர்த்த சிந்தாமணி', 'சூரிய சித்தாந்தம்'],
-          actionPoints: [
-            'அபிஜித் முகூர்த்தத்தில் முக்கிய பணிகளை தொடங்கவும்',
-            'இராகு காலத்தில் புதிய முயற்சிகளை தவிர்க்கவும்',
-            'குலதெய்வத்தை பிரார்த்தனை செய்யவும்',
-          ],
-          voiceNarrationScript: 'ஹரி ஓம். இன்று சுப காரியங்களுக்கு நல்ல நாள்.',
-          suggestedQuestions: ['இன்று என் தாரா பலன் எப்படி உள்ளது?'],
-        };
-      } else if (language === 'ml') {
-        fallbackResp = {
-          verdict: 'ശുഭകരം',
-          title: 'വൈദിക പഞ്ചാംഗ മാർഗ്ഗനിർദ്ദേശം',
-          answer: 'ഇന്നത്തെ തിഥിയും നക്ഷത്രവും സൽക്കർമ്മങ്ങൾക്ക് അനുകൂലമാണ്. അഭിജിത്ത് മുഹൂർത്തം പ്രയോജനപ്പെടുത്തുക.',
-          citations: ['മുഹൂർത്ത ചിന്താമണി', 'സൂര്യ സിദ്ധാന്തം'],
-          actionPoints: [
-            'അഭിജിത്ത് മുഹൂർത്തത്തിൽ പ്രധാന കാര്യങ്ങൾ ചെയ്യുക',
-            'രാഹുകാലത്തിൽ പുതിയ സംരംഭങ്ങൾ ഒഴിവാക്കുക',
-            'കുലദേവതയെ പ്രാർത്ഥിക്കുക',
-          ],
-          voiceNarrationScript: 'ഹരിഃ ഓം. ഇന്ന് ശുഭകരമായ ദിനമാണ്.',
-          suggestedQuestions: ['ഇന്ന് എന്റെ താരാബലം എങ്ങനെയുണ്ട്?'],
-        };
-      } else if (language === 'sa') {
-        fallbackResp = {
-          verdict: 'शुभकरम्',
-          title: 'वैदिकपञ्चाङ्गमार्गदर्शनम्',
-          answer: 'अद्यतनी तिथिः नक्षत्रं च सत्कर्मभ्यः प्रशस्ते स्तः। अभिजित्मुहूर्ते प्रयतध्वम्।',
-          citations: ['मुहूर्तचिन्तामणिः', 'सूर्यसिद्धान्तः'],
-          actionPoints: [
-            'अभिजित्मुहूर्ते मुख्यकार्याणि कुर्वन्तु',
-            'राहुकाले नूतनोद्यमान् परिहरन्तु',
-            'कुलदेवतायाः पुरतः दीपं प्रज्वालयन्तु',
-          ],
-          voiceNarrationScript: 'हरिः ॐ। अद्य शुभकर्मभ्यः प्रशस्तं दिनम्।',
-          suggestedQuestions: ['अद्य मम ताराबलं कीदृशम्?'],
-        };
-      } else {
-        fallbackResp = {
-          verdict: 'Favorable',
-          title: 'Vedic Guidance',
-          answer: `Today's tithi and nakshatra favor steady dharmic actions. Make use of the Abhijit Muhurta and avoid Rahu Kalam.`,
-          citations: ['Muhurta Chintamani', 'Surya Siddhanta'],
-          actionPoints: [
-            'Perform key undertakings during Abhijit Muhurta',
-            'Avoid Rahu Kalam for new ventures',
-            'Offer prayers to your Kuladevata',
-          ],
-          voiceNarrationScript: 'Hari Om. Today is favorable for virtuous actions. Observe the Abhijit Muhurta and stay peaceful.',
-          suggestedQuestions: ['What is my Tara Bala today?'],
-        };
-      }
+      const fallbackResp = buildOfflineLocalResponse();
       setResponse(fallbackResp);
       if (autoSpeak) speakResponse(fallbackResp);
     } finally {
@@ -456,6 +458,11 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     setVoiceError(null);
     audioNarration.stop();
     setIsPlayingAudio(false);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setVoiceError('Voice transcription requires an internet connection. Please type or tap a quick question below for instant offline Vedic answers.');
+      return;
+    }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setVoiceError('Voice input is not supported in this browser.');
@@ -579,10 +586,10 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white rounded-3xl shadow-2xl border border-amber-300 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95">
-        {/* Header */}
-        <div className="bg-gradient-to-r from-amber-700 via-orange-600 to-amber-800 px-5 sm:px-6 py-4 text-white flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
+      <div className="bg-white rounded-t-2xl sm:rounded-3xl shadow-2xl border border-amber-300 w-full max-w-2xl h-[92dvh] sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95">
+        {/* Sticky Header */}
+        <div className="sticky top-0 z-10 bg-gradient-to-r from-amber-700 via-orange-600 to-amber-800 px-4 sm:px-6 py-3.5 sm:py-4 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shadow-xs shrink-0">
               <Sparkles className="w-6 h-6 text-amber-200" />
@@ -619,7 +626,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
               audioNarration.stop();
               onClose();
             }}
-            className="p-1.5 rounded-full hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
+            aria-label="Close AI Guru modal"
           >
             <X className="w-5 h-5" />
           </button>

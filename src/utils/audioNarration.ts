@@ -373,6 +373,10 @@ class AudioNarrationService {
     const cached = this.ttsWavCache.get(key);
     if (cached) return Promise.resolve(cached);
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve(null);
+    }
+
     const existing = this.inFlightTts.get(key);
     if (existing) return existing;
 
@@ -680,6 +684,7 @@ class AudioNarrationService {
     token: number
   ): Promise<boolean> {
     if (this.playbackToken !== token) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
     const ctx = this.ensureAudioContext();
     if (!ctx) return false;
 
@@ -974,8 +979,17 @@ class AudioNarrationService {
         if (this.playbackToken !== token) return;
         if (streamed) continue;
 
-        // No browser SpeechSynthesis fallback: fail cleanly and surface error
-        console.error('[AudioNarration] Backend Gemini TTS did not return audio for lang:', shortLang);
+        // Offline-ready fallback: Web Speech API + gentle Om resonance when offline or backend unreachable
+        const spokenOffline = await this.playOfflineSpeechSynthesis(
+          chunk,
+          targetLang,
+          options,
+          token,
+          i === 0
+        );
+        if (this.playbackToken !== token) return;
+        if (spokenOffline) continue;
+
         if (this.playbackToken === token) {
           this.isSpeaking = false;
           if (options.withTanpura === true) {
@@ -1000,8 +1014,85 @@ class AudioNarrationService {
     void runQueue();
   }
 
+  private playOfflineSpeechSynthesis(
+    chunk: string,
+    targetLang: string,
+    options: SpeakOptions,
+    token: number,
+    isFirstChunk: boolean
+  ): Promise<boolean> {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return Promise.resolve(false);
+    }
+
+    return new Promise<boolean>((resolve) => {
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(chunk);
+        utterance.lang = targetLang || 'en-IN';
+        utterance.rate = options.rate ?? 0.95;
+        utterance.pitch = options.pitch ?? 1.02;
+
+        const voices = window.speechSynthesis.getVoices();
+        if (voices && voices.length > 0) {
+          const short = (targetLang || 'en').slice(0, 2).toLowerCase();
+          const matched =
+            voices.find((v) => v.lang.toLowerCase().startsWith(targetLang.toLowerCase())) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-in`)) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith(short)) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+          if (matched) utterance.voice = matched;
+        }
+
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          resolve(ok);
+        };
+
+        const safetyTimer = window.setTimeout(() => {
+          finish(true);
+        }, Math.max(4000, chunk.length * 95));
+
+        utterance.onstart = () => {
+          if (this.playbackToken !== token) {
+            window.speechSynthesis.cancel();
+            finish(false);
+            return;
+          }
+          this.isSpeaking = true;
+          if (isFirstChunk) {
+            this.startAmbienceForNarration(options);
+            options.onStart?.();
+          }
+        };
+
+        utterance.onend = () => finish(this.playbackToken === token);
+        utterance.onerror = () => finish(false);
+
+        if (isFirstChunk) {
+          this.startAmbienceForNarration(options);
+          options.onStart?.();
+        }
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
   public stop(): void {
     this.playbackToken += 1;
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
 
     if (this.activeStreamAbort) {
       try {

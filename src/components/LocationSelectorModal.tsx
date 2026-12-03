@@ -198,11 +198,11 @@ export const LocationSelectorModal: React.FC<LocationSelectorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white rounded-3xl shadow-2xl border border-amber-300 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
+      <div className="bg-white rounded-t-2xl sm:rounded-3xl shadow-2xl border border-amber-300 w-full max-w-2xl h-[92dvh] sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95">
         
-        {/* Header */}
-        <div className="bg-gradient-to-r from-amber-700 via-orange-600 to-amber-800 px-5 sm:px-6 py-4 text-white flex items-center justify-between">
+        {/* Sticky Header */}
+        <div className="sticky top-0 z-10 shrink-0 bg-gradient-to-r from-amber-700 via-orange-600 to-amber-800 px-4 sm:px-6 py-3.5 sm:py-4 text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shadow-xs">
               <MapPin className="w-5 h-5 text-amber-200" />
@@ -218,7 +218,8 @@ export const LocationSelectorModal: React.FC<LocationSelectorModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-white/20 text-white/80 hover:text-white transition-colors"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
+            aria-label="Close Location Selector"
           >
             <X className="w-5 h-5" />
           </button>

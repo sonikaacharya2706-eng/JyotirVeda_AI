@@ -25,6 +25,8 @@ import {
   Sun,
   Moon,
   MoreVertical,
+  WifiOff,
+  CheckCircle2,
 } from 'lucide-react';
 import { FEATURE_FLAGS } from '../config/featureFlags';
 import { UserProfile } from '../types/panchanga';
@@ -93,9 +95,34 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [profileDropdownCoords, setProfileDropdownCoords] = useState<{ top: number; right: number } | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [moreMenuCoords, setMoreMenuCoords] = useState<{ top: number; right: number } | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [isSwReady, setIsSwReady] = useState<boolean>(false);
   const langButtonRef = useRef<HTMLButtonElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    if ('serviceWorker' in navigator) {
+      if (navigator.serviceWorker.controller) {
+        setIsSwReady(true);
+      }
+      navigator.serviceWorker.ready
+        .then(() => setIsSwReady(true))
+        .catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const t = (k: string) => getTranslation(profile.language, k);
 
@@ -186,48 +213,54 @@ export const Navbar: React.FC<NavbarProps> = ({
 
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-amber-200 shadow-xs">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Main Header Bar - Full desktop element completeness */}
-        <div className="flex items-center justify-between min-h-16 sm:min-h-20 gap-3 py-1 overflow-x-auto sm:overflow-visible scrollbar-none">
+    <header className="sticky top-0 z-40 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-amber-200 shadow-xs">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        {/* Main Header Bar - Ultra clean on mobile (3 items: Logo+City left, Menu+Avatar right) */}
+        <div className="flex items-center justify-between min-h-14 sm:min-h-20 gap-2 sm:gap-3 py-1">
           
-          {/* Logo & Branding with GPS Location placed directly by the icon/brand name */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Logo & Compact City Selector */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <div
-              className="flex items-center gap-2.5 cursor-pointer group"
+              className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group min-w-0"
               onClick={() => setActiveTab('calendar')}
             >
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-amber-600 via-orange-600 to-red-700 flex items-center justify-center text-white shadow-md shadow-amber-600/25 ring-2 ring-amber-400/40 group-hover:scale-105 transition-transform shrink-0">
+              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-gradient-to-br from-amber-600 via-orange-600 to-red-700 flex items-center justify-center text-white shadow-md shadow-amber-600/25 ring-2 ring-amber-400/40 group-hover:scale-105 transition-transform shrink-0">
                 <Compass className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="font-serif font-black text-lg sm:text-xl tracking-tight text-slate-900 leading-tight">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  <h1 className="font-serif font-black text-base sm:text-xl tracking-tight text-slate-900 leading-tight truncate">
                     {t('appTitle')}
                   </h1>
-                  <span className="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                  <span className="hidden sm:inline-block text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
                     {t('vedic')}
                   </span>
                 </div>
 
-                {/* GPS Location placed directly by the icon/brand name */}
-                <div className="flex items-center gap-1.5 mt-0.5">
+                {/* Compact City Selector directly below title */}
+                <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
                   <button
-                    onClick={onOpenLocationPicker}
-                    className="flex items-center gap-1 text-[11px] font-semibold text-amber-900 hover:text-amber-950 bg-amber-50 hover:bg-amber-100/90 px-2 py-0.5 rounded-lg border border-amber-200 transition-colors"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenLocationPicker();
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-amber-900 hover:text-amber-950 bg-amber-50 hover:bg-amber-100/90 px-2 py-0.5 rounded-lg border border-amber-200 transition-colors max-w-[155px] sm:max-w-[220px]"
                     title={t('changeLocation')}
                   >
                     <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
-                    <span className="max-w-[150px] sm:max-w-[200px] truncate font-medium">
+                    <span className="truncate font-medium">
                       {getLocalizedLocation(profile.location.split(',')[0], profile.language)}
                     </span>
                   </button>
 
                   {onAutoGPS && (
                     <button
-                      onClick={onAutoGPS}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAutoGPS();
+                      }}
                       disabled={isDetectingGPS}
-                      className="p-1 rounded-md bg-stone-100 hover:bg-amber-100 text-stone-600 hover:text-amber-900 border border-stone-200 transition-colors"
+                      className="hidden md:inline-flex p-1 rounded-md bg-stone-100 hover:bg-amber-100 text-stone-600 hover:text-amber-900 border border-stone-200 transition-colors shrink-0"
                       title={t('autoGps')}
                     >
                       {isDetectingGPS ? (
@@ -419,6 +452,28 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             )}
+
+            {/* Desktop Offline Ready / Offline Mode Status Pill */}
+            <span
+              className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border shrink-0 ${
+                isOffline
+                  ? 'bg-amber-50 text-amber-900 border-amber-300'
+                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              }`}
+              title={isOffline ? 'Using cached offline Panchanga & ephemeris' : 'Service worker caching active for offline mode'}
+            >
+              {isOffline ? (
+                <>
+                  <WifiOff className="w-3 h-3 text-amber-700" />
+                  <span>Offline Mode</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  <span>{isSwReady ? 'Offline Ready' : 'Syncing Offline'}</span>
+                </>
+              )}
+            </span>
             </div>
 
             {/* Responsive More / Menu Dropdown beside Profile Avatar (for mobile & tablet) */}
@@ -426,7 +481,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 ref={moreButtonRef}
                 onClick={handleToggleMoreMenu}
-                className="p-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-slate-800 transition-colors cursor-pointer"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-slate-800 transition-colors cursor-pointer"
                 title="Menu & Controls"
                 aria-haspopup="true"
                 aria-expanded={showMoreMenu}
@@ -444,13 +499,35 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <div
                     style={{
                       position: 'fixed',
-                      top: moreMenuCoords?.top ?? 68,
+                      top: moreMenuCoords?.top ?? 64,
                       right: moreMenuCoords?.right ?? 12,
                     }}
-                    className="z-[9999] w-64 max-w-[calc(100vw-24px)] bg-white rounded-2xl shadow-2xl border-2 border-amber-400 py-2 animate-in fade-in zoom-in-95 divide-y divide-stone-100"
+                    className="z-[9999] w-68 max-w-[calc(100vw-24px)] bg-white rounded-2xl shadow-2xl border-2 border-amber-400 py-2 animate-in fade-in zoom-in-95 divide-y divide-stone-100"
                     role="menu"
                     aria-label="Controls Menu"
                   >
+                    {/* Offline Ready / Offline Mode Status Banner inside Mobile Dropdown */}
+                    <div className="px-3 py-2 flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border w-full justify-center ${
+                          isOffline
+                            ? 'bg-amber-50 text-amber-900 border-amber-300'
+                            : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        }`}
+                      >
+                        {isOffline ? (
+                          <>
+                            <WifiOff className="w-3.5 h-3.5 text-amber-700" />
+                            <span>Offline Mode (Local Ephemeris)</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>{isSwReady ? 'Offline Ready' : 'Caching App Shell...'}</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
                     {/* Language Picker */}
                     <div className="px-3 py-2 space-y-1.5">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
@@ -779,8 +856,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Primary Navigation Tabs - Desktop complete representation, room db studio removed */}
-        <nav className="flex items-center gap-2 overflow-x-auto pb-2.5 pt-1 scrollbar-none border-t border-amber-100">
+        {/* Primary Navigation Tabs - Hidden on mobile (handled by sticky bottom bar) */}
+        <nav className="hidden md:flex items-center gap-2 overflow-x-auto pb-2.5 pt-1 scrollbar-none border-t border-amber-100">
           <button
             onClick={() => setActiveTab('calendar')}
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors shrink-0 ${

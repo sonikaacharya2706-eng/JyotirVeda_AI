@@ -423,6 +423,19 @@ body.elder-mode,
 }
 
 /* -------------------------------------------------------------
+   Global Mobile Overflow Safety & Safe-Area Utilities
+   ------------------------------------------------------------- */
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* -------------------------------------------------------------
    Desktop Screen Element Completeness
    Ensures all elements appear completely as they do on desktop
    ------------------------------------------------------------- */

@@ -278,10 +278,10 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white rounded-3xl shadow-2xl border border-amber-300 w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95">
-        {/* Header */}
-        <div className="bg-gradient-to-r from-red-800 via-amber-700 to-orange-700 px-5 sm:px-6 py-4 text-white flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
+      <div className="bg-white rounded-t-2xl sm:rounded-3xl shadow-2xl border border-amber-300 w-full max-w-6xl h-[92dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95">
+        {/* Sticky Header */}
+        <div className="sticky top-0 z-10 bg-gradient-to-r from-red-800 via-amber-700 to-orange-700 px-4 sm:px-6 py-3.5 sm:py-4 text-white flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20">
               <Compass className="w-6 h-6 text-amber-200" />
@@ -340,7 +340,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                 audioNarration.stop();
                 onClose();
               }}
-              className="p-2 rounded-full hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />
@@ -518,11 +518,11 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
 
         {/* Scrollable Main Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-          {/* Split Two-Column Layout for Temples & Events (Left: Cards List, Right: Live Interactive Map) */}
+          {/* Split Two-Column Layout (Mobile: Map on Top / List Below; Desktop: List Left / Map Right) */}
           {(activeTab === 'temples' || activeTab === 'events') && (
             <div className={`grid gap-4 items-start ${FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1'}`}>
-              {/* Left Column: Temple Cards / Festival Cards */}
-              <div className={`${FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP ? 'lg:col-span-6 lg:max-h-[560px] lg:overflow-y-auto lg:pr-1.5' : ''} space-y-3`}>
+              {/* Temple Cards / Festival Cards */}
+              <div className={`${FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP ? 'order-2 lg:order-1 lg:col-span-6 lg:max-h-[560px] lg:overflow-y-auto lg:pr-1.5' : ''} space-y-3`}>
 
           {/* Tab 1: Upcoming Festivals within Radius */}
           {activeTab === 'events' && (
@@ -780,15 +780,15 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
 
               </div>
 
-              {/* Right Column: Live Interactive Map with Clickable Custom Temple Pins */}
+              {/* Map Panel (Above List on Mobile, Sticky Right Column on Desktop) */}
               {FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP && (
-                <div className="lg:col-span-6 space-y-3 lg:sticky lg:top-0">
+                <div className="order-1 lg:order-2 lg:col-span-6 space-y-3 lg:sticky lg:top-0">
                   <div className="rounded-2xl border border-amber-200 bg-white overflow-hidden shadow-xs">
                     <div className="px-3.5 py-2.5 bg-gradient-to-r from-stone-900 via-amber-950 to-stone-900 text-amber-50 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs">
                         <MapIcon className="w-4 h-4 text-amber-400" />
                         <span className="font-bold">
-                          Interactive Kshetra Map ({nearestTemples.length} Pins)
+                          Offline India Temple Map ({nearestTemples.length} Pins)
                         </span>
                       </div>
                       <div className="flex items-center gap-1 bg-white/10 p-0.5 rounded-lg text-[11px]">
@@ -801,7 +801,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                               : 'text-amber-100 hover:bg-white/10'
                           }`}
                         >
-                          Street Map
+                          India Map
                         </button>
                         <button
                           type="button"

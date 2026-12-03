@@ -1,24 +1,49 @@
 /**
- * JyotirVeda AI - Sacred Panchanga & Festival Notification Service Worker (sw.js)
- * Handles background push notifications, scheduled 1-day / 3-day prior festival alerts,
- * and offline asset caching.
+ * JyotirVeda AI - Offline App-Shell & Sacred Notification Service Worker (sw.js)
+ * Handles complete offline caching (Stale-While-Revalidate / Cache-First for Vite bundles,
+ * HTML, manifest, icon, and voice samples) plus background sacred festival notifications.
  */
 
-const CACHE_NAME = 'jyotirveda-panchang-v1';
+const CACHE_NAME = 'jyotirveda-panchang-v2';
 const NOTIFIED_CACHE_KEY = 'jyotirveda-sw-notified-v1';
+
+const APP_SHELL_ASSETS = [
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/icon.svg',
+  '/assets/voice-samples/knf_09696_02117259523_51556912.wav',
+  '/assets/voice-samples/mlf_01130_00265871390_e5ba1e1d.wav',
+  '/assets/voice-samples/sent_10_87b7c87d.wav',
+  '/assets/voice-samples/tef_09935_01765757183_a17010c5.wav',
+];
 
 // Keep an in-memory copy of synced reminders for background periodic checks
 let syncedReminders = [];
 
+async function precacheShellAndBuiltAssets() {
+  const cache = await caches.open(CACHE_NAME);
+  await Promise.allSettled(APP_SHELL_ASSETS.map((url) => cache.add(url)));
+
+  // Inspect index.html so built hashed Vite JS/CSS bundles are cached right away
+  try {
+    const htmlRes = await fetch('/index.html', { cache: 'no-cache' });
+    if (htmlRes && htmlRes.ok) {
+      await cache.put('/index.html', htmlRes.clone());
+      await cache.put('/', htmlRes.clone());
+      const htmlText = await htmlRes.text();
+      const assetMatches = htmlText.match(/\/assets\/[^"'\s)]+/g) || [];
+      const uniqueAssets = Array.from(new Set(assetMatches));
+      await Promise.allSettled(uniqueAssets.map((url) => cache.add(url)));
+    }
+  } catch (_err) {
+    // Graceful no-op if already offline during install check
+  }
+}
+
 self.addEventListener('install', (event) => {
   self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(['/', '/index.html', '/icon.svg']).catch(() => {
-        // Non-blocking if individual asset fails in dev mode
-      });
-    })
-  );
+  event.waitUntil(precacheShellAndBuiltAssets());
 });
 
 self.addEventListener('activate', (event) => {
@@ -36,6 +61,63 @@ self.addEventListener('activate', (event) => {
         )
       ),
     ])
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (!req || req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Never intercept /api/* calls; client offline fallbacks handle them immediately
+  if (url.pathname.startsWith('/api/')) return;
+
+  // 1. Navigation requests (HTML app shell) -> Stale-While-Revalidate / Instant Cache fallback
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached =
+          (await cache.match('/index.html')) || (await cache.match('/'));
+
+        const networkFetch = fetch(req)
+          .then((networkRes) => {
+            if (networkRes && networkRes.ok) {
+              cache.put('/index.html', networkRes.clone());
+              cache.put('/', networkRes.clone());
+            }
+            return networkRes;
+          })
+          .catch(() => cached);
+
+        return cached || networkFetch;
+      })
+    );
+    return;
+  }
+
+  // 2. Vite JS/CSS bundles, manifest, SVG, and voice sample assets -> Cache-First + Revalidate
+  event.respondWith(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(req);
+      const revalidate = fetch(req)
+        .then((networkRes) => {
+          if (networkRes && networkRes.ok) {
+            cache.put(req, networkRes.clone());
+          }
+          return networkRes;
+        })
+        .catch(() => null);
+
+      if (cached) {
+        event.waitUntil(revalidate);
+        return cached;
+      }
+
+      const fresh = await revalidate;
+      return fresh || new Response('Offline asset unavailable', { status: 503 });
+    })
   );
 });
 

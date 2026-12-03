@@ -374,17 +374,18 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-amber-200 overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+      <div className="bg-white w-full max-w-3xl rounded-t-2xl sm:rounded-3xl shadow-2xl border border-amber-200 overflow-hidden flex flex-col h-[92dvh] sm:h-auto sm:max-h-[92vh]">
         
-        {/* Modal Header Banner */}
-        <div className="relative bg-gradient-to-r from-amber-900 via-amber-800 to-orange-900 text-white p-5 sm:p-6">
+        {/* Sticky Modal Header Banner */}
+        <div className="sticky top-0 z-10 shrink-0 relative bg-gradient-to-r from-amber-900 via-amber-800 to-orange-900 text-white p-4 sm:p-6">
           <button
             onClick={() => {
               audioNarration.stop();
               onClose();
             }}
-            className="absolute top-4 right-4 p-2 rounded-full text-amber-200 hover:text-white hover:bg-white/10 transition-colors"
+            className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-amber-200 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
+            aria-label="Close Daily Panchanga"
           >
             <X className="w-5 h-5" />
           </button>

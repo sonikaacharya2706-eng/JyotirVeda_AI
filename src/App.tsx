@@ -41,7 +41,7 @@ import {
   isPushAlertsEnabled,
   TriggeredFestivalAlert,
 } from './utils/notificationService';
-import { Sparkles, BellRing, Bell, Check, X } from 'lucide-react';
+import { Sparkles, BellRing, Bell, Check, X, Calendar, CalendarCheck, Compass } from 'lucide-react';
 
 const GUEST_MODE_STORAGE_KEY = 'jyotirveda_guest_mode';
 const DARK_MODE_STORAGE_KEY = 'jyotirveda_dark_mode';
@@ -793,7 +793,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen bg-stone-100/70 dark:bg-[#141210] text-stone-900 dark:text-[#F5F2EB] font-sans flex flex-col selection:bg-amber-200 selection:text-amber-950 ${
+      className={`min-h-screen w-full max-w-full overflow-x-hidden bg-stone-100/70 dark:bg-[#141210] text-stone-900 dark:text-[#F5F2EB] font-sans flex flex-col selection:bg-amber-200 selection:text-amber-950 ${
         profile.isElderMode ? 'text-base sm:text-lg' : ''
       }`}
     >
@@ -823,7 +823,7 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-6 pb-24 md:pb-8">
         {/* Top Personalization Callout Card when user is not signed in */}
         {(isGuestMode || profile.isLoggedIn === false) && (
           <div className="bg-gradient-to-br from-amber-50 via-orange-50/70 to-stone-50 dark:from-[#27231F] dark:via-[#1E1B18] dark:to-[#27231F] rounded-3xl p-5 sm:p-6 border border-amber-200/90 dark:border-[#3D3731] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -978,7 +978,7 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-stone-200 py-6 mt-auto">
+      <footer className="bg-white border-t border-stone-200 pt-6 pb-24 md:pb-6 mt-auto">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-500">
           <div>
             <strong className="text-stone-800">{getTranslation(profile.language, 'appTitle')}</strong> · {getTranslation(profile.language, 'appSubtitle')}
@@ -1099,8 +1099,8 @@ export default function App() {
         language={profile.language}
       />
 
-      {/* Floating AI Guru Helper in Bottom Right Corner */}
-      <aside aria-label="AI Spiritual Assistant" className="fixed bottom-6 right-6 z-40">
+      {/* Floating AI Guru Helper in Bottom Right Corner (Desktop / Tablet Only) */}
+      <aside aria-label="AI Spiritual Assistant" className="hidden md:block fixed bottom-6 right-6 z-40">
         <button
           onClick={() => setIsAIAssistantOpen(true)}
           className="group flex items-center gap-2.5 px-4 py-3 rounded-full bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-white font-bold shadow-xl shadow-amber-950/25 hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-200 border-2 border-amber-300/60 cursor-pointer"
@@ -1115,6 +1115,97 @@ export default function App() {
           </span>
         </button>
       </aside>
+
+      {/* Mobile Sticky 5-Tab Bottom Navigation Bar (Panchang, Muhurta, Temples, Vrats, AI Guru) */}
+      <nav
+        aria-label="Mobile Bottom Navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#1E1B18]/95 backdrop-blur-md border-t border-amber-200 dark:border-[#332E29] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
+      >
+        <div className="grid grid-cols-5 items-stretch max-w-full">
+          <button
+            type="button"
+            onClick={() => {
+              setIsTemplesOpen(false);
+              setIsAIAssistantOpen(false);
+              setActiveTab('calendar');
+            }}
+            className={`min-h-[52px] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
+              activeTab === 'calendar' && !isTemplesOpen && !isAIAssistantOpen
+                ? 'text-amber-700 dark:text-amber-400 bg-amber-50/70 dark:bg-[#27231F]'
+                : 'text-stone-500 dark:text-[#968E84]'
+            }`}
+          >
+            <Calendar className="w-5 h-5" />
+            <span className="truncate max-w-full">Panchang</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsTemplesOpen(false);
+              setIsAIAssistantOpen(false);
+              setActiveTab('muhurta');
+            }}
+            className={`min-h-[52px] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
+              activeTab === 'muhurta' && !isTemplesOpen && !isAIAssistantOpen
+                ? 'text-amber-700 dark:text-amber-400 bg-amber-50/70 dark:bg-[#27231F]'
+                : 'text-stone-500 dark:text-[#968E84]'
+            }`}
+          >
+            <Sparkles className="w-5 h-5" />
+            <span className="truncate max-w-full">Muhurta</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsAIAssistantOpen(false);
+              setIsTemplesOpen(true);
+            }}
+            className={`min-h-[52px] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
+              isTemplesOpen
+                ? 'text-amber-700 dark:text-amber-400 bg-amber-50/70 dark:bg-[#27231F]'
+                : 'text-stone-500 dark:text-[#968E84]'
+            }`}
+          >
+            <Compass className="w-5 h-5" />
+            <span className="truncate max-w-full">Temples</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsTemplesOpen(false);
+              setIsAIAssistantOpen(false);
+              setActiveTab('reminders');
+            }}
+            className={`min-h-[52px] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
+              activeTab === 'reminders' && !isTemplesOpen && !isAIAssistantOpen
+                ? 'text-amber-700 dark:text-amber-400 bg-amber-50/70 dark:bg-[#27231F]'
+                : 'text-stone-500 dark:text-[#968E84]'
+            }`}
+          >
+            <CalendarCheck className="w-5 h-5" />
+            <span className="truncate max-w-full">Vrats</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsTemplesOpen(false);
+              setIsAIAssistantOpen(true);
+            }}
+            className={`min-h-[52px] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
+              isAIAssistantOpen
+                ? 'text-amber-700 dark:text-amber-400 bg-amber-50/70 dark:bg-[#27231F]'
+                : 'text-stone-500 dark:text-[#968E84]'
+            }`}
+          >
+            <Sparkles className="w-5 h-5 text-orange-500" />
+            <span className="truncate max-w-full">AI Guru</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

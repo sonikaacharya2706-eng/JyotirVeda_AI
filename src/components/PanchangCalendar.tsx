@@ -320,25 +320,27 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
               </p>
             </div>
 
-            {/* Quick Actions & Timings */}
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 sm:px-4 border border-white/15">
-                <div className="text-[11px] text-amber-300 font-bold">{t('abhijitMuhurta')}</div>
-                <div className="text-sm sm:text-base font-mono font-bold text-white">
-                  {todayPanchang.shubhaTimings.abhijit}
+            {/* Quick Actions & Timings - Vertical stack & full-width buttons on mobile */}
+            <div className="w-full lg:w-auto flex flex-col sm:grid sm:grid-cols-2 lg:flex lg:flex-row lg:items-center gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:contents">
+                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 sm:px-4 border border-white/15">
+                  <div className="text-[11px] text-amber-300 font-bold">{t('abhijitMuhurta')}</div>
+                  <div className="text-xs sm:text-base font-mono font-bold text-white">
+                    {todayPanchang.shubhaTimings.abhijit}
+                  </div>
                 </div>
-              </div>
 
-              <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 sm:px-4 border border-white/15">
-                <div className="text-[11px] text-rose-300 font-bold">{t('rahuKalam')}</div>
-                <div className="text-sm sm:text-base font-mono font-bold text-rose-200">
-                  {todayPanchang.ashubhaTimings.rahuKalam}
+                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 sm:px-4 border border-white/15">
+                  <div className="text-[11px] text-rose-300 font-bold">{t('rahuKalam')}</div>
+                  <div className="text-xs sm:text-base font-mono font-bold text-rose-200">
+                    {todayPanchang.ashubhaTimings.rahuKalam}
+                  </div>
                 </div>
               </div>
 
               <button
                 onClick={() => onSelectDate(todayPanchang)}
-                className="px-4 py-3 rounded-2xl text-xs font-black bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 shadow-lg shadow-amber-500/25 transition-all flex items-center gap-2"
+                className="w-full sm:w-auto min-h-[44px] justify-center px-4 py-3 rounded-2xl text-xs font-black bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 shadow-lg shadow-amber-500/25 transition-all flex items-center gap-2"
               >
                 <span>{t('viewDetails')}</span>
               </button>
@@ -349,7 +351,7 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
                   const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
                   audioNarration.prefetch(buildPanchangaSpokenText(todayPanchang, lang), speechCode);
                 }}
-                className={`p-3 rounded-2xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`w-full sm:w-auto min-h-[44px] justify-center p-3 rounded-2xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
                   isTodayAudioPlaying
                     ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-400 shadow-lg shadow-rose-600/30 animate-pulse'
                     : 'bg-white/15 hover:bg-white/25 text-white border-white/20'
@@ -529,8 +531,8 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
               <div
                 key={idx}
                 onClick={() => onSelectDate(panchang)}
-                className={`group relative rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                  isElder ? 'min-h-[105px] p-2.5 sm:p-3' : 'min-h-[90px] p-1.5 sm:p-2.5'
+                className={`group relative rounded-xl sm:rounded-2xl border transition-all cursor-pointer flex flex-col justify-between min-w-0 overflow-hidden ${
+                  isElder ? 'min-h-[82px] sm:min-h-[105px] p-1.5 sm:p-3' : 'min-h-[68px] sm:min-h-[92px] p-1 sm:p-2.5'
                 } ${
                   isToday
                     ? 'bg-amber-100/60 border-amber-500 shadow-md ring-2 ring-amber-400/50'
@@ -540,11 +542,11 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
                 }`}
               >
                 {/* Cell Top Header: Date number & Moon icon */}
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-0.5">
                   <span
-                    className={`font-bold rounded-lg text-xs sm:text-sm flex items-center justify-center ${
+                    className={`font-bold rounded-md sm:rounded-lg text-xs sm:text-sm flex items-center justify-center ${
                       isToday
-                        ? 'w-6 h-6 bg-amber-600 text-white font-extrabold shadow-xs'
+                        ? 'w-5 h-5 sm:w-6 sm:h-6 bg-amber-600 text-white font-extrabold shadow-xs'
                         : isCurrentMonth
                         ? 'text-slate-800'
                         : 'text-slate-400'
@@ -553,56 +555,70 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
                     {date.getDate()}
                   </span>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5 shrink-0">
                     {isPurnima ? (
-                      <span className="text-amber-500 font-bold text-xs" title={t('purnima')}>🌕</span>
+                      <span className="text-amber-500 font-bold text-[10px] sm:text-xs" title={t('purnima')}>🌕</span>
                     ) : isAmavasya ? (
-                      <span className="text-slate-700 font-bold text-xs" title={t('amavasya')}>🌑</span>
+                      <span className="text-slate-700 font-bold text-[10px] sm:text-xs" title={t('amavasya')}>🌑</span>
                     ) : isShukla ? (
-                      <span className="text-amber-500 text-[11px]" title={t('shuklaPaksha')}>🌓</span>
+                      <span className="text-amber-500 text-[9px] sm:text-[11px]" title={t('shuklaPaksha')}>🌓</span>
                     ) : (
-                      <span className="text-slate-400 text-[11px]" title={t('krishnaPaksha')}>🌗</span>
+                      <span className="text-slate-400 text-[9px] sm:text-[11px]" title={t('krishnaPaksha')}>🌗</span>
                     )}
                   </div>
                 </div>
 
-                {/* Tithi & Nakshatra Information */}
-                <div className="my-1 space-y-0.5">
+                {/* Compact Tithi label (plus Nakshatra on tablet/desktop) */}
+                <div className="my-0.5 sm:my-1 space-y-0.5 min-w-0">
                   <div
-                    className={`${isElder ? 'text-xs' : 'text-[11px]'} font-bold leading-tight truncate ${
+                    className={`${isElder ? 'text-[10px] sm:text-xs' : 'text-[9px] sm:text-[11px]'} font-bold leading-tight truncate ${
                       isEkadashi ? 'text-indigo-700' : isPurnima ? 'text-amber-800' : 'text-slate-800'
                     }`}
                   >
                     {getLocalizedTithiName(panchang.tithi.name, lang).split(' ')[0]}
                   </div>
-                  <div className={`${isElder ? 'text-[11px]' : 'text-[10px]'} text-slate-500 truncate`}>
+                  <div className={`hidden sm:block ${isElder ? 'text-[11px]' : 'text-[10px]'} text-slate-500 truncate`}>
                     {getLocalizedNakshatraName(panchang.nakshatra.name, lang)}
                   </div>
                 </div>
 
-                {/* Event or Auspicious Tag */}
-                <div className="min-h-[18px]">
-                  {hasSpecialEvent ? (
-                    (() => {
-                      const locEv = getLocalizedSpecialEvent(panchang.specialEvents[0], lang);
-                      return (
-                        <div
-                          className="text-[10px] font-bold text-amber-950 bg-amber-200/90 rounded px-1.5 py-0.5 truncate border border-amber-300"
-                          title={locEv.description}
-                        >
-                          {locEv.title}
-                        </div>
-                      );
-                    })()
-                  ) : panchang.marriageSuitability.isVivahaMuhurta ? (
-                    <div className="text-[10px] font-semibold text-rose-800 bg-rose-100 rounded px-1 py-0.5 truncate">
-                      {t('marriage').split(' ')[0]}
-                    </div>
-                  ) : panchang.businessSuitability.rating === 'Excellent' ? (
-                    <div className="text-[10px] font-semibold text-emerald-800 bg-emerald-100 rounded px-1 py-0.5 truncate">
-                      {t('good')}
-                    </div>
-                  ) : null}
+                {/* Mobile Auspicious Dot Indicator & Desktop Event Tag */}
+                <div className="min-h-[10px] sm:min-h-[18px] flex items-center">
+                  {/* Compact Dot on Mobile (< 640px) */}
+                  <div className="sm:hidden flex items-center gap-1">
+                    {hasSpecialEvent ? (
+                      <span className="w-2 h-2 rounded-full bg-amber-500 ring-1 ring-amber-300" title={panchang.specialEvents[0]?.title} />
+                    ) : panchang.marriageSuitability.isVivahaMuhurta ? (
+                      <span className="w-2 h-2 rounded-full bg-rose-500" title="Marriage Muhurta" />
+                    ) : panchang.businessSuitability.rating === 'Excellent' ? (
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" title="Good" />
+                    ) : null}
+                  </div>
+
+                  {/* Full Tag on Tablet/Desktop (sm+) */}
+                  <div className="hidden sm:block w-full min-w-0">
+                    {hasSpecialEvent ? (
+                      (() => {
+                        const locEv = getLocalizedSpecialEvent(panchang.specialEvents[0], lang);
+                        return (
+                          <div
+                            className="text-[10px] font-bold text-amber-950 bg-amber-200/90 rounded px-1.5 py-0.5 truncate border border-amber-300"
+                            title={locEv.description}
+                          >
+                            {locEv.title}
+                          </div>
+                        );
+                      })()
+                    ) : panchang.marriageSuitability.isVivahaMuhurta ? (
+                      <div className="text-[10px] font-semibold text-rose-800 bg-rose-100 rounded px-1 py-0.5 truncate">
+                        {t('marriage').split(' ')[0]}
+                      </div>
+                    ) : panchang.businessSuitability.rating === 'Excellent' ? (
+                      <div className="text-[10px] font-semibold text-emerald-800 bg-emerald-100 rounded px-1 py-0.5 truncate">
+                        {t('good')}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             );
