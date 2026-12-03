@@ -105,6 +105,7 @@ export default function App() {
   const [isTranslationCorpusOpen, setIsTranslationCorpusOpen] = useState(false);
   const [isTodayAudioPlaying, setIsTodayAudioPlaying] = useState(false);
   const [isTodayAudioLoading, setIsTodayAudioLoading] = useState(false);
+  const [audioToastMessage, setAudioToastMessage] = useState<string | null>(null);
   // Cross-tab interaction prefill state
   const [reminderPrefill, setReminderPrefill] = useState<{ date: string; tithi: string } | null>(null);
   const [journalPrefill, setJournalPrefill] = useState<{ date: string; nakshatra: string; tithi: string } | null>(null);
@@ -552,6 +553,24 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
   }, [isDarkMode]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let dismissTimer: number | undefined;
+    const handleAudioToast = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ message?: string }>).detail;
+      const msg = detail?.message;
+      if (!msg) return;
+      setAudioToastMessage(msg);
+      if (dismissTimer) window.clearTimeout(dismissTimer);
+      dismissTimer = window.setTimeout(() => setAudioToastMessage(null), 4500);
+    };
+    window.addEventListener('jyotirveda:audio-toast', handleAudioToast);
+    return () => {
+      window.removeEventListener('jyotirveda:audio-toast', handleAudioToast);
+      if (dismissTimer) window.clearTimeout(dismissTimer);
+    };
+  }, []);
 
   // Register Service Worker (sw.js) and evaluate saved festival reminders for 1-day / 3-day prior alerts
   const [activeFestivalAlerts, setActiveFestivalAlerts] = useState<TriggeredFestivalAlert[]>([]);
@@ -1110,6 +1129,25 @@ export default function App() {
         language={profile.language}
       />
 
+      {/* Non-blocking Offline / Audio Status Toast */}
+      {audioToastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-36 md:bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-24px)] px-4 py-2.5 rounded-2xl bg-stone-900/95 text-amber-100 border border-amber-500/40 shadow-xl text-xs font-semibold flex items-center gap-2.5 animate-in fade-in"
+        >
+          <span>{audioToastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setAudioToastMessage(null)}
+            className="text-amber-300 hover:text-white p-0.5 cursor-pointer"
+            aria-label="Dismiss message"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Floating AI Guru Helper in Bottom Right Corner (Mobile above bottom nav, & Desktop) */}
       <aside aria-label="AI Spiritual Assistant" className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40">
         <button
@@ -1127,12 +1165,12 @@ export default function App() {
         </button>
       </aside>
 
-      {/* Mobile Sticky 5-Tab Bottom Navigation Bar (Panchang, Muhurta, Temples, Vrats, AI Guru) */}
+      {/* Mobile Sticky 4-Tab Bottom Navigation Bar (Panchang, Muhurta, Temples, Vrats) */}
       <nav
         aria-label="Mobile Bottom Navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#1E1B18]/95 backdrop-blur-md border-t border-amber-200 dark:border-[#332E29] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
       >
-        <div className="grid grid-cols-5 items-stretch max-w-full">
+        <div className="grid grid-cols-4 items-stretch max-w-full">
           <button
             type="button"
             onClick={() => {
@@ -1198,22 +1236,6 @@ export default function App() {
           >
             <CalendarCheck className="w-5 h-5" />
             <span className="truncate max-w-full">Vrats</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setIsTemplesOpen(false);
-              setIsAIAssistantOpen(true);
-            }}
-            className={`min-h-[52px] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
-              isAIAssistantOpen
-                ? 'text-amber-700 dark:text-amber-400 bg-amber-50/70 dark:bg-[#27231F]'
-                : 'text-stone-500 dark:text-[#968E84]'
-            }`}
-          >
-            <Sparkles className="w-5 h-5 text-orange-500" />
-            <span className="truncate max-w-full">AI Guru</span>
           </button>
         </div>
       </nav>

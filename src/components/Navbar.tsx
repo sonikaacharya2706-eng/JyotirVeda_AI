@@ -102,6 +102,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const langButtonRef = useRef<HTMLButtonElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const langContainerRef = useRef<HTMLDivElement>(null);
+  const profileContainerRef = useRef<HTMLDivElement>(null);
+  const moreContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -195,19 +198,50 @@ export const Navbar: React.FC<NavbarProps> = ({
     }
   };
 
-  // Re-calculate position when window resizes or scrolls so dropdown stays aligned
+  // Re-calculate position when window resizes or scrolls, and close dropdowns on outside click/tap or Escape
   useEffect(() => {
     if (!showLanguageDropdown && !showProfileDropdown && !showMoreMenu) return;
+
     const handleReposition = () => {
       if (showLanguageDropdown) updateDropdownPosition();
       if (showProfileDropdown) updateProfileDropdownPosition();
       if (showMoreMenu) updateMoreMenuPosition();
     };
+
+    const handleOutsidePointer = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+
+      if (showLanguageDropdown && langContainerRef.current && !langContainerRef.current.contains(target)) {
+        setShowLanguageDropdown(false);
+      }
+      if (showMoreMenu && moreContainerRef.current && !moreContainerRef.current.contains(target)) {
+        setShowMoreMenu(false);
+      }
+      if (showProfileDropdown && profileContainerRef.current && !profileContainerRef.current.contains(target)) {
+        setShowProfileDropdown(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowLanguageDropdown(false);
+        setShowMoreMenu(false);
+        setShowProfileDropdown(false);
+      }
+    };
+
     window.addEventListener('resize', handleReposition);
     window.addEventListener('scroll', handleReposition, true);
+    document.addEventListener('mousedown', handleOutsidePointer);
+    document.addEventListener('touchstart', handleOutsidePointer, { passive: true });
+    document.addEventListener('keydown', handleEscape);
     return () => {
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
+      document.removeEventListener('mousedown', handleOutsidePointer);
+      document.removeEventListener('touchstart', handleOutsidePointer);
+      document.removeEventListener('keydown', handleEscape);
     };
   }, [showLanguageDropdown, showProfileDropdown, showMoreMenu]);
 
@@ -279,7 +313,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <div className="hidden lg:flex items-center gap-2 shrink-0">
             {/* Language Selector Dropdown - Floating & Unblocked */}
-            <div className="relative shrink-0">
+            <div ref={langContainerRef} className="relative shrink-0">
               <button
                 ref={langButtonRef}
                 onClick={handleToggleLanguageDropdown}
@@ -477,7 +511,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Responsive More / Menu Dropdown beside Profile Avatar (for mobile & tablet) */}
-            <div className="relative lg:hidden shrink-0">
+            <div ref={moreContainerRef} className="relative lg:hidden shrink-0">
               <button
                 ref={moreButtonRef}
                 onClick={handleToggleMoreMenu}
@@ -625,7 +659,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Profile Avatar & Interactive Account Dropdown Anchor */}
-            <div className="relative shrink-0">
+            <div ref={profileContainerRef} className="relative shrink-0">
               <button
                 ref={profileButtonRef}
                 onClick={handleToggleProfileDropdown}

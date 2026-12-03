@@ -393,17 +393,53 @@ class AudioNarrationService {
     return `${shortLang}::${chunk}`;
   }
 
+  private async getPersistedTtsAudio(key: string): Promise<TtsAudioPayload | null> {
+    if (typeof window === 'undefined' || !('caches' in window)) return null;
+    try {
+      const cache = await window.caches.open('jyotirveda-tts-audio-v1');
+      const reqUrl = `https://jyotirveda.local/tts-cache/${encodeURIComponent(key)}`;
+      const res = await cache.match(reqUrl);
+      if (!res) return null;
+      const data = (await res.json()) as Partial<TtsAudioPayload>;
+      if (typeof data?.audioBase64 === 'string' && data.audioBase64) {
+        const payload: TtsAudioPayload = {
+          audioBase64: data.audioBase64,
+          mimeType: typeof data.mimeType === 'string' && data.mimeType ? data.mimeType : 'audio/wav',
+        };
+        this.ttsWavCache.set(key, payload);
+        return payload;
+      }
+    } catch {
+      /* ignore Cache API errors */
+    }
+    return null;
+  }
+
+  private async persistTtsAudio(key: string, payload: TtsAudioPayload): Promise<void> {
+    if (typeof window === 'undefined' || !('caches' in window)) return;
+    try {
+      const cache = await window.caches.open('jyotirveda-tts-audio-v1');
+      const reqUrl = `https://jyotirveda.local/tts-cache/${encodeURIComponent(key)}`;
+      const response = new Response(JSON.stringify(payload), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+      await cache.put(reqUrl, response);
+    } catch {
+      /* ignore Cache API quota errors */
+    }
+  }
+
   private fetchChunkTts(
     chunk: string,
     shortLang: string,
-    timeoutMs = 26000
+    timeoutMs = 4000
   ): Promise<TtsAudioPayload | null> {
     const key = this.getCacheKey(shortLang, chunk);
     const cached = this.ttsWavCache.get(key);
     if (cached) return Promise.resolve(cached);
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return Promise.resolve(null);
+      return this.getPersistedTtsAudio(key);
     }
 
     const existing = this.inFlightTts.get(key);
@@ -418,16 +454,20 @@ class AudioNarrationService {
       }
     }, timeoutMs);
 
-    const promise = fetch('/api/gemini/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: chunk,
-        language: shortLang,
-      }),
-      signal: controller.signal,
-    })
-      .then(async (res) => {
+    const promise = (async (): Promise<TtsAudioPayload | null> => {
+      const persisted = await this.getPersistedTtsAudio(key);
+      if (persisted) return persisted;
+
+      try {
+        const res = await fetch('/api/gemini/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: chunk,
+            language: shortLang,
+          }),
+          signal: controller.signal,
+        });
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok) {
           console.error('[AudioNarration] TTS request failed', {
@@ -456,18 +496,18 @@ class AudioNarrationService {
           if (oldestKey) this.ttsWavCache.delete(oldestKey);
         }
         this.ttsWavCache.set(key, payload);
+        void this.persistTtsAudio(key, payload);
         return payload;
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (!controller.signal.aborted) {
           console.error('[AudioNarration] TTS request could not reach the server', err);
         }
         return null;
-      })
-      .finally(() => {
+      } finally {
         clearTimeout(timer);
         this.inFlightTts.delete(key);
-      });
+      }
+    })();
 
     this.inFlightTts.set(key, promise);
     return promise;
@@ -973,13 +1013,11 @@ class AudioNarrationService {
     const firstKey = this.getCacheKey(shortLang, chunks[0]);
     const isFirstCached = this.ttsWavCache.has(firstKey);
     const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
-    if (!isFirstCached && isOnline) {
-      options.onLoadingChange?.(true);
-    }
+    options.onLoadingChange?.(!isFirstCached && isOnline);
 
-    // Fetch opening chunk (<= 120 chars) immediately and pipeline remaining chunks in parallel
-    const chunkFetches: Promise<TtsAudioPayload | null>[] = chunks.map((chunk) =>
-      this.fetchChunkTts(chunk, shortLang, 45000)
+    // Fetch opening chunk (<= 120 chars, 4s timeout) immediately & pipeline rest if online
+    const chunkFetches: Promise<TtsAudioPayload | null>[] = chunks.map((chunk, idx) =>
+      this.fetchChunkTts(chunk, shortLang, idx === 0 ? 4000 : 12000)
     );
 
     const runQueue = async () => {
@@ -988,9 +1026,11 @@ class AudioNarrationService {
 
         const chunk = chunks[i];
         const key = this.getCacheKey(shortLang, chunk);
-        const cachedAudio = this.ttsWavCache.get(key);
+        const cachedAudio = this.ttsWavCache.get(key) || (await this.getPersistedTtsAudio(key));
+        if (this.playbackToken !== token) return;
 
         if (cachedAudio) {
+          options.onLoadingChange?.(false);
           const played = await this.playWavBase64Promise(
             cachedAudio.audioBase64,
             options,
@@ -1007,6 +1047,7 @@ class AudioNarrationService {
         if (this.playbackToken !== token) return;
 
         if (ttsPayload) {
+          options.onLoadingChange?.(false);
           const played = await this.playWavBase64Promise(
             ttsPayload.audioBase64,
             options,
@@ -1018,12 +1059,17 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Secondary path: Progressive live 24kHz PCM streaming (/api/gemini/tts-stream)
+        // Stop loading indicator immediately once network TTS fails/times out or offline
+        if (i === 0) {
+          options.onLoadingChange?.(false);
+        }
+
+        // Secondary path: Progressive live 24kHz PCM streaming (/api/gemini/tts-stream) if online
         const streamed = await this.streamLiveHumanAudio(chunk, shortLang, options, token);
         if (this.playbackToken !== token) return;
         if (streamed) continue;
 
-        // Offline-ready fallback: Web Speech API + gentle Om resonance when offline or backend unreachable
+        // Offline fallback: check installed local Web Speech API voice for that language
         const spokenOffline = await this.playOfflineSpeechSynthesis(
           chunk,
           targetLang,
@@ -1034,6 +1080,7 @@ class AudioNarrationService {
         if (this.playbackToken !== token) return;
         if (spokenOffline) continue;
 
+        // No cached audio and no installed local voice for this language offline
         if (this.playbackToken === token) {
           options.onLoadingChange?.(false);
           this.isSpeaking = false;
@@ -1041,6 +1088,16 @@ class AudioNarrationService {
             this.stopTanpuraDrone();
           }
           this.stopGentleOmSound();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('jyotirveda:audio-toast', {
+                detail: {
+                  message:
+                    "You're offline — voice narration requires an internet connection for uncached sections",
+                },
+              })
+            );
+          }
           options.onError?.();
         }
         return;
@@ -1060,7 +1117,7 @@ class AudioNarrationService {
     void runQueue();
   }
 
-  private playOfflineSpeechSynthesis(
+  private async playOfflineSpeechSynthesis(
     chunk: string,
     targetLang: string,
     options: SpeakOptions,
@@ -1068,27 +1125,54 @@ class AudioNarrationService {
     isFirstChunk: boolean
   ): Promise<boolean> {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      return Promise.resolve(false);
+      return false;
+    }
+
+    const resolveVoices = async (): Promise<SpeechSynthesisVoice[]> => {
+      const initial = window.speechSynthesis.getVoices();
+      if (initial && initial.length > 0) return initial;
+      return new Promise<SpeechSynthesisVoice[]>((resolve) => {
+        let done = false;
+        const timer = window.setTimeout(() => {
+          if (!done) {
+            done = true;
+            resolve(window.speechSynthesis.getVoices() || []);
+          }
+        }, 120);
+        window.speechSynthesis.onvoiceschanged = () => {
+          if (!done) {
+            done = true;
+            window.clearTimeout(timer);
+            resolve(window.speechSynthesis.getVoices() || []);
+          }
+        };
+      });
+    };
+
+    const voices = await resolveVoices();
+    if (this.playbackToken !== token) return false;
+
+    const targetLower = (targetLang || 'en-IN').toLowerCase();
+    const short = targetLower.slice(0, 2);
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === targetLower) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-in`)) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-`)) ||
+      voices.find((v) => v.lang.toLowerCase() === short) ||
+      (short === 'sa' ? voices.find((v) => v.lang.toLowerCase().startsWith('hi')) : undefined);
+
+    if (!matchedVoice) {
+      return false;
     }
 
     return new Promise<boolean>((resolve) => {
       try {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(chunk);
-        utterance.lang = targetLang || 'en-IN';
+        utterance.voice = matchedVoice;
+        utterance.lang = matchedVoice.lang || targetLang || 'en-IN';
         utterance.rate = options.rate ?? 0.95;
         utterance.pitch = options.pitch ?? 1.02;
-
-        const voices = window.speechSynthesis.getVoices();
-        if (voices && voices.length > 0) {
-          const short = (targetLang || 'en').slice(0, 2).toLowerCase();
-          const matched =
-            voices.find((v) => v.lang.toLowerCase().startsWith(targetLang.toLowerCase())) ||
-            voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-in`)) ||
-            voices.find((v) => v.lang.toLowerCase().startsWith(short)) ||
-            voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-          if (matched) utterance.voice = matched;
-        }
 
         let settled = false;
         const finish = (ok: boolean) => {
