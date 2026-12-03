@@ -137,7 +137,7 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
         tithiName: 'Shubha Muhurta & Vrata Alerts (1d & 3d Prior)',
         category: 'festival',
         notifyDaysBefore: [1, 3],
-        notes: 'Background notifications via sw.js are active for your saved festivals and vrats.',
+        notes: 'Background notifications are active for your saved festivals and vrats.',
         isCompleted: false,
         createdAt: new Date().toISOString(),
       };
@@ -285,12 +285,6 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
               <Sparkles className="w-3 h-3 text-amber-600" />
               <span>{regionalTradition.badgeLabel}</span>
             </span>
-            {swActive && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold normal-case">
-                <BellRing className="w-3 h-3 text-emerald-600" />
-                <span>sw.js Push Worker Ready</span>
-              </span>
-            )}
           </div>
           <h2 className="text-xl sm:text-2xl font-serif font-bold text-stone-900 tracking-tight">
             {t('reminders')}
@@ -368,7 +362,7 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
               <p className="text-xs text-amber-200/90 mt-0.5 max-w-2xl">
                 {language === 'kn'
                   ? 'ನೀವು ಉಳಿಸಿದ ಹಬ್ಬ, ಏಕಾದಶಿ ಅಥವಾ ಮುಹೂರ್ತಕ್ಕೆ ೧ ದಿನ ಮತ್ತು ೩ ದಿನಗಳ ಮೊದಲು ಬ್ರೌಸರ್ ನೋಟಿಫಿಕೇಶನ್ ಪಡೆಯಿರಿ.'
-                  : 'Receive automatic local background notifications via Service Worker (sw.js) 1 day or 3 days prior to saved Ekadashi Vrats, Pradosham, and Shubha Muhurtas.'}
+                  : 'Receive automatic sacred morning notifications 1 day or 3 days prior to saved Ekadashi Vrats, Pradosham, and Shubha Muhurtas.'}
               </p>
             </div>
           </div>
@@ -423,7 +417,7 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
               </span>
             </div>
             <span className="text-[10px] font-semibold text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded-full">
-              {permissionState === 'granted' ? 'Browser Push + sw.js Active' : 'Local Alert Active'}
+              {permissionState === 'granted' ? 'Sacred Push Alerts Active' : 'Local Alert Active'}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

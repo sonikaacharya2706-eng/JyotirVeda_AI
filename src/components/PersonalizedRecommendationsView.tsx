@@ -139,11 +139,11 @@ export const PersonalizedRecommendationsView: React.FC<PersonalizedRecommendatio
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-serif text-base sm:text-lg font-bold text-slate-900">
                 {t('personalizedForYou')}
               </h2>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-extrabold uppercase">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-extrabold uppercase truncate max-w-full">
                 {profile.name} · {profile.rashi ? getLocalizedRashiName(profile.rashi, language) : ''} · {profile.nakshatra ? getLocalizedNakshatraName(profile.nakshatra, language) : ''}
               </span>
             </div>
@@ -208,8 +208,8 @@ export const PersonalizedRecommendationsView: React.FC<PersonalizedRecommendatio
                   </span>
 
                   {item.timingWindow && (
-                    <span className="text-[11px] font-mono font-semibold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60 flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-amber-700" />
+                    <span className="text-[11px] font-mono font-semibold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60 flex items-center gap-1 whitespace-nowrap shrink-0">
+                      <Clock className="w-3 h-3 text-amber-700 shrink-0" />
                       {item.timingWindow}
                     </span>
                   )}

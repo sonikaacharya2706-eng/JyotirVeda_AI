@@ -54,6 +54,7 @@ interface PanchangCalendarProps {
   onNavigateToMuhurta: () => void;
   onPlayTodayAudio: (day: PanchangaDay) => void;
   isTodayAudioPlaying?: boolean;
+  isTodayAudioLoading?: boolean;
   onOpenAIAssistant?: () => void;
   onOpenNeighboringTemples?: () => void;
   onRequestSignIn?: () => void;
@@ -68,6 +69,7 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
   onNavigateToMuhurta,
   onPlayTodayAudio,
   isTodayAudioPlaying = false,
+  isTodayAudioLoading = false,
   onOpenAIAssistant,
   onOpenNeighboringTemples,
   onRequestSignIn,
@@ -322,17 +324,17 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
 
             {/* Quick Actions & Timings - Vertical stack & full-width buttons on mobile */}
             <div className="w-full lg:w-auto flex flex-col sm:grid sm:grid-cols-2 lg:flex lg:flex-row lg:items-center gap-2.5 sm:gap-3">
-              <div className="grid grid-cols-2 gap-2.5 sm:contents">
-                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 sm:px-4 border border-white/15">
+              <div className="grid grid-cols-1 xs:grid-cols-2 sm:contents gap-2.5">
+                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 sm:px-4 border border-white/15 min-w-0">
                   <div className="text-[11px] text-amber-300 font-bold">{t('abhijitMuhurta')}</div>
-                  <div className="text-xs sm:text-base font-mono font-bold text-white">
+                  <div className="text-sm sm:text-base font-mono font-bold text-white whitespace-nowrap">
                     {todayPanchang.shubhaTimings.abhijit}
                   </div>
                 </div>
 
-                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 sm:px-4 border border-white/15">
+                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 sm:px-4 border border-white/15 min-w-0">
                   <div className="text-[11px] text-rose-300 font-bold">{t('rahuKalam')}</div>
-                  <div className="text-xs sm:text-base font-mono font-bold text-rose-200">
+                  <div className="text-sm sm:text-base font-mono font-bold text-rose-200 whitespace-nowrap">
                     {todayPanchang.ashubhaTimings.rahuKalam}
                   </div>
                 </div>
@@ -340,7 +342,7 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
 
               <button
                 onClick={() => onSelectDate(todayPanchang)}
-                className="w-full sm:w-auto min-h-[44px] justify-center px-4 py-3 rounded-2xl text-xs font-black bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 shadow-lg shadow-amber-500/25 transition-all flex items-center gap-2"
+                className="w-full sm:w-auto min-h-[44px] justify-center px-4 py-3 rounded-2xl text-xs font-black bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 shadow-lg shadow-amber-500/25 transition-all flex items-center gap-2 whitespace-nowrap"
               >
                 <span>{t('viewDetails')}</span>
               </button>
@@ -351,20 +353,26 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
                   const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
                   audioNarration.prefetch(buildPanchangaSpokenText(todayPanchang, lang), speechCode);
                 }}
-                className={`w-full sm:w-auto min-h-[44px] justify-center p-3 rounded-2xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
-                  isTodayAudioPlaying
+                className={`w-full sm:w-auto min-h-[44px] justify-center p-3 rounded-2xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  isTodayAudioPlaying && !isTodayAudioLoading
                     ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-400 shadow-lg shadow-rose-600/30 animate-pulse'
                     : 'bg-white/15 hover:bg-white/25 text-white border-white/20'
                 }`}
                 title={isTodayAudioPlaying ? t('stopAudio') : t('listenAudio')}
               >
-                {isTodayAudioPlaying ? (
+                {isTodayAudioLoading ? (
+                  <Sparkles className="w-4 h-4 animate-spin text-amber-300" />
+                ) : isTodayAudioPlaying ? (
                   <VolumeX className="w-4 h-4 text-white" />
                 ) : (
                   <Volume2 className="w-4 h-4 text-amber-300" />
                 )}
                 <span className="text-xs font-semibold">
-                  {isTodayAudioPlaying ? t('stopAudio') : t('audio')}
+                  {isTodayAudioLoading
+                    ? 'Loading voice...'
+                    : isTodayAudioPlaying
+                    ? t('stopAudio')
+                    : t('audio')}
                 </span>
               </button>
             </div>

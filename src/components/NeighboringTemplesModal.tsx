@@ -280,158 +280,91 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
       <div className="bg-white rounded-t-2xl sm:rounded-3xl shadow-2xl border border-amber-300 w-full max-w-6xl h-[92dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95">
-        {/* Sticky Header */}
-        <div className="sticky top-0 z-10 bg-gradient-to-r from-red-800 via-amber-700 to-orange-700 px-4 sm:px-6 py-3.5 sm:py-4 text-white flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20">
-              <Compass className="w-6 h-6 text-amber-200" />
+        {/* Compact Sticky Header */}
+        <div className="sticky top-0 z-10 bg-gradient-to-r from-red-800 via-amber-700 to-orange-700 px-4 sm:px-6 py-2.5 sm:py-4 text-white flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20 shrink-0">
+              <Compass className="w-4 h-4 sm:w-6 sm:h-6 text-amber-200" />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-serif text-lg sm:text-xl font-bold">
-                  {FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP
-                    ? language === 'kn'
-                      ? 'ಹತ್ತಿರದ ದೇವಾಲಯಗಳು ಮತ್ತು ಪವಿತ್ರ ಕ್ಷೇತ್ರಗಳ ನಕ್ಷೆ'
-                      : language === 'hi'
-                      ? 'निकटवर्ती मंदिर एवं पावन क्षेत्र मानचित्र'
-                      : language === 'ta'
-                      ? 'அருகிலுள்ள கோவில்கள் மற்றும் திருத்தல வரைபடம்'
-                      : language === 'te'
-                      ? 'సమీప దేవాలయాలు మరియు పవిత్ర క్షేత్ర పటం'
-                      : language === 'ml'
-                      ? 'സമീപത്തെ ക്ഷേത്രങ്ങളും പുണ്യക്ഷേത്ര ഭൂപടവും'
-                      : language === 'sa'
-                      ? 'निकटस्थ-मन्दिराणि पावनक्षेत्र-मानचित्रम्'
-                      : 'Neighboring Sacred Kshetras & Interactive Map'
-                    : language === 'kn'
-                    ? 'ಹತ್ತಿರದ ದೇವಾಲಯಗಳು ಮತ್ತು ಪವಿತ್ರ ಕ್ಷೇತ್ರಗಳು'
-                    : language === 'hi'
-                    ? 'निकटवर्ती मंदिर एवं पावन क्षेत्र'
-                    : language === 'ta'
-                    ? 'அருகிலுள்ள கோவில்கள் மற்றும் திருத்தலங்கள்'
-                    : language === 'te'
-                    ? 'సమీప దేవాలయాలు మరియు పవిత్ర క్షేత్రాలు'
-                    : language === 'ml'
-                    ? 'സമീപത്തെ ക്ഷേത്രങ്ങളും പുണ്യക്ഷേത്രങ്ങളും'
-                    : language === 'sa'
-                    ? 'निकटस्थ-मन्दिराणि पावनक्षेत्राणि च'
-                    : 'Neighboring Sacred Kshetras & Temples'}
-                </h2>
-                <span className="text-[11px] text-amber-200/90 font-medium">
-                  · {getTranslation(language, 'gpsProximity')}
-                </span>
-              </div>
-              <p className="text-xs text-amber-100/90 flex flex-wrap items-center gap-1.5 mt-0.5">
-                <MapPin className="w-3.5 h-3.5 text-amber-300" />
+            <div className="min-w-0">
+              <h2 className="font-serif text-sm sm:text-xl font-bold truncate">
+                {language === 'kn'
+                  ? 'ಹತ್ತಿರದ ದೇವಾಲಯಗಳು ಮತ್ತು ನಕ್ಷೆ'
+                  : language === 'hi'
+                  ? 'निकटवर्ती मंदिर एवं भारत मानचित्र'
+                  : 'Neighboring Sacred Kshetras & India Map'}
+              </h2>
+              <p className="hidden sm:flex text-xs text-amber-100/90 items-center gap-1.5 mt-0.5 truncate">
+                <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span>
                   {getTranslation(language, 'relativeTo')}{' '}
                   <strong className="text-white">{getLocalizedLocation(profile.location, language)}</strong>
-                </span>
-                <span className="font-mono text-[11px] text-amber-200/80">
-                  ({userLat.toFixed(4)}°N, {userLng.toFixed(4)}°E)
                 </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                audioNarration.stop();
-                onClose();
-              }}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
-              aria-label="Close modal"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+          <button
+            onClick={() => {
+              audioNarration.stop();
+              onClose();
+            }}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
+            aria-label="Close modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
-        {/* Interactive Visual Distance Radius Selector & Mode Controls */}
-        <div className="px-5 sm:px-6 py-3.5 bg-stone-50 border-b border-stone-200 space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            {/* Navigation Tabs */}
-            <div className="flex flex-wrap items-center gap-1 bg-stone-200/80 p-1 rounded-xl text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setActiveTab('temples')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'temples'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                <Compass className="w-3.5 h-3.5 text-amber-700" />
-                <span>
-                  {getTranslation(language, 'allTemplesByDistance')} ({nearestTemples.length})
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('events')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'events'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                <Flame className="w-3.5 h-3.5 text-red-600" />
-                <span>
-                  {getTranslation(language, 'upcomingFestivals')} ({upcomingEvents.length})
-                </span>
-              </button>
-              {FEATURE_FLAGS.ENABLE_GOOGLE_MAPS && (
+        {/* Entire Modal Body Scrolls Vertically on Mobile so Map Never Gets Squished */}
+        <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-4 sm:space-y-5">
+          {/* Interactive Visual Distance Radius Selector & Mode Controls */}
+          <div className="p-3 sm:p-4 bg-stone-50 rounded-2xl border border-stone-200 space-y-2.5 sm:space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              {/* Navigation Tabs */}
+              <div className="flex items-center gap-1 bg-stone-200/80 p-1 rounded-xl text-xs font-bold overflow-x-auto scrollbar-none">
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveTab('maps');
-                    if (!mapsResult && !isMapsLoading) {
-                      handleSearchGoogleMaps();
-                    }
-                  }}
-                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                    activeTab === 'maps'
-                      ? 'bg-amber-700 text-white shadow-2xs font-bold'
+                  onClick={() => setActiveTab('temples')}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    activeTab === 'temples'
+                      ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>Google Maps Grounded</span>
+                  <Compass className="w-3.5 h-3.5 text-amber-700" />
+                  <span>
+                    {getTranslation(language, 'allTemplesByDistance')} ({nearestTemples.length})
+                  </span>
                 </button>
-              )}
-            </div>
-
-            {/* Always-Visible Active Location Badge (Location cannot be hidden by users) */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-900/10 border border-amber-300 text-amber-950 text-xs font-bold">
-              <LocateFixed className="w-3.5 h-3.5 text-amber-700" />
-              <span className="truncate max-w-[200px]">
-                {getLocalizedLocation(profile.location, language)}
-              </span>
-              <span className="font-mono text-[10px] text-amber-800 hidden sm:inline">
-                ({userLat.toFixed(2)}°N, {userLng.toFixed(2)}°E)
-              </span>
-            </div>
-          </div>
-
-          {/* Interactive Visual Distance Radius Selector Bar (10km, 50km, 100km, 250km, 500km, 1500km + Slider) */}
-          <div className="p-3 rounded-2xl bg-white border border-amber-200/80 shadow-2xs space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-amber-700" />
-                <span className="text-xs font-bold text-slate-900">
-                  Visual Distance Radius Selector:
-                </span>
-                <span className="text-xs font-mono font-bold text-amber-800">
-                  {selectedDistance} km
-                </span>
-                <span className="text-[11px] text-stone-500">
-                  · {nearestTemples.length} Sacred Kshetras & {upcomingEvents.length} Festivals in range
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('events')}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    activeTab === 'events'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5 text-red-600" />
+                  <span>
+                    {getTranslation(language, 'upcomingFestivals')} ({upcomingEvents.length})
+                  </span>
+                </button>
               </div>
 
-              {/* Preset Distance Buttons */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              {/* Active Location Pill */}
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-900/10 border border-amber-300 text-amber-950 text-[11px] font-bold self-start lg:self-auto">
+                <LocateFixed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span className="truncate max-w-[200px]">
+                  {getLocalizedLocation(profile.location, language)} · {selectedDistance} km
+                </span>
+              </div>
+            </div>
+
+            {/* Single Compact Row for Distance Pills (10km, 50km, 100km, 250km, 500km, 1500km) + Slider */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                 {RADIUS_PRESETS.map((preset) => {
                   const countInPreset = allTemplesSorted.filter((t) => t.distanceKm <= preset.km).length;
                   const isActive = selectedDistance === preset.km;
@@ -440,51 +373,34 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                       key={preset.km}
                       type="button"
                       onClick={() => setSelectedDistance(preset.km)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1 ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
                         isActive
                           ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'
-                          : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-amber-400 hover:bg-amber-50/40'
+                          : 'bg-white text-stone-700 border-stone-200 hover:border-amber-400'
                       }`}
-                      title={`${preset.tier} (${countInPreset} kshetras)`}
                     >
                       <span>{preset.label}</span>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          isActive ? 'text-amber-100' : 'text-stone-400'
-                        }`}
-                      >
+                      <span className={`text-[10px] font-mono ${isActive ? 'text-amber-100' : 'text-stone-400'}`}>
                         ({countInPreset})
                       </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
 
-            {/* Interactive Range Slider with Visual Scale */}
-            <div className="space-y-1">
-              <div className="flex items-center gap-3">
-                <span className="text-[10px] font-mono text-stone-500 w-10">10 km</span>
-                <div className="relative flex-1 flex items-center">
-                  <input
-                    type="range"
-                    min={10}
-                    max={1500}
-                    step={10}
-                    value={Math.min(1500, selectedDistance)}
-                    onChange={(e) => setSelectedDistance(Number(e.target.value))}
-                    className="w-full h-2 bg-stone-200 rounded-lg appearance-none cursor-pointer accent-amber-600"
-                    aria-label="Select Kshetra Distance Radius in Kilometers"
-                  />
-                </div>
-                <span className="text-[10px] font-mono text-stone-500 w-14 text-right">1500 km</span>
-              </div>
-              <div className="flex justify-between text-[10px] text-stone-400 px-10">
-                <span>Local (10 km)</span>
-                <span>Sub-Regional (50 km)</span>
-                <span>Kshetra Belt (100 km)</span>
-                <span>Regional (250–500 km)</span>
-                <span>Maha-Kshetras (1500 km)</span>
+              <div className="flex items-center gap-2.5">
+                <span className="text-[10px] font-mono text-stone-500 shrink-0">10 km</span>
+                <input
+                  type="range"
+                  min={10}
+                  max={1500}
+                  step={10}
+                  value={Math.min(1500, selectedDistance)}
+                  onChange={(e) => setSelectedDistance(Number(e.target.value))}
+                  className="w-full h-2 bg-stone-200 rounded-lg appearance-none cursor-pointer accent-amber-600"
+                  aria-label="Select Kshetra Distance Radius in Kilometers"
+                />
+                <span className="text-[10px] font-mono text-stone-500 shrink-0">1500 km</span>
               </div>
             </div>
 
@@ -500,7 +416,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                     ? 'ದೇವಾಲಯ, ದೇವತೆ ಅಥವಾ ಊರಿನ ಹೆಸರಿನಿಂದ ಹುಡುಕಿ...'
                     : 'Filter listed temples by name, deity, or town...'
                 }
-                className="w-full pl-9 pr-8 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-xs text-slate-900 focus:ring-2 focus:ring-amber-500"
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl border border-stone-200 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-amber-500"
               />
               {searchQuery && (
                 <button
@@ -514,11 +430,8 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
               )}
             </div>
           </div>
-        </div>
 
-        {/* Scrollable Main Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-          {/* Split Two-Column Layout (Mobile: Map on Top / List Below; Desktop: List Left / Map Right) */}
+          {/* Split Two-Column Layout (Mobile: Generous h-[320px] Map on Top / List Below; Desktop: List Left / Map Right) */}
           {(activeTab === 'temples' || activeTab === 'events') && (
             <div className={`grid gap-4 items-start ${FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1'}`}>
               {/* Temple Cards / Festival Cards */}

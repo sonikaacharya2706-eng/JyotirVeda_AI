@@ -245,9 +245,10 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
   const handlePlayAudio = () => {
     audioNarration.unlock();
 
-    if (isPlayingAudio) {
+    if (isPlayingAudio || loadingAudio) {
       audioNarration.stop();
       setIsPlayingAudio(false);
+      setLoadingAudio(false);
       return;
     }
 
@@ -259,15 +260,22 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
     const textToSpeak = `${immediateScript.sankalpaIntro || ''} ${immediateScript.dailyNarration || ''}`.trim();
     const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
 
-    setLoadingAudio(false);
+    setLoadingAudio(true);
     setIsPlayingAudio(true);
 
     // Start speaking immediately inside the user click gesture (zero waiting for LLM bulletin)
     audioNarration.speak(textToSpeak, {
       lang: speechCode,
       withTanpura: false,
-      onEnd: () => setIsPlayingAudio(false),
-      onError: () => setIsPlayingAudio(false),
+      onLoadingChange: (loading) => setLoadingAudio(loading),
+      onEnd: () => {
+        setLoadingAudio(false);
+        setIsPlayingAudio(false);
+      },
+      onError: () => {
+        setLoadingAudio(false);
+        setIsPlayingAudio(false);
+      },
     });
 
     // Optionally enrich the written Sankalpa/Puja transcript card in the background without blocking audio
@@ -390,7 +398,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
             <X className="w-5 h-5" />
           </button>
 
-          <div className="flex flex-wrap items-center gap-2 mb-2 text-xs font-medium text-amber-200">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-2 pr-12 text-xs font-medium text-amber-200">
             <span className="font-serif tracking-widest uppercase text-amber-300">
               {getLocalizedSamvat(day.samvat, lang)}
             </span>
@@ -414,9 +422,8 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 onClick={handlePlayAudio}
-                disabled={loadingAudio}
-                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shadow-md ${
-                  isPlayingAudio
+                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shadow-md cursor-pointer ${
+                  isPlayingAudio && !loadingAudio
                     ? 'bg-rose-600 text-white hover:bg-rose-700 animate-pulse'
                     : 'bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black'
                 }`}
@@ -429,7 +436,9 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
                   <Play className="w-4 h-4 fill-current" />
                 )}
                 <span>
-                  {isPlayingAudio
+                  {loadingAudio
+                    ? 'Loading voice...'
+                    : isPlayingAudio
                     ? t('stopAudio')
                     : `${t('listenAudio')} (${LANGUAGE_OPTIONS.find(l => l.code === lang)?.nativeName || 'Audio'})`}
                 </span>
@@ -502,11 +511,11 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
           )}
         </div>
 
-        {/* Tab Navigation */}
-        <div className="flex border-b border-slate-200 px-5 bg-slate-50">
+        {/* Compact Horizontal Scroll Sub-Tabs */}
+        <div className="flex items-center overflow-x-auto scrollbar-none border-b border-slate-200 px-3 sm:px-5 bg-slate-50 gap-1 shrink-0">
           <button
             onClick={() => setActiveTab('overview')}
-            className={`py-3 px-3 text-xs font-bold border-b-2 transition-colors ${
+            className={`py-2.5 px-3 text-[11px] sm:text-xs font-bold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'overview'
                 ? 'border-amber-600 text-amber-900 bg-white'
                 : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -516,7 +525,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('choghadiya')}
-            className={`py-3 px-3 text-xs font-bold border-b-2 transition-colors ${
+            className={`py-2.5 px-3 text-[11px] sm:text-xs font-bold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'choghadiya'
                 ? 'border-amber-600 text-amber-900 bg-white'
                 : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -526,7 +535,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('events')}
-            className={`py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 ${
+            className={`py-2.5 px-3 text-[11px] sm:text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'events'
                 ? 'border-amber-600 text-amber-900 bg-white'
                 : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -539,7 +548,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('rituals')}
-            className={`py-3 px-3 text-xs font-bold border-b-2 transition-colors ${
+            className={`py-2.5 px-3 text-[11px] sm:text-xs font-bold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'rituals'
                 ? 'border-amber-600 text-amber-900 bg-white'
                 : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -804,8 +813,8 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-amber-700/60">
                   <span className="text-[11px] text-amber-200">
                     {lang === 'kn'
-                      ? 'ಪವಿತ್ರ ಹಬ್ಬಗಳ ಬೆಳಗಿನ ಪುಶ್ ಎಚ್ಚರಿಕೆಗಳನ್ನು (sw.js) ಸಕ್ರಿಯಗೊಳಿಸುವುದೇ?'
-                      : 'Enable Browser Push Alerts (sw.js) for Sacred Festival Mornings (1d & 3d prior)?'}
+                      ? 'ಪವಿತ್ರ ಹಬ್ಬಗಳ ಬೆಳಗಿನ ಪುಶ್ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸುವುದೇ?'
+                      : 'Enable Sacred Push Alerts for Festival Mornings (1d & 3d prior)?'}
                   </span>
                   <button
                     type="button"
@@ -994,26 +1003,26 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <div>
+        <div className="px-4 sm:px-6 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-500 shrink-0">
+          <div className="truncate">
             <span>{t('location')}: </span>
             <strong className="text-slate-700">{getLocalizedLocation(day.location, lang)}</strong>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-3 sm:flex items-center gap-2">
             <button
               onClick={handleExportDayPDF}
-              className="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="min-h-[40px] justify-center px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
               title={t('exportPDF')}
             >
-              <FileDown className="w-3.5 h-3.5 text-amber-800" />
+              <FileDown className="w-3.5 h-3.5 text-amber-800 shrink-0" />
               <span>{t('exportPDF')}</span>
             </button>
             <button
               onClick={handleDownloadBulletin}
-              className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="min-h-[40px] justify-center px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
               title={t('download')}
             >
-              <Download className="w-3.5 h-3.5 text-amber-700" />
+              <Download className="w-3.5 h-3.5 text-amber-700 shrink-0" />
               <span>{t('download')}</span>
             </button>
             <button
@@ -1021,7 +1030,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
                 audioNarration.stop();
                 onClose();
               }}
-              className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-lg transition-colors cursor-pointer"
+              className="min-h-[40px] justify-center px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-lg transition-colors cursor-pointer"
             >
               {t('close')}
             </button>

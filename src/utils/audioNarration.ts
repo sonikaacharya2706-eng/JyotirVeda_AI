@@ -22,6 +22,7 @@ interface SpeakOptions {
   withTanpura?: boolean;
   withOmSound?: boolean; // Gentle, very mild Om resonance during narration (default: true)
   onStart?: () => void;
+  onLoadingChange?: (isLoading: boolean) => void;
   onEnd?: () => void;
   onError?: () => void;
 }
@@ -329,35 +330,63 @@ class AudioNarrationService {
   }
 
   /**
-   * Keeps short/medium narrations (<= 900 chars) in ONE single neural TTS call so human voice
-   * stays continuous and never multiplies API quota usage. Only splits very long text.
+   * Splits the opening phrase/sentence (<= 120 chars) so the first /api/gemini/tts chunk
+   * returns in ~300-500 ms while subsequent chunks fetch in parallel in the background.
    */
   private splitIntoSpeechChunks(text: string): string[] {
     const cleaned = this.cleanForSpeech(text);
     if (!cleaned) return [];
-    if (cleaned.length <= 900) return [cleaned];
+    if (cleaned.length <= 120) return [cleaned];
 
     const sentences = cleaned
       .split(/(?<=[.!?।॥])\s+/)
       .map((s) => s.trim())
       .filter(Boolean);
 
-    if (sentences.length <= 1) return [cleaned];
-
     const chunks: string[] = [];
+    let firstSentence = sentences[0] || cleaned;
+    let remainingStartIdx = 1;
+
+    if (firstSentence.length > 120) {
+      // Break long opening sentence on a comma/semicolon/space before 120 chars
+      const subSlice = firstSentence.slice(0, 120);
+      const breakAt = Math.max(
+        subSlice.lastIndexOf(','),
+        subSlice.lastIndexOf(';'),
+        subSlice.lastIndexOf(':')
+      );
+      const splitIdx = breakAt >= 36 ? breakAt + 1 : subSlice.lastIndexOf(' ');
+      if (splitIdx >= 24) {
+        chunks.push(firstSentence.slice(0, splitIdx).trim());
+        const leftover = firstSentence.slice(splitIdx).trim();
+        if (leftover) {
+          sentences[0] = leftover;
+          remainingStartIdx = 0;
+        }
+      } else {
+        chunks.push(firstSentence.slice(0, 120).trim());
+        sentences[0] = firstSentence.slice(120).trim();
+        remainingStartIdx = 0;
+      }
+    } else {
+      chunks.push(firstSentence);
+    }
+
     let buffer = '';
-    for (let i = 0; i < sentences.length; i++) {
-      const candidate = buffer ? `${buffer} ${sentences[i]}` : sentences[i];
-      if (candidate.length <= 750 || !buffer) {
+    for (let i = remainingStartIdx; i < sentences.length; i++) {
+      const part = sentences[i];
+      if (!part) continue;
+      const candidate = buffer ? `${buffer} ${part}` : part;
+      if (candidate.length <= 650 || !buffer) {
         buffer = candidate;
       } else {
         chunks.push(buffer);
-        buffer = sentences[i];
+        buffer = part;
       }
     }
     if (buffer) chunks.push(buffer);
 
-    return chunks;
+    return chunks.filter(Boolean);
   }
 
   private getCacheKey(shortLang: string, chunk: string): string {
@@ -612,6 +641,7 @@ class AudioNarrationService {
           };
 
           if (isFirstChunk) {
+            options.onLoadingChange?.(false);
             this.startAmbienceForNarration(options);
             options.onStart?.();
           }
@@ -645,6 +675,7 @@ class AudioNarrationService {
 
         audio.onplay = () => {
           if (this.playbackToken === token && isFirstChunk) {
+            options.onLoadingChange?.(false);
             this.startAmbienceForNarration(options);
             options.onStart?.();
           }
@@ -929,6 +960,7 @@ class AudioNarrationService {
 
     const chunks = this.splitIntoSpeechChunks(text);
     if (chunks.length === 0) {
+      options.onLoadingChange?.(false);
       options.onEnd?.();
       return;
     }
@@ -937,6 +969,18 @@ class AudioNarrationService {
     const targetLang = options.lang || 'en-IN';
     const shortLang = targetLang.slice(0, 2).toLowerCase();
     this.isSpeaking = true;
+
+    const firstKey = this.getCacheKey(shortLang, chunks[0]);
+    const isFirstCached = this.ttsWavCache.has(firstKey);
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+    if (!isFirstCached && isOnline) {
+      options.onLoadingChange?.(true);
+    }
+
+    // Fetch opening chunk (<= 120 chars) immediately and pipeline remaining chunks in parallel
+    const chunkFetches: Promise<TtsAudioPayload | null>[] = chunks.map((chunk) =>
+      this.fetchChunkTts(chunk, shortLang, 45000)
+    );
 
     const runQueue = async () => {
       for (let i = 0; i < chunks.length; i++) {
@@ -958,8 +1002,8 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Primary path: Gemini TTS / Edge Neural TTS (/api/gemini/tts)
-        const ttsPayload = await this.fetchChunkTts(chunk, shortLang, 45000);
+        // Primary path: parallel pre-started Gemini TTS / Edge Neural TTS (/api/gemini/tts)
+        const ttsPayload = await chunkFetches[i];
         if (this.playbackToken !== token) return;
 
         if (ttsPayload) {
@@ -991,6 +1035,7 @@ class AudioNarrationService {
         if (spokenOffline) continue;
 
         if (this.playbackToken === token) {
+          options.onLoadingChange?.(false);
           this.isSpeaking = false;
           if (options.withTanpura === true) {
             this.stopTanpuraDrone();
@@ -1002,6 +1047,7 @@ class AudioNarrationService {
       }
 
       if (this.playbackToken === token) {
+        options.onLoadingChange?.(false);
         this.isSpeaking = false;
         if (options.withTanpura === true) {
           this.stopTanpuraDrone();
@@ -1064,6 +1110,7 @@ class AudioNarrationService {
           }
           this.isSpeaking = true;
           if (isFirstChunk) {
+            options.onLoadingChange?.(false);
             this.startAmbienceForNarration(options);
             options.onStart?.();
           }
@@ -1073,6 +1120,7 @@ class AudioNarrationService {
         utterance.onerror = () => finish(false);
 
         if (isFirstChunk) {
+          options.onLoadingChange?.(false);
           this.startAmbienceForNarration(options);
           options.onStart?.();
         }

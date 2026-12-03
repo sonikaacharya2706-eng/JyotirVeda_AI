@@ -104,6 +104,7 @@ export default function App() {
   const [isDetectingGPS, setIsDetectingGPS] = useState(false);
   const [isTranslationCorpusOpen, setIsTranslationCorpusOpen] = useState(false);
   const [isTodayAudioPlaying, setIsTodayAudioPlaying] = useState(false);
+  const [isTodayAudioLoading, setIsTodayAudioLoading] = useState(false);
   // Cross-tab interaction prefill state
   const [reminderPrefill, setReminderPrefill] = useState<{ date: string; tithi: string } | null>(null);
   const [journalPrefill, setJournalPrefill] = useState<{ date: string; nakshatra: string; tithi: string } | null>(null);
@@ -714,9 +715,10 @@ export default function App() {
 
   const handlePlayTodayAudio = (day: PanchangaDay) => {
     audioNarration.unlock();
-    if (isTodayAudioPlaying) {
+    if (isTodayAudioPlaying || isTodayAudioLoading) {
       audioNarration.stop();
       setIsTodayAudioPlaying(false);
+      setIsTodayAudioLoading(false);
       return;
     }
 
@@ -725,11 +727,19 @@ export default function App() {
     const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
 
     setIsTodayAudioPlaying(true);
+    setIsTodayAudioLoading(true);
     audioNarration.speak(textToSpeak, {
       lang: speechCode,
       withTanpura: false,
-      onEnd: () => setIsTodayAudioPlaying(false),
-      onError: () => setIsTodayAudioPlaying(false),
+      onLoadingChange: (loading) => setIsTodayAudioLoading(loading),
+      onEnd: () => {
+        setIsTodayAudioLoading(false);
+        setIsTodayAudioPlaying(false);
+      },
+      onError: () => {
+        setIsTodayAudioLoading(false);
+        setIsTodayAudioPlaying(false);
+      },
     });
   };
 
@@ -880,7 +890,7 @@ export default function App() {
                       Enable Push Alerts for Sacred Festival Mornings
                     </h3>
                     <p className="text-xs text-amber-200/80 leading-relaxed">
-                      Receive background browser & service worker notifications <strong>1 day prior</strong>, <strong>3 days prior</strong>, and on <strong>sacred festival mornings</strong> for your saved Tithis and Sankalpas.
+                      Receive automatic browser alerts <strong>1 day prior</strong>, <strong>3 days prior</strong>, and on <strong>sacred festival mornings</strong> for your saved Tithis and Sankalpas.
                     </p>
                   </>
                 )}
@@ -933,6 +943,7 @@ export default function App() {
             onNavigateToMuhurta={() => setActiveTab('muhurta')}
             onPlayTodayAudio={handlePlayTodayAudio}
             isTodayAudioPlaying={isTodayAudioPlaying}
+            isTodayAudioLoading={isTodayAudioLoading}
             onOpenAIAssistant={() => setIsAIAssistantOpen(true)}
             onOpenNeighboringTemples={() => setIsTemplesOpen(true)}
             onRequestSignIn={() => handleOpenAuthModal('signin', 'Keep viewing Daily Panchanga only')}
@@ -1099,8 +1110,8 @@ export default function App() {
         language={profile.language}
       />
 
-      {/* Floating AI Guru Helper in Bottom Right Corner (Desktop / Tablet Only) */}
-      <aside aria-label="AI Spiritual Assistant" className="hidden md:block fixed bottom-6 right-6 z-40">
+      {/* Floating AI Guru Helper in Bottom Right Corner (Mobile above bottom nav, & Desktop) */}
+      <aside aria-label="AI Spiritual Assistant" className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40">
         <button
           onClick={() => setIsAIAssistantOpen(true)}
           className="group flex items-center gap-2.5 px-4 py-3 rounded-full bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-white font-bold shadow-xl shadow-amber-950/25 hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-200 border-2 border-amber-300/60 cursor-pointer"
