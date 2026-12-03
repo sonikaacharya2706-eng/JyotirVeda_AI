@@ -33,6 +33,498 @@ export const POPULAR_LOCATIONS = [
   { name: 'Puri, Odisha', lat: 19.8135, lng: 85.8312, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
 ];
 
+export type RegionalTraditionKey =
+  | 'coastal_karnataka'
+  | 'maharashtra'
+  | 'tamil_nadu'
+  | 'kerala'
+  | 'north_india'
+  | 'karnataka_general'
+  | 'vedic_general';
+
+export interface RegionalFestivalPreset {
+  title: string;
+  category: 'festival' | 'vrat' | 'business_deal' | 'wedding_prep' | 'family_ritual';
+  tithi: string;
+  daysAhead: number;
+  notes: string;
+  regionTag?: string;
+}
+
+export interface RegionalTraditionInfo {
+  key: RegionalTraditionKey;
+  badgeLabel: string;
+  calendarSystem: string;
+  shortTag: string;
+  highlightNote: string;
+  presets: RegionalFestivalPreset[];
+}
+
+export function getRegionalTradition(
+  location?: string,
+  state?: string,
+  district?: string
+): RegionalTraditionInfo {
+  const haystack = `${location || ''} ${district || ''} ${state || ''}`.toLowerCase();
+
+  // 1. Coastal Karnataka / Tulu Nadu (Mangaluru, Udupi, Kukke Subrahmanya, Kollur, Karwar)
+  if (
+    /mangalur|mangalore|udupi|dakshina kannada|tulunadu|tulu|karavali|kundapura|karkala|puttur|bantwal|mulki|kaup|manipal|kollur|subrahmanya|dharmasthala|uttara kannada|karwar|gokarna|kasaragod/.test(
+      haystack
+    )
+  ) {
+    return {
+      key: 'coastal_karnataka',
+      badgeLabel: 'Coastal Karnataka Tradition',
+      calendarSystem: 'Amavasyanta · Tulu & Karavali Panchanga',
+      shortTag: 'Tulu / Karavali',
+      highlightNote:
+        'Following Karavali Amavasyanta observances including Udupi Krishna Matha paryaya vratas, Nagara Panchami, and Subrahmanya Shashti.',
+      presets: [
+        {
+          title: 'Nagara Panchami (Karavali)',
+          category: 'festival',
+          tithi: 'Shukla Panchami',
+          daysAhead: 2,
+          notes: 'Traditional Tulu Nadu offering of milk, tender coconut & turmeric arati to Nagaraja shrines.',
+          regionTag: 'Coastal Karnataka',
+        },
+        {
+          title: 'Udupi Sri Krishna Janmashtami (Vittal Pindi)',
+          category: 'festival',
+          tithi: 'Krishna Ashtami',
+          daysAhead: 6,
+          notes: 'Midnight Arghya at Udupi Krishna Matha followed by Mosaru Kudike / Vittal Pindi Utsava.',
+          regionTag: 'Udupi',
+        },
+        {
+          title: 'Bisu Parba / Kambala Heritage Observance',
+          category: 'festival',
+          tithi: 'Mesha Sankranti',
+          daysAhead: 11,
+          notes: 'Sacred Tulu New Year Bisu Kani darshan with harvest fruits, paddy & lamps.',
+          regionTag: 'Tulu Nadu',
+        },
+        {
+          title: 'Kollur Mookambika Navaratri & Vidyarambha',
+          category: 'festival',
+          tithi: 'Shukla Navami',
+          daysAhead: 17,
+          notes: 'Devi Chandika Homa and auspicious Aksharabhyasa initiation at Kollur Kshetra.',
+          regionTag: 'Kollur',
+        },
+        {
+          title: 'Subrahmanya Shashti (Kukke Kshetra)',
+          category: 'vrat',
+          tithi: 'Shukla Shashthi',
+          daysAhead: 24,
+          notes: 'Sacred fasting and Skanda / Naga Aradhana in coastal & Dakshina Kannada temples.',
+          regionTag: 'Kukke',
+        },
+        {
+          title: 'Deepavali Balipadyami & Tulasi Puja',
+          category: 'festival',
+          tithi: 'Shukla Pratipada',
+          daysAhead: 31,
+          notes: 'Gopuja, Bali Indra welcome at Tulasi Katte, and lighting Deepavali oil lamps.',
+          regionTag: 'Karavali',
+        },
+      ],
+    };
+  }
+
+  // 2. Maharashtra (Mumbai, Pune, Nashik, Pandharpur, Konkan, Nagpur)
+  if (
+    /maharashtra|mumbai|pune|nagpur|nashik|aurangabad|solapur|kolhapur|pandharpur|thane|navi mumbai|satara|sangli|konkan|ratnagiri|raigad|jalgaon|amravati/.test(
+      haystack
+    )
+  ) {
+    return {
+      key: 'maharashtra',
+      badgeLabel: 'Maharashtra Tradition',
+      calendarSystem: 'Amavasyanta · Shalivahana Shaka',
+      shortTag: 'Marathi Shaka',
+      highlightNote:
+        'Following Maharashtra Amavasyanta calendar with Pandharpur Wari Ekadashi, Ganeshotsav, Gudi Padwa & Kojagiri observances.',
+      presets: [
+        {
+          title: 'Ashadhi / Kartiki Ekadashi (Pandharpur Wari)',
+          category: 'vrat',
+          tithi: 'Shukla Ekadashi',
+          daysAhead: 1,
+          notes: 'Vitthala-Rakhumai sankirtan, Tulasi archana, and upavasa aligned with Pandharpur Wari.',
+          regionTag: 'Maharashtra',
+        },
+        {
+          title: 'Ganesh Chaturthi & Anant Chaturdashi',
+          category: 'festival',
+          tithi: 'Shukla Chaturthi',
+          daysAhead: 5,
+          notes: 'Sarvajanik & Griha Ganapati Sthapana with 21 Durva, Ukadiche Modak & Atharvashirsha.',
+          regionTag: 'Maharashtra',
+        },
+        {
+          title: 'Gudi Padwa (Shalivahana Shaka Samvat)',
+          category: 'festival',
+          tithi: 'Shukla Pratipada',
+          daysAhead: 11,
+          notes: 'Raise auspicious Gudi banner at sunrise with neem-jaggery prasadam; Sade-Tin Muhurta day.',
+          regionTag: 'Maharashtra',
+        },
+        {
+          title: 'Narali Purnima & Shravan Somvar',
+          category: 'festival',
+          tithi: 'Purnima',
+          daysAhead: 16,
+          notes: 'Offering ceremonial coconut to Varuna (Sea) along Konkan/Mumbai coast and Shiva Rudrabhishek.',
+          regionTag: 'Konkan / Mumbai',
+        },
+        {
+          title: 'Hartalika Teej & Kojagiri Purnima',
+          category: 'vrat',
+          tithi: 'Shukla Tritiya',
+          daysAhead: 22,
+          notes: 'Parvati-Shiva clay puja on Hartalika and moonlit Masala Milk offering on Kojagiri.',
+          regionTag: 'Maharashtra',
+        },
+        {
+          title: 'Makar Sankranti (Haldi-Kumkum & Tilgul)',
+          category: 'festival',
+          tithi: 'Uttarayana Sankranti',
+          daysAhead: 29,
+          notes: 'Tilgul vata ("Tilgul ghya, god god bola") and traditional Haldi-Kumkum gatherings.',
+          regionTag: 'Maharashtra',
+        },
+      ],
+    };
+  }
+
+  // 3. Tamil Nadu (Chennai, Madurai, Coimbatore, Thanjavur, Kanchipuram, Trichy)
+  if (
+    /tamil\s*nadu|tamilnadu|chennai|madurai|coimbatore|trichy|tiruchirappalli|thanjavur|tanjavur|kanchipuram|rameswaram|salem|vellore|tirunelveli|chidambaram|kumbakonam|erode|tiruppur/.test(
+      haystack
+    )
+  ) {
+    return {
+      key: 'tamil_nadu',
+      badgeLabel: 'Tamil Nadu Tradition',
+      calendarSystem: 'Surya Siddhanta · Thirukkanidha / Vakya Panchangam',
+      shortTag: 'Tamil Panchangam',
+      highlightNote:
+        'Aligned with Tamil Solar Masam observances: Thai Pongal, Puthandu, Thaipusam, Panguni Uthiram, Karthigai Deepam & Vaikuntha Ekadashi.',
+      presets: [
+        {
+          title: 'Vaikuntha Ekadashi & Pradosham Vratam',
+          category: 'vrat',
+          tithi: 'Shukla Ekadashi',
+          daysAhead: 1,
+          notes: 'Paramapada Vasal (Sorga Vasal) darshan & Naalayira Divya Prabandham parayanam.',
+          regionTag: 'Tamil Nadu',
+        },
+        {
+          title: 'Thai Pongal & Mattu Pongal',
+          category: 'festival',
+          tithi: 'Makara Sankranti',
+          daysAhead: 6,
+          notes: 'Sun worship with newly harvested Ven/Sakkarai Pongal in earthen pot & sugarcane kolam.',
+          regionTag: 'Tamil Nadu',
+        },
+        {
+          title: 'Puthandu (Tamil New Year) & Panguni Uthiram',
+          category: 'festival',
+          tithi: 'Mesha Sankranti',
+          daysAhead: 12,
+          notes: 'Chithirai Kani & Mangala Pachadi with sweet, sour, and bitter tastes; temple Kalyana Utsavam.',
+          regionTag: 'Tamil Nadu',
+        },
+        {
+          title: 'Thaipusam (Murugan Kavadi Vratam)',
+          category: 'vrat',
+          tithi: 'Purnima',
+          daysAhead: 18,
+          notes: 'Lord Murugan Milk Abhishekam, Vel Puja & Thiruppugazh chanting across Arupadai Veedu.',
+          regionTag: 'Tamil Nadu',
+        },
+        {
+          title: 'Aadi Perukku & Varalakshmi Vratham',
+          category: 'festival',
+          tithi: 'Shukla Ashtami',
+          daysAhead: 24,
+          notes: 'Gratitude worship along Kaveri riverbanks and Devi Lakshmi Kalasha Sthapana.',
+          regionTag: 'Tamil Nadu',
+        },
+        {
+          title: 'Karthigai Deepam (Tiruvannamalai)',
+          category: 'festival',
+          tithi: 'Kartika Purnima',
+          daysAhead: 30,
+          notes: 'Lighting Agal Vilakku oil lamps across homes coinciding with Arunachaleswarar Maha Deepam.',
+          regionTag: 'Tamil Nadu',
+        },
+      ],
+    };
+  }
+
+  // 4. Kerala (Kochi, Thiruvananthapuram, Thrissur, Guruvayur, Sabarimala, Kozhikode)
+  if (
+    /kerala|kochi|cochin|ernakulam|thiruvananthapuram|trivandrum|kozhikode|calicut|thrissur|guruvayur|sabarimala|kottayam|palakkad|kannur|kollam|alappuzha|alleppey|malappuram|pathanamthitta/.test(
+      haystack
+    )
+  ) {
+    return {
+      key: 'kerala',
+      badgeLabel: 'Kerala Tradition',
+      calendarSystem: 'Kollam Era · Malayalam Varsham (Surya Siddhanta)',
+      shortTag: 'Malayalam Varsham',
+      highlightNote:
+        'Following Kerala Kollam Era (Malayalam Varsham) observances: Vishu, Onam, Mandalakala, Makaravilakku, Attukal Pongala & Aluva Shivaratri.',
+      presets: [
+        {
+          title: 'Mandalakala & Makaravilakku (Sabarimala)',
+          category: 'vrat',
+          tithi: 'Makara Sankranti',
+          daysAhead: 2,
+          notes: '41-day Vratham, Irumudi Kettu preparation, Neyyabhishekam & Ayyappa Harivarasanam.',
+          regionTag: 'Kerala',
+        },
+        {
+          title: 'Vishu Kani (Medam 1 New Year)',
+          category: 'festival',
+          tithi: 'Mesha Sankranti',
+          daysAhead: 7,
+          notes: 'Arrange Konnapoo, golden mirror, Uruli & Sri Krishna vigraham for dawn Vishukkani & Vishukkaineettam.',
+          regionTag: 'Kerala',
+        },
+        {
+          title: 'Thiruvonam (Onam Mahotsavam)',
+          category: 'festival',
+          tithi: 'Shravana Nakshatra',
+          daysAhead: 14,
+          notes: 'Athappookkalam floral carpet, Onakkodi & Maha Sadya welcoming Vamana and Mahabali.',
+          regionTag: 'Kerala',
+        },
+        {
+          title: 'Attukal Pongala & Devi Aradhana',
+          category: 'festival',
+          tithi: 'Kumbha Purnima',
+          daysAhead: 20,
+          notes: 'Sacred clay-pot Pongala offering of jaggery rice to Attukal Bhagavathy Amman.',
+          regionTag: 'Kerala',
+        },
+        {
+          title: 'Maha Shivaratri (Aluva Manappuram)',
+          category: 'vrat',
+          tithi: 'Krishna Chaturdashi',
+          daysAhead: 25,
+          notes: 'Night-long Shiva Panchakshari vigil followed by morning Vavu Bali Pitrutarpan.',
+          regionTag: 'Kerala',
+        },
+        {
+          title: 'Karkidakam Ramayana Masam Parayanam',
+          category: 'family_ritual',
+          tithi: 'Karkidaka Sankranti',
+          daysAhead: 30,
+          notes: 'Evening Adhyatma Ramayanam recitation with Nilavilakku lamp & Karkidaka Kanji.',
+          regionTag: 'Kerala',
+        },
+      ],
+    };
+  }
+
+  // 5. North India (Delhi NCR, UP, Rajasthan, Gujarat, Bihar, MP, Punjab, Uttarakhand)
+  if (
+    /delhi|uttar pradesh|\bup\b|varanasi|kashi|lucknow|ayodhya|mathura|vrindavan|prayagraj|agra|kanpur|rajasthan|jaipur|udaipur|jodhpur|gujarat|ahmedabad|surat|vadodara|dwarka|somnath|bihar|patna|madhya pradesh|bhopal|indore|ujjain|punjab|amritsar|chandigarh|haryana|uttarakhand|haridwar|rishikesh|noida|gurgaon|gurugram/.test(
+      haystack
+    )
+  ) {
+    return {
+      key: 'north_india',
+      badgeLabel: 'North India Tradition',
+      calendarSystem: 'Purnimanta · Vikram Samvat Panchang',
+      shortTag: 'Vikram Samvat',
+      highlightNote:
+        'Following Purnimanta Vikram Samvat observances including Karwa Chauth, Chhath Puja, Sharad Purnima, Govardhan Puja, Bhai Dooj & Holika Dahan.',
+      presets: [
+        {
+          title: 'Karwa Chauth Vrat',
+          category: 'vrat',
+          tithi: 'Krishna Chaturthi',
+          daysAhead: 2,
+          notes: 'Nirjala fast from Sargi until Chandrodaya (Moonrise) Arghya through Channi.',
+          regionTag: 'North India',
+        },
+        {
+          title: 'Sharad Purnima (Kojagari Kheer)',
+          category: 'festival',
+          tithi: 'Purnima',
+          daysAhead: 6,
+          notes: 'Place saffron milk kheer under full-moon rays for Amrit Siddhi Yoga & Lakshmi Pujan.',
+          regionTag: 'North India',
+        },
+        {
+          title: 'Chhath Puja (Surya Shashthi Vrat)',
+          category: 'vrat',
+          tithi: 'Shukla Shashthi',
+          daysAhead: 13,
+          notes: 'Kharna, Sandhya Arghya & Usha Arghya to Lord Surya & Chhathi Maiya with Thekua.',
+          regionTag: 'UP / Bihar / Delhi',
+        },
+        {
+          title: 'Navratri Garba & Durga Ashtami',
+          category: 'festival',
+          tithi: 'Shukla Ashtami',
+          daysAhead: 18,
+          notes: 'Kalash Sthapana, Garba Deepa worship & Kanya Pujan on Maha Ashtami.',
+          regionTag: 'Gujarat / North India',
+        },
+        {
+          title: 'Govardhan Puja & Bhai Dooj',
+          category: 'festival',
+          tithi: 'Shukla Pratipada',
+          daysAhead: 24,
+          notes: 'Annakoot 56-Bhog Govardhan Pujan followed by Yama Dwitiya Bhai Dooj tilak.',
+          regionTag: 'North India',
+        },
+        {
+          title: 'Holika Dahan & Rangwali Holi',
+          category: 'festival',
+          tithi: 'Phalguna Purnima',
+          daysAhead: 30,
+          notes: 'Auspicious Bhadra-free Holika Dahan Pradosha window & Phagun utsav.',
+          regionTag: 'North India',
+        },
+      ],
+    };
+  }
+
+  // 6. Inland / General Karnataka (Bengaluru, Mysuru, Hubballi, Belagavi, Shivamogga, etc.)
+  if (
+    /karnataka|bengaluru|bangalore|mysuru|mysore|hubballi|hubli|dharwad|belagavi|tumakuru|shivamogga|hassan|mandya|kolar|chikkamagaluru|kalaburagi|ballari|davangere/.test(
+      haystack
+    )
+  ) {
+    return {
+      key: 'karnataka_general',
+      badgeLabel: 'Karnataka Amavasyanta Tradition',
+      calendarSystem: 'Amavasyanta · Shalivahana Shaka',
+      shortTag: 'Karnataka Shaka',
+      highlightNote:
+        'Following Karnataka Amavasyanta Panchanga with Ekadashi, Swarna Gowri-Ganesha, Mysuru Dasara & Deepavali Balipadyami.',
+      presets: [
+        {
+          title: 'Ekadashi Vrata Sankalpa',
+          category: 'vrat',
+          tithi: 'Shukla Ekadashi',
+          daysAhead: 1,
+          notes: 'Observe fasting from sunrise, recite Vishnu Sahasranama, and perform Dwadashi Parana.',
+          regionTag: 'Karnataka',
+        },
+        {
+          title: 'Pradosham Shiva Abhishekam',
+          category: 'vrat',
+          tithi: 'Trayodashi',
+          daysAhead: 3,
+          notes: 'Offer Bilva leaves and Panchamrita for Sandhya Pradosha Nandi & Shiva worship.',
+          regionTag: 'Karnataka',
+        },
+        {
+          title: 'Vijaya Dashami (Mysuru Dasara / Vidyarambha)',
+          category: 'festival',
+          tithi: 'Shukla Dashami',
+          daysAhead: 12,
+          notes: 'Ayudha Puja, Banni (Shami) patra exchange, and auspicious Vijayadashami learning.',
+          regionTag: 'Karnataka',
+        },
+        {
+          title: 'Swarna Gowri & Ganesha Chaturthi',
+          category: 'festival',
+          tithi: 'Shukla Chaturthi',
+          daysAhead: 17,
+          notes: 'Gowri Bagina & clay Ganesha Pratishthapana with Modak & Ellu-Bella.',
+          regionTag: 'Karnataka',
+        },
+        {
+          title: 'Deepavali Balipadyami & Lakshmi Puja',
+          category: 'festival',
+          tithi: 'Amavasya',
+          daysAhead: 25,
+          notes: 'Lakshmi Kubera Pujan, Naraka Chaturdashi Abhyanga Snana & Balipadyami.',
+          regionTag: 'Karnataka',
+        },
+        {
+          title: 'Makar Sankranti (Ellu-Bella & Suggi)',
+          category: 'festival',
+          tithi: 'Makara Sankranti',
+          daysAhead: 32,
+          notes: 'Sharing Ellu-Bella ("Ellu bella thindu olle mathadi") and auspicious Uttarayana Punyakala.',
+          regionTag: 'Karnataka',
+        },
+      ],
+    };
+  }
+
+  // 7. General Vedic Fallback
+  return {
+    key: 'vedic_general',
+    badgeLabel: 'General Vedic Tradition',
+    calendarSystem: 'Drik Ganita · Vedic Panchanga',
+    shortTag: 'Vedic Drik',
+    highlightNote: 'Pan-Indian Drik Ganita Panchanga observances for Ekadashi, Pradosham, Chaturthi & Purnima.',
+    presets: [
+      {
+        title: 'Ekadashi Vrata Sankalpa',
+        category: 'vrat',
+        tithi: 'Shukla Ekadashi',
+        daysAhead: 1,
+        notes: 'Sacred 1-Day Prior Alert: Observe fasting from sunrise and recite Vishnu Sahasranama.',
+      },
+      {
+        title: 'Pradosham Shiva Abhishekam',
+        category: 'vrat',
+        tithi: 'Trayodashi',
+        daysAhead: 3,
+        notes: 'Sacred 3-Days Prior Alert: Prepare Bilva leaves and panchamrita for twilight Shiva puja.',
+      },
+      {
+        title: 'Vijaya Dashami (Dussehra)',
+        category: 'festival',
+        tithi: 'Shukla Dashami',
+        daysAhead: 12,
+        notes: 'Auspicious for beginning new ventures, vehicle puja, and learning.',
+      },
+      {
+        title: 'Sharad Purnima',
+        category: 'festival',
+        tithi: 'Purnima',
+        daysAhead: 17,
+        notes: 'Night under moonlight; preparing kheer prasadam; Chandra worship.',
+      },
+      {
+        title: 'Dhanteras (Dhanatrayodashi)',
+        category: 'business_deal',
+        tithi: 'Krishna Trayodashi',
+        daysAhead: 30,
+        notes: 'Kubera & Dhanvantari puja; supreme window for purchasing gold and vessels.',
+      },
+      {
+        title: 'Deepavali Maha Lakshmi Puja',
+        category: 'festival',
+        tithi: 'Amavasya',
+        daysAhead: 32,
+        notes: 'Chopda Pujan (business ledgers); lighting 108 ghee lamps.',
+      },
+    ],
+  };
+}
+
+export function getRegionalFestivalPresets(
+  location?: string,
+  state?: string,
+  district?: string
+): RegionalFestivalPreset[] {
+  return getRegionalTradition(location, state, district).presets;
+}
+
 /**
  * Checks whether a Gregorian year is a leap year (e.g. 2024, 2028 are leap years; 1900 is not; 2000 is).
  */
@@ -1134,15 +1626,31 @@ export function generateDailyPanchanga(
     return `${String(displayH).padStart(2, '0')}:${String(min).padStart(2, '0')} ${ampm}`;
   };
 
-  // Special Events & Festivals
+  // Special Events & Festivals (Region- & Location-Aware)
+  const regionInfo = getRegionalTradition(locationName);
   const specialEvents: SpecialEvent[] = [];
   if (tithiIndex === 10) {
+    const regionalEkadashiNote =
+      regionInfo.key === 'maharashtra'
+        ? ' Observed across Maharashtra with Pandharpur Wari Vitthala-Rakhumai sankirtana.'
+        : regionInfo.key === 'coastal_karnataka'
+        ? ' Observed in Udupi & Karavali temples with Sri Krishna & Madhva Ekadashi parana.'
+        : regionInfo.key === 'kerala'
+        ? ' Observed in Kerala shrines including Guruvayur Ekadashi Vilakku traditions.'
+        : regionInfo.key === 'tamil_nadu'
+        ? ' Observed with Divya Prabandham parayanam & Perumal temple archana.'
+        : '';
     specialEvents.push({
       id: `ekadashi_${dateStr}`,
-      title: isShukla ? 'Shukla Ekadashi Vrata' : 'Krishna Ekadashi Vrata',
+      title:
+        regionInfo.key === 'maharashtra'
+          ? `${isShukla ? 'Shukla' : 'Krishna'} Ekadashi (Pandharpur Wari)`
+          : isShukla
+          ? 'Shukla Ekadashi Vrata'
+          : 'Krishna Ekadashi Vrata',
       kannadaTitle: isShukla ? 'ಶುಕ್ಲ ಏಕಾದಶಿ ವ್ರತ' : 'ಕೃಷ್ಣ ಏಕಾದಶಿ ವ್ರತ',
       category: 'vrat',
-      description: 'Sacred fast dedicated to Lord Maha Vishnu. Fasting purifies mind and body.',
+      description: `Sacred fast dedicated to Lord Maha Vishnu. Fasting purifies mind and body.${regionalEkadashiNote}`,
       ritualDos: ['Chant Vishnu Sahasranama', 'Observe Phalahara or complete fast', 'Light tulasi lamp at dusk'],
       ritualDonts: ['Avoid rice, grains, and heavy oils', 'Avoid anger and frivolous arguments'],
       recommendedPuja: 'Lord Vishnu Puja with Tulasi leaves and Payasam offering.',
@@ -1156,7 +1664,7 @@ export function generateDailyPanchanga(
       title: 'Pradosham (Pradosha Vrat)',
       kannadaTitle: 'ಪ್ರದೋಷ ವ್ರತ',
       category: 'vrat',
-      description: 'Twilight worship of Lord Shiva and Nandi for dissolving karmic burdens and anxiety.',
+      description: `Twilight worship of Lord Shiva and Nandi for dissolving karmic burdens and anxiety (${regionInfo.badgeLabel}).`,
       ritualDos: ['Perform Shiva Abhishekam during twilight (05:45 PM - 06:45 PM)', 'Chant Maha Mrityunjaya Mantra'],
       ritualDonts: ['Avoid eating cooked food during Pradosh kaala'],
       recommendedPuja: 'Bilva Patra and milk offering to Shiva Linga.',
@@ -1166,7 +1674,12 @@ export function generateDailyPanchanga(
   if (tithiIndex === 3) {
     specialEvents.push({
       id: `chaturthi_${dateStr}`,
-      title: isShukla ? 'Vinayaka Chaturthi' : 'Sankashti Ganesha Chaturthi',
+      title:
+        regionInfo.key === 'maharashtra' && !isShukla
+          ? 'Sankashti Chaturthi (Maharashtra Chandrodaya Vrat)'
+          : isShukla
+          ? 'Vinayaka Chaturthi'
+          : 'Sankashti Ganesha Chaturthi',
       kannadaTitle: isShukla ? 'ವಿನಾಯಕ ಚತುರ್ಥಿ' : 'ಸಂಕಷ್ಟಹರ ಚತುರ್ಥಿ',
       category: 'festival',
       description: 'Invocation of Lord Ganesha for removing hurdles in ventures, trade, and marriage proposals.',
@@ -1176,13 +1689,32 @@ export function generateDailyPanchanga(
       roleSuitability: ['business', 'marriage', 'general'],
     });
   }
+  if (tithiIndex === 5 && isShukla && (regionInfo.key === 'coastal_karnataka' || regionInfo.key === 'tamil_nadu')) {
+    specialEvents.push({
+      id: `shashthi_${dateStr}`,
+      title:
+        regionInfo.key === 'coastal_karnataka'
+          ? 'Subrahmanya Shashti Vrata (Karavali Tradition)'
+          : 'Skanda / Sashti Viratham (Murugan Worship)',
+      kannadaTitle: 'ಸುಬ್ರಹ್ಮಣ್ಯ ಷಷ್ಠಿ ವ್ರತ',
+      category: 'vrat',
+      description: 'Regional observance dedicated to Lord Subramanya / Kartikeya for courage, family protection, and Sarpa Dosha shanti.',
+      ritualDos: ['Chant Subramanya Bhujangam or Kanda Sashti Kavasam', 'Offer panchamrita & tender coconut'],
+      ritualDonts: ['Avoid harsh speech and non-sattvic food'],
+      recommendedPuja: 'Lord Subramanya / Murugan Abhishekam and lamp offering.',
+      roleSuitability: ['general', 'marriage'],
+    });
+  }
   if (lunarCycleDay === 14) {
     specialEvents.push({
       id: `purnima_${dateStr}`,
-      title: 'Purnima (Satyanarayana Vrata)',
+      title:
+        regionInfo.key === 'north_india'
+          ? 'Purnima (Satyanarayana Katha & Snan-Daan)'
+          : 'Purnima (Satyanarayana Vrata)',
       kannadaTitle: 'ಪೂರ್ಣಿಮಾ - ಶ್ರೀ ಸತ್ಯನಾರಾಯಣ ಪೂಜೆ',
       category: 'festival',
-      description: 'Radiant Full Moon day. Supreme day for family harmony, wealth invocation, and Satyanarayana Katha.',
+      description: `Radiant Full Moon day. Supreme day for family harmony, wealth invocation, and Satyanarayana Katha (${regionInfo.shortTag}).`,
       ritualDos: ['Sri Satyanarayana Vrata Katha recitation', 'Charity of white grains/milk to the needy', 'Light lamps at temple'],
       ritualDonts: ['Avoid negative speech and greed'],
       recommendedPuja: 'Sri Satyanarayana Swamy Puja and Sheera Prasadam distribution.',
@@ -1192,7 +1724,10 @@ export function generateDailyPanchanga(
   if (lunarCycleDay === 29) {
     specialEvents.push({
       id: `amavasya_${dateStr}`,
-      title: 'Amavasya (Pitru Tarpan & Shanti)',
+      title:
+        regionInfo.key === 'kerala'
+          ? 'Amavasya / Karkidaka Vavu Bali Tarpanam'
+          : 'Amavasya (Pitru Tarpan & Shanti)',
       kannadaTitle: 'ಅಮಾವಾಸ್ಯೆ - ಪಿತೃ ತರ್ಪಣ',
       category: 'vrat',
       description: 'New Moon day sacred for paying gratitude to ancestors (Pitrus) and grounding self.',

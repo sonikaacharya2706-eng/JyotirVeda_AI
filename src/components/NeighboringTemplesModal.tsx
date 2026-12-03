@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Sparkles,
   MapPin,
@@ -18,7 +18,9 @@ import {
   Route,
   SlidersHorizontal,
   LocateFixed,
+  Search,
 } from 'lucide-react';
+import { LiveTempleMap } from './LiveTempleMap';
 import { parseJsonResponse } from '../utils/safeApiJson';
 import {
   getUpcomingTempleEvents,
@@ -77,8 +79,10 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
   const [favoriteTemples, setFavoriteTemples] = useState<Set<string>>(new Set());
 
   // Interactive Map View state (always visible so users cannot hide location)
-  const [mapRenderMode, setMapRenderMode] = useState<'radar' | 'embed' | 'split'>('split');
+  const [mapRenderMode, setMapRenderMode] = useState<'leaflet' | 'radar'>('leaflet');
   const [selectedMapTempleId, setSelectedMapTempleId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const templeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Google Maps Grounding state
   const [mapsQuery, setMapsQuery] = useState('');
@@ -97,12 +101,31 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
   }, [userLat, userLng]);
 
   const nearestTemples = useMemo(() => {
-    return getNeighboringTemples(userLat, userLng, selectedDistance);
-  }, [userLat, userLng, selectedDistance]);
+    const base = getNeighboringTemples(userLat, userLng, selectedDistance);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        t.deity.toLowerCase().includes(q) ||
+        t.town.toLowerCase().includes(q) ||
+        t.district.toLowerCase().includes(q) ||
+        t.state.toLowerCase().includes(q)
+    );
+  }, [userLat, userLng, selectedDistance, searchQuery]);
 
   const upcomingEvents = useMemo(() => {
-    return getUpcomingTempleEvents(userLat, userLng, selectedDistance);
-  }, [userLat, userLng, selectedDistance]);
+    const base = getUpcomingTempleEvents(userLat, userLng, selectedDistance);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      ({ temple, event }) =>
+        temple.name.toLowerCase().includes(q) ||
+        temple.deity.toLowerCase().includes(q) ||
+        temple.town.toLowerCase().includes(q) ||
+        event.title.toLowerCase().includes(q)
+    );
+  }, [userLat, userLng, selectedDistance, searchQuery]);
 
   // Keep a valid selected temple for the map inspector
   const activeSelectedTemple: NeighboringTempleWithDistance | null = useMemo(() => {
@@ -113,6 +136,18 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
     }
     return nearestTemples[0];
   }, [nearestTemples, selectedMapTempleId]);
+
+  const handleSelectTemple = (templeId: string, fromMapPin: boolean) => {
+    setSelectedMapTempleId(templeId);
+    if (fromMapPin) {
+      window.setTimeout(() => {
+        const el = templeCardRefs.current[templeId];
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }, 40);
+    }
+  };
 
   useEffect(() => {
     if (!FEATURE_FLAGS.ENABLE_GOOGLE_MAPS && activeTab === 'maps') {
@@ -261,7 +296,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white rounded-3xl shadow-2xl border border-amber-300 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95">
+      <div className="bg-white rounded-3xl shadow-2xl border border-amber-300 w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95">
         {/* Header */}
         <div className="bg-gradient-to-r from-red-800 via-amber-700 to-orange-700 px-5 sm:px-6 py-4 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -480,441 +515,42 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                 <span>Maha-Kshetras (1500 km)</span>
               </div>
             </div>
+
+            {/* Search Filter Input */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  isKannada
+                    ? 'ದೇವಾಲಯ, ದೇವತೆ ಅಥವಾ ಊರಿನ ಹೆಸರಿನಿಂದ ಹುಡುಕಿ...'
+                    : 'Filter listed temples by name, deity, or town...'
+                }
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-xs text-slate-900 focus:ring-2 focus:ring-amber-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                  aria-label="Clear temple search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Scrollable Main Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-          {/* Embedded Map View & Kshetra Spatial Layout (Disabled when ENABLE_INTERACTIVE_MAP is false) */}
-          {FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP && (
-            <div className="rounded-2xl border border-amber-200 bg-stone-50/70 overflow-hidden shadow-xs">
-              {/* Map Toolbar */}
-              <div className="px-4 py-2.5 bg-gradient-to-r from-stone-900 via-amber-950 to-stone-900 text-amber-50 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs">
-                  <LocateFixed className="w-4 h-4 text-amber-400" />
-                  <span className="font-bold">
-                    Sacred Kshetra Spatial Map ({selectedDistance} km Radius)
-                  </span>
-                  <span className="text-amber-300/80 hidden sm:inline">
-                    {FEATURE_FLAGS.ENABLE_GOOGLE_MAPS
-                      ? '· Click any temple pin to inspect & open in Google Maps'
-                      : '· Click any temple pin to inspect Kshetra details'}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1 bg-white/10 p-0.5 rounded-lg text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setMapRenderMode('split')}
-                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                      mapRenderMode === 'split'
-                        ? 'bg-amber-500 text-stone-950 font-bold'
-                        : 'text-amber-100 hover:bg-white/10'
-                    }`}
-                  >
-                    Radar + Live Map
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMapRenderMode('radar')}
-                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer flex items-center gap-1 ${
-                      mapRenderMode === 'radar'
-                        ? 'bg-amber-500 text-stone-950 font-bold'
-                        : 'text-amber-100 hover:bg-white/10'
-                    }`}
-                  >
-                    <Radar className="w-3 h-3" />
-                    <span>Geodesic Radar</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMapRenderMode('embed')}
-                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer flex items-center gap-1 ${
-                      mapRenderMode === 'embed'
-                        ? 'bg-amber-500 text-stone-950 font-bold'
-                        : 'text-amber-100 hover:bg-white/10'
-                    }`}
-                  >
-                    <MapIcon className="w-3 h-3" />
-                    <span>Embedded Street Map</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Map Body: Geodesic Radar + Embedded Map + Selected Kshetra Inspector */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-stone-200">
-                {/* Left / Center Map Canvas */}
-                <div className="lg:col-span-7 p-4 bg-stone-950 text-amber-50 flex flex-col justify-between">
-                  <div
-                    className={`grid gap-4 items-center ${
-                      mapRenderMode === 'split' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
-                    }`}
-                  >
-                    {/* 1. Interactive Geodesic Kshetra Radar SVG */}
-                    {(mapRenderMode === 'radar' || mapRenderMode === 'split') && (
-                      <div className="flex flex-col items-center">
-                        <div className="w-full max-w-[260px] aspect-square relative">
-                          <svg
-                            viewBox="0 0 240 240"
-                            className="w-full h-full overflow-visible"
-                            role="img"
-                            aria-label="Geodesic Kshetra Radar around active GPS"
-                          >
-                            <defs>
-                              <radialGradient id="kshetraRadarGlow" cx="50%" cy="50%" r="50%">
-                                <stop offset="0%" stopColor="rgba(245, 158, 11, 0.28)" />
-                                <stop offset="65%" stopColor="rgba(217, 119, 6, 0.10)" />
-                                <stop offset="100%" stopColor="rgba(28, 25, 23, 0.0)" />
-                              </radialGradient>
-                            </defs>
-
-                            {/* Radar Background Glow */}
-                            <circle cx="120" cy="120" r="102" fill="url(#kshetraRadarGlow)" />
-
-                            {/* Concentric Distance Rings (25%, 50%, 75%, 100% of selectedDistance) */}
-                            {[0.25, 0.5, 0.75, 1].map((fraction) => {
-                              const r = Math.round(fraction * 96);
-                              const ringKm = Math.round(selectedDistance * fraction);
-                              return (
-                                <g key={fraction}>
-                                  <circle
-                                    cx="120"
-                                    cy="120"
-                                    r={r}
-                                    fill="none"
-                                    stroke="rgba(251, 191, 36, 0.24)"
-                                    strokeWidth={fraction === 1 ? '1.5' : '1'}
-                                    strokeDasharray={fraction === 1 ? undefined : '3 3'}
-                                  />
-                                  <text
-                                    x="123"
-                                    y={120 - r + 9}
-                                    fill="rgba(253, 230, 138, 0.65)"
-                                    fontSize="7"
-                                    fontFamily="monospace"
-                                  >
-                                    {ringKm}km
-                                  </text>
-                                </g>
-                              );
-                            })}
-
-                            {/* Cardinal Axes (Uttara N, Purva E, Dakshina S, Paschima W) */}
-                            <line
-                              x1="120"
-                              y1="16"
-                              x2="120"
-                              y2="224"
-                              stroke="rgba(251, 191, 36, 0.2)"
-                              strokeWidth="1"
-                            />
-                            <line
-                              x1="16"
-                              y1="120"
-                              x2="224"
-                              y2="120"
-                              stroke="rgba(251, 191, 36, 0.2)"
-                              strokeWidth="1"
-                            />
-                            <text
-                              x="120"
-                              y="12"
-                              textAnchor="middle"
-                              fill="#fcd34d"
-                              fontSize="8"
-                              fontWeight="bold"
-                            >
-                              N (Uttara)
-                            </text>
-                            <text
-                              x="232"
-                              y="123"
-                              textAnchor="end"
-                              fill="#fcd34d"
-                              fontSize="8"
-                              fontWeight="bold"
-                            >
-                              E
-                            </text>
-                            <text
-                              x="120"
-                              y="235"
-                              textAnchor="middle"
-                              fill="#fcd34d"
-                              fontSize="8"
-                              fontWeight="bold"
-                            >
-                              S (Dakshina)
-                            </text>
-                            <text
-                              x="8"
-                              y="123"
-                              textAnchor="start"
-                              fill="#fcd34d"
-                              fontSize="8"
-                              fontWeight="bold"
-                            >
-                              W
-                            </text>
-
-                            {/* Vector line to currently selected temple */}
-                            {activeSelectedTemple && (() => {
-                              const angleRad = ((activeSelectedTemple.bearingDeg - 90) * Math.PI) / 180;
-                              const normRatio = Math.min(
-                                0.96,
-                                Math.max(0.12, activeSelectedTemple.distanceKm / selectedDistance)
-                              );
-                              const px = 120 + Math.cos(angleRad) * (normRatio * 96);
-                              const py = 120 + Math.sin(angleRad) * (normRatio * 96);
-                              return (
-                                <line
-                                  x1="120"
-                                  y1="120"
-                                  x2={px}
-                                  y2={py}
-                                  stroke="#f59e0b"
-                                  strokeWidth="1.5"
-                                  strokeDasharray="2 2"
-                                />
-                              );
-                            })()}
-
-                            {/* Plot Temple Pins */}
-                            {nearestTemples.map((temple) => {
-                              const angleRad = ((temple.bearingDeg - 90) * Math.PI) / 180;
-                              const normRatio = Math.min(
-                                0.96,
-                                Math.max(0.12, temple.distanceKm / selectedDistance)
-                              );
-                              const px = 120 + Math.cos(angleRad) * (normRatio * 96);
-                              const py = 120 + Math.sin(angleRad) * (normRatio * 96);
-                              const isSelected = activeSelectedTemple?.id === temple.id;
-
-                              return (
-                                <g
-                                  key={temple.id}
-                                  onClick={() => setSelectedMapTempleId(temple.id)}
-                                  className="cursor-pointer group"
-                                >
-                                  {isSelected && (
-                                    <circle
-                                      cx={px}
-                                      cy={py}
-                                      r="10"
-                                      fill="rgba(245, 158, 11, 0.35)"
-                                      stroke="#fbbf24"
-                                      strokeWidth="1.5"
-                                    />
-                                  )}
-                                  <circle
-                                    cx={px}
-                                    cy={py}
-                                    r={isSelected ? '5.5' : '4'}
-                                    fill={isSelected ? '#fbbf24' : '#f97316'}
-                                    stroke="#ffffff"
-                                    strokeWidth="1.2"
-                                  />
-                                  <text
-                                    x={px}
-                                    y={py - 7}
-                                    textAnchor="middle"
-                                    fill={isSelected ? '#fef3c7' : 'rgba(254, 243, 199, 0.8)'}
-                                    fontSize={isSelected ? '7.5' : '6.5'}
-                                    fontWeight={isSelected ? 'bold' : 'normal'}
-                                  >
-                                    {temple.town.split(',')[0].slice(0, 12)} ({temple.distanceKm}km)
-                                  </text>
-                                </g>
-                              );
-                            })}
-
-                            {/* Center Active GPS Node */}
-                            <circle
-                              cx="120"
-                              cy="120"
-                              r="6"
-                              fill="#10b981"
-                              stroke="#ffffff"
-                              strokeWidth="2"
-                            />
-                            <circle
-                              cx="120"
-                              cy="120"
-                              r="11"
-                              fill="none"
-                              stroke="rgba(16, 185, 129, 0.55)"
-                              strokeWidth="1.5"
-                            />
-                          </svg>
-                        </div>
-                        <div className="mt-2 flex items-center gap-4 text-[11px] text-amber-200/80">
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
-                            <span>Your GPS</span>
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" />
-                            <span>Selected Kshetra</span>
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block" />
-                            <span>Nearby Shrine</span>
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 2. Live Embedded Street/Terrain Map Iframe */}
-                    {(mapRenderMode === 'embed' || mapRenderMode === 'split') && (
-                      <div className="w-full h-[250px] rounded-xl overflow-hidden border border-amber-500/30 bg-stone-900 relative">
-                        <iframe
-                          key={`${activeSelectedTemple?.id || 'gps'}-${selectedDistance}`}
-                          title="Embedded Kshetra Map View"
-                          src={getEmbeddedMapUrl()}
-                          className="w-full h-full border-0"
-                          loading="lazy"
-                        />
-                        <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-stone-950/85 backdrop-blur-xs text-[10px] text-amber-100 flex items-center justify-between">
-                          <span className="truncate">
-                            {activeSelectedTemple
-                              ? `${activeSelectedTemple.name} (${activeSelectedTemple.distanceKm} km ${activeSelectedTemple.compassDirection})`
-                              : `Centered at ${profile.location}`}
-                          </span>
-                          {FEATURE_FLAGS.ENABLE_GOOGLE_MAPS && activeSelectedTemple && (
-                            <a
-                              href={activeSelectedTemple.googleMapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-amber-300 hover:text-amber-200 font-bold ml-2 shrink-0 flex items-center gap-1"
-                            >
-                              <span>Google Maps</span>
-                              <ExternalLink className="w-2.5 h-2.5" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Right Column: Selected Kshetra Inspector & Google Maps Direct Links */}
-                <div className="lg:col-span-5 p-4 bg-white flex flex-col justify-between space-y-3">
-                  {activeSelectedTemple ? (
-                    <>
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs text-stone-500">
-                          <span className="font-bold text-amber-800">
-                            {activeSelectedTemple.distanceKm} km · {activeSelectedTemple.compassDirection} ({activeSelectedTemple.bearingDeg}°)
-                          </span>
-                          <span className="font-mono text-[11px]">
-                            {activeSelectedTemple.lat.toFixed(3)}°N, {activeSelectedTemple.lng.toFixed(3)}°E
-                          </span>
-                        </div>
-
-                        <h3 className="font-serif font-bold text-slate-900 text-base leading-snug">
-                          {isKannada
-                            ? activeSelectedTemple.kannadaName || activeSelectedTemple.name
-                            : activeSelectedTemple.name}
-                        </h3>
-
-                        <div className="text-xs text-amber-900 font-semibold">
-                          {getTranslation(language, 'deity')}:{' '}
-                          {getLocalizedDeityName(activeSelectedTemple.deity, language)}
-                        </div>
-
-                        <p className="text-xs text-stone-600 leading-relaxed">
-                          {getLocalizedTempleDescription(activeSelectedTemple, language)}
-                        </p>
-
-                        {activeSelectedTemple.upcomingFestivals.length > 0 && (
-                          <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs space-y-1">
-                            <div className="font-bold text-amber-950 flex items-center justify-between">
-                              <span>
-                                Next Utsava: {activeSelectedTemple.upcomingFestivals[0].title}
-                              </span>
-                              <span className="font-mono text-[11px] text-amber-800">
-                                {formatDateDDMMYYYY(activeSelectedTemple.upcomingFestivals[0].dateStr)}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-stone-600">
-                              {activeSelectedTemple.upcomingFestivals[0].significance}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Direct Google Maps Links & Actions */}
-                      <div className="pt-2 border-t border-stone-200 space-y-2">
-                        {FEATURE_FLAGS.ENABLE_GOOGLE_MAPS && (
-                          <div className="grid grid-cols-2 gap-2">
-                            <a
-                              href={activeSelectedTemple.googleMapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
-                            >
-                              <MapPin className="w-3.5 h-3.5" />
-                              <span>Open Google Maps</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                            <a
-                              href={activeSelectedTemple.directionsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
-                            >
-                              <Route className="w-3.5 h-3.5 text-amber-400" />
-                              <span>Route Directions</span>
-                            </a>
-                          </div>
-                        )}
-
-                        {/* Quick Kshetra Selector Strip */}
-                        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-1">
-                          {nearestTemples.slice(0, 6).map((t) => (
-                            <button
-                              key={t.id}
-                              type="button"
-                              onClick={() => setSelectedMapTempleId(t.id)}
-                              className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap border transition-colors cursor-pointer ${
-                                activeSelectedTemple.id === t.id
-                                  ? 'bg-amber-100 text-amber-950 border-amber-400 font-bold'
-                                  : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
-                              }`}
-                            >
-                              {t.town.split(',')[0]} · {t.distanceKm}km
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="py-8 text-center space-y-3">
-                      <p className="text-xs text-stone-500">
-                        No mapped kshetras within {selectedDistance} km. Expand the radius selector above (e.g., 50 km or 100 km) to visualize regional temples.
-                      </p>
-                      <div className="flex justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedDistance(50)}
-                          className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer"
-                        >
-                          Try 50 km
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedDistance(100)}
-                          className="px-3 py-1.5 rounded-xl bg-stone-800 text-white text-xs font-bold cursor-pointer"
-                        >
-                          Try 100 km
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+          {/* Split Two-Column Layout for Temples & Events (Left: Cards List, Right: Live Interactive Map) */}
+          {(activeTab === 'temples' || activeTab === 'events') && (
+            <div className={`grid gap-4 items-start ${FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1'}`}>
+              {/* Left Column: Temple Cards / Festival Cards */}
+              <div className={`${FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP ? 'lg:col-span-6 lg:max-h-[560px] lg:overflow-y-auto lg:pr-1.5' : ''} space-y-3`}>
 
           {/* Tab 1: Upcoming Festivals within Radius */}
           {activeTab === 'events' && (
@@ -1085,112 +721,250 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
             </>
           )}
 
-          {/* Tab 2: All Temples by Distance with Pin Selection & Google Maps Links */}
+          {/* Tab 2: All Temples by Distance with Pin Selection & Directions */}
           {activeTab === 'temples' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {nearestTemples.map((temple) => {
-                const isFav = favoriteTemples.has(temple.id);
-                const isSelectedOnMap = activeSelectedTemple?.id === temple.id;
+            <div className="space-y-3">
+              {nearestTemples.length === 0 ? (
+                <div className="py-10 text-center space-y-3 bg-stone-50 rounded-2xl border border-stone-200">
+                  <p className="text-stone-600 text-xs">
+                    {getTranslation(language, 'noTemplesFound')} ({selectedDistance} km)
+                  </p>
+                  <div className="flex justify-center gap-2">
+                    {[100, 500, 1500].map((km) => (
+                      <button
+                        key={km}
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setSelectedDistance(km);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Expand to {km} km
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                nearestTemples.map((temple) => {
+                  const isFav = favoriteTemples.has(temple.id);
+                  const isSelectedOnMap = activeSelectedTemple?.id === temple.id;
 
-                return (
-                  <div
-                    key={temple.id}
-                    onClick={() => {
-                      setSelectedMapTempleId(temple.id);
-                    }}
-                    className={`p-4 rounded-2xl bg-white border transition-all space-y-2.5 flex flex-col justify-between cursor-pointer ${
-                      isSelectedOnMap
-                        ? 'border-amber-500 ring-1 ring-amber-400/50 shadow-sm'
-                        : 'border-stone-200 hover:border-amber-300'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2 text-xs text-stone-500">
-                            <span className="font-bold text-amber-800">
-                              {temple.distanceKm} km · {temple.compassDirection}
-                            </span>
-                            <span>·</span>
-                            <span>
-                              {temple.town}, {temple.state}
-                            </span>
+                  return (
+                    <div
+                      key={temple.id}
+                      ref={(el) => {
+                        templeCardRefs.current[temple.id] = el;
+                      }}
+                      onClick={() => handleSelectTemple(temple.id, false)}
+                      className={`p-4 rounded-2xl bg-white border transition-all space-y-2.5 flex flex-col justify-between cursor-pointer ${
+                        isSelectedOnMap
+                          ? 'border-amber-500 ring-2 ring-amber-400/50 shadow-md bg-amber-50/30'
+                          : 'border-stone-200 hover:border-amber-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2 text-xs text-stone-500">
+                              <span className="font-bold text-amber-800">
+                                {temple.distanceKm} km · {temple.compassDirection}
+                              </span>
+                              <span>·</span>
+                              <span>
+                                {temple.town}, {temple.state}
+                              </span>
+                            </div>
+                            <h4 className="font-serif font-bold text-slate-900 text-sm sm:text-base mt-1">
+                              {isKannada ? temple.kannadaName : temple.name}
+                            </h4>
                           </div>
-                          <h4 className="font-serif font-bold text-slate-900 text-sm sm:text-base mt-1">
-                            {isKannada ? temple.kannadaName : temple.name}
-                          </h4>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleFavorite(temple);
+                            }}
+                            className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
+                              isFav
+                                ? 'bg-rose-50 text-rose-600 border-rose-200'
+                                : 'text-stone-400 hover:text-stone-600 border-stone-200'
+                            }`}
+                            title={isFav ? 'Favorited' : 'Add to favorite temples'}
+                          >
+                            <Heart className={`w-4 h-4 ${isFav ? 'fill-rose-500' : ''}`} />
+                          </button>
                         </div>
 
+                        <div className="text-xs text-amber-900 font-semibold mt-1.5">
+                          {getTranslation(language, 'deity')}:{' '}
+                          {getLocalizedDeityName(temple.deity, language)}
+                        </div>
+                        <p className="text-xs text-stone-600 mt-1 line-clamp-2">
+                          {getLocalizedTempleDescription(temple, language)}
+                        </p>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-3">
+                          <a
+                            href={temple.directionsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-amber-700 hover:text-amber-900 font-bold inline-flex items-center gap-1"
+                          >
+                            <Route className="w-3.5 h-3.5" />
+                            <span>Directions</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                          <span className="text-stone-400 font-mono text-[10px] hidden sm:inline">
+                            {temple.lat.toFixed(2)}°N, {temple.lng.toFixed(2)}°E
+                          </span>
+                        </div>
+
+                        <span className="font-semibold text-amber-800">
+                          {temple.upcomingFestivals.length}{' '}
+                          {language === 'kn' ? 'ಉತ್ಸವಗಳು' : 'Festivals'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+              </div>
+
+              {/* Right Column: Live Interactive Map with Clickable Custom Temple Pins */}
+              {FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP && (
+                <div className="lg:col-span-6 space-y-3 lg:sticky lg:top-0">
+                  <div className="rounded-2xl border border-amber-200 bg-white overflow-hidden shadow-xs">
+                    <div className="px-3.5 py-2.5 bg-gradient-to-r from-stone-900 via-amber-950 to-stone-900 text-amber-50 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs">
+                        <MapIcon className="w-4 h-4 text-amber-400" />
+                        <span className="font-bold">
+                          Interactive Kshetra Map ({nearestTemples.length} Pins)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 bg-white/10 p-0.5 rounded-lg text-[11px]">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleFavorite(temple);
-                          }}
-                          className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
-                            isFav
-                              ? 'bg-rose-50 text-rose-600 border-rose-200'
-                              : 'text-stone-400 hover:text-stone-600 border-stone-200'
+                          onClick={() => setMapRenderMode('leaflet')}
+                          className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                            mapRenderMode === 'leaflet'
+                              ? 'bg-amber-500 text-stone-950 font-bold'
+                              : 'text-amber-100 hover:bg-white/10'
                           }`}
-                          title={isFav ? 'Favorited' : 'Add to favorite temples'}
                         >
-                          <Heart className={`w-4 h-4 ${isFav ? 'fill-rose-500' : ''}`} />
+                          Street Map
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMapRenderMode('radar')}
+                          className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer flex items-center gap-1 ${
+                            mapRenderMode === 'radar'
+                              ? 'bg-amber-500 text-stone-950 font-bold'
+                              : 'text-amber-100 hover:bg-white/10'
+                          }`}
+                        >
+                          <Radar className="w-3 h-3" />
+                          <span>Radar</span>
                         </button>
                       </div>
-
-                      <div className="text-xs text-amber-900 font-semibold mt-1.5">
-                        {getTranslation(language, 'deity')}:{' '}
-                        {getLocalizedDeityName(temple.deity, language)}
-                      </div>
-                      <p className="text-xs text-stone-600 mt-1 line-clamp-2">
-                        {getLocalizedTempleDescription(temple, language)}
-                      </p>
                     </div>
 
-                    <div className="pt-2.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <div className="flex items-center gap-3">
-                        {FEATURE_FLAGS.ENABLE_GOOGLE_MAPS ? (
-                          <>
-                            <a
-                              href={temple.googleMapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-blue-700 hover:text-blue-900 font-bold inline-flex items-center gap-1"
+                    <div className="p-3 space-y-3">
+                      {mapRenderMode === 'leaflet' ? (
+                        <LiveTempleMap
+                          userLat={userLat}
+                          userLng={userLng}
+                          userLocationLabel={getLocalizedLocation(profile.location, language)}
+                          temples={nearestTemples}
+                          selectedTempleId={activeSelectedTemple?.id || null}
+                          onSelectTemple={handleSelectTemple}
+                          language={language}
+                        />
+                      ) : (
+                        <div className="p-4 rounded-2xl bg-stone-950 text-amber-50 flex flex-col items-center justify-center min-h-[360px]">
+                          <div className="w-full max-w-[300px] aspect-square relative">
+                            <svg
+                              viewBox="0 0 240 240"
+                              className="w-full h-full overflow-visible"
+                              role="img"
+                              aria-label="Geodesic Kshetra Radar around active GPS"
                             >
-                              <MapPin className="w-3.5 h-3.5" />
-                              <span>Google Maps</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                            <a
-                              href={temple.directionsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-stone-700 hover:text-slate-950 font-semibold inline-flex items-center gap-1"
-                            >
-                              <Route className="w-3.5 h-3.5 text-amber-700" />
-                              <span>Directions</span>
-                            </a>
-                          </>
-                        ) : (
-                          <span className="text-stone-500 font-mono text-[10px] inline-flex items-center gap-1">
-                            <MapPin className="w-3 h-3 text-amber-700" />
-                            <span>
-                              {temple.lat.toFixed(2)}°N, {temple.lng.toFixed(2)}°E
-                            </span>
-                          </span>
-                        )}
-                      </div>
+                              {[0.25, 0.5, 0.75, 1].map((fraction) => {
+                                const r = Math.round(fraction * 96);
+                                const ringKm = Math.round(selectedDistance * fraction);
+                                return (
+                                  <g key={fraction}>
+                                    <circle
+                                      cx="120"
+                                      cy="120"
+                                      r={r}
+                                      fill="none"
+                                      stroke="rgba(251, 191, 36, 0.28)"
+                                      strokeWidth={fraction === 1 ? '1.5' : '1'}
+                                      strokeDasharray={fraction === 1 ? undefined : '3 3'}
+                                    />
+                                    <text x="123" y={120 - r + 9} fill="rgba(253, 230, 138, 0.7)" fontSize="7" fontFamily="monospace">
+                                      {ringKm}km
+                                    </text>
+                                  </g>
+                                );
+                              })}
+                              <line x1="120" y1="16" x2="120" y2="224" stroke="rgba(251, 191, 36, 0.2)" strokeWidth="1" />
+                              <line x1="16" y1="120" x2="224" y2="120" stroke="rgba(251, 191, 36, 0.2)" strokeWidth="1" />
+                              {nearestTemples.map((temple) => {
+                                const angleRad = ((temple.bearingDeg - 90) * Math.PI) / 180;
+                                const normRatio = Math.min(0.96, Math.max(0.12, temple.distanceKm / selectedDistance));
+                                const px = 120 + Math.cos(angleRad) * (normRatio * 96);
+                                const py = 120 + Math.sin(angleRad) * (normRatio * 96);
+                                const isSelected = activeSelectedTemple?.id === temple.id;
+                                return (
+                                  <g key={temple.id} onClick={() => handleSelectTemple(temple.id, true)} className="cursor-pointer">
+                                    {isSelected && <circle cx={px} cy={py} r="10" fill="rgba(245,158,11,0.35)" stroke="#fbbf24" strokeWidth="1.5" />}
+                                    <circle cx={px} cy={py} r={isSelected ? '5.5' : '4'} fill={isSelected ? '#fbbf24' : '#f97316'} stroke="#fff" strokeWidth="1.2" />
+                                  </g>
+                                );
+                              })}
+                              <circle cx="120" cy="120" r="6" fill="#10b981" stroke="#fff" strokeWidth="2" />
+                            </svg>
+                          </div>
+                        </div>
+                      )}
 
-                      <span className="font-semibold text-amber-800">
-                        {temple.upcomingFestivals.length}{' '}
-                        {language === 'kn' ? 'ಉತ್ಸವಗಳು' : 'Festivals'}
-                      </span>
+                      {/* Selected Temple Quick Summary Bar under Map */}
+                      {activeSelectedTemple && (
+                        <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-amber-800">
+                              {activeSelectedTemple.distanceKm} km · {activeSelectedTemple.compassDirection} · {activeSelectedTemple.town}
+                            </div>
+                            <div className="font-serif font-bold text-slate-900 text-xs sm:text-sm truncate">
+                              {isKannada && activeSelectedTemple.kannadaName
+                                ? activeSelectedTemple.kannadaName
+                                : activeSelectedTemple.name}
+                            </div>
+                          </div>
+                          <a
+                            href={activeSelectedTemple.directionsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition-colors"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>Directions</span>
+                          </a>
+                        </div>
+                      )}
                     </div>
                   </div>
-                );
-              })}
+                </div>
+              )}
             </div>
           )}
 

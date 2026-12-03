@@ -9,7 +9,7 @@
 const DEFAULT_ENABLE_GOOGLE_MAPS = false;
 
 // Flip to `true` (or set VITE_ENABLE_INTERACTIVE_MAP="true" in .env) to re-enable the interactive map view.
-const DEFAULT_ENABLE_INTERACTIVE_MAP = false;
+const DEFAULT_ENABLE_INTERACTIVE_MAP = true;
 
 // Flip to `true` to re-enable the Astrological Journal tab and modal actions.
 const DEFAULT_ENABLE_ASTROLOGICAL_JOURNAL = false;

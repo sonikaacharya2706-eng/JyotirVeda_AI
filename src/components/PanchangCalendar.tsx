@@ -38,7 +38,7 @@ import {
   getLocalizedLocation,
 } from '../utils/translations';
 import { exportMonthlyPanchangToPDF } from '../utils/pdfExport';
-import { generateDailyPanchanga, generateMonthlyCalendarGrid } from '../utils/panchangaEngine';
+import { generateDailyPanchanga, generateMonthlyCalendarGrid, getRegionalTradition } from '../utils/panchangaEngine';
 import { audioNarration } from '../utils/audioNarration';
 import { buildPanchangaSpokenText } from '../utils/panchangaNarration';
 import { PersonalizedRecommendationsView } from './PersonalizedRecommendationsView';
@@ -301,6 +301,9 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
                 </span>
                 <span className="text-stone-400 text-xs">•</span>
                 <span className="text-xs text-amber-100 font-bold">{getLocalizedLocation(profile.location, lang)}</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-amber-200 border border-white/15">
+                  {getRegionalTradition(profile.location, profile.state, profile.district).badgeLabel}
+                </span>
                 <span className="text-stone-400 text-xs">•</span>
                 <span className="text-xs text-amber-200/80">{getLocalizedSamvat(todayPanchang.samvat, lang)}</span>
               </div>

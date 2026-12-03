@@ -21,7 +21,7 @@ import {
 import { EventReminder, UserRole } from '../types/panchanga';
 import { AppRoomDatabase } from '../db/room/AppDatabase';
 import { exportRemindersToPDF } from '../utils/pdfExport';
-import { formatDateDDMMYYYY } from '../utils/panchangaEngine';
+import { formatDateDDMMYYYY, getRegionalTradition, RegionalFestivalPreset } from '../utils/panchangaEngine';
 import {
   SupportedLanguage,
   getTranslation,
@@ -42,6 +42,9 @@ import {
 interface EventsManagerProps {
   userRole: UserRole;
   language?: SupportedLanguage;
+  location?: string;
+  state?: string;
+  district?: string;
   prefillDate?: string;
   prefillTithi?: string;
   onClearPrefill?: () => void;
@@ -50,11 +53,15 @@ interface EventsManagerProps {
 export const EventsManager: React.FC<EventsManagerProps> = ({
   userRole,
   language = 'en',
+  location,
+  state,
+  district,
   prefillDate,
   prefillTithi,
   onClearPrefill,
 }) => {
   const t = (k: string) => getTranslation(language, k);
+  const regionalTradition = getRegionalTradition(location, state, district);
   const [reminders, setReminders] = useState<EventReminder[]>([]);
   const [isAdding, setIsAdding] = useState(Boolean(prefillDate));
   const [title, setTitle] = useState('');
@@ -227,14 +234,7 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
     return r.category === selectedFilter;
   });
 
-  const UPCOMING_FESTIVALS_PRESETS = [
-    { title: 'Ekadashi Vrata Sankalpa', category: 'vrat' as const, tithi: 'Shukla Ekadashi', daysAhead: 1, notes: 'Sacred 1-Day Prior Alert: Observe fasting from sunrise and recite Vishnu Sahasranama.' },
-    { title: 'Pradosham Shiva Abhishekam', category: 'vrat' as const, tithi: 'Trayodashi', daysAhead: 3, notes: 'Sacred 3-Days Prior Alert: Prepare Bilva leaves and panchamrita for twilight Shiva puja.' },
-    { title: 'Vijaya Dashami (Dussehra)', category: 'festival' as const, tithi: 'Shukla Dashami', daysAhead: 12, notes: 'Auspicious for beginning new ventures, vehicle puja, and learning.' },
-    { title: 'Sharad Purnima', category: 'festival' as const, tithi: 'Purnima', daysAhead: 17, notes: 'Night under moonlight; preparing kheer prasadam; Chandra worship.' },
-    { title: 'Dhanteras (Dhanatrayodashi)', category: 'business_deal' as const, tithi: 'Krishna Trayodashi', daysAhead: 30, notes: 'Kubera & Dhanvantari puja; supreme window for purchasing gold and vessels.' },
-    { title: 'Deepavali Maha Lakshmi Puja', category: 'festival' as const, tithi: 'Amavasya', daysAhead: 32, notes: 'Chopda Pujan (business ledgers); lighting 108 ghee lamps.' },
-  ];
+  const UPCOMING_FESTIVALS_PRESETS: RegionalFestivalPreset[] = regionalTradition.presets;
 
   const handleAddPreset = async (preset: typeof UPCOMING_FESTIVALS_PRESETS[0]) => {
     const targetDate = new Date();
@@ -278,9 +278,13 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
       {/* Top Banner */}
       <div className="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-wider mb-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-wider mb-1">
             <CalendarCheck className="w-4 h-4" />
             <span>{t('reminders')}</span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold normal-case">
+              <Sparkles className="w-3 h-3 text-amber-600" />
+              <span>{regionalTradition.badgeLabel}</span>
+            </span>
             {swActive && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold normal-case">
                 <BellRing className="w-3 h-3 text-emerald-600" />
@@ -292,7 +296,7 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
             {t('reminders')}
           </h2>
           <p className="text-xs text-stone-500 mt-0.5">
-            {t('remindersSubtitle')}
+            {t('remindersSubtitle')} · <span className="text-amber-800 font-medium">{regionalTradition.calendarSystem}</span>
           </p>
         </div>
 
@@ -730,17 +734,27 @@ export const EventsManager: React.FC<EventsManagerProps> = ({
 
       {/* Suggested Auspicious Festival Presets Strip */}
       <div className="bg-stone-50 rounded-2xl p-5 border border-stone-200 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-600" />
             <h4 className="font-serif font-bold text-sm text-stone-900">
-              {language === 'kn' ? 'ಪ್ರಮುಖ ವೈದಿಕ ಹಬ್ಬಗಳ ಪಟ್ಟಿ (೧-ಕ್ಲಿಕ್ ಜ್ಞಾಪನೆ)' : language === 'hi' ? 'प्रमुख वैदिक उत्सव सूची (१-क्लिक स्मरण)' : language === 'ta' ? 'முக்கிய பண்டிகைகள் (1-கிளிக் நினைவூட்டல்)' : language === 'te' ? 'ప్రముఖ వైదిక పండుగలు (1-క్లిక్ రిమైండర్)' : language === 'ml' ? 'പ്രധാന ഉത്സവങ്ങൾ (1-ക്ലിക്ക്)' : language === 'sa' ? 'वैदिकोत्सवावली (१-स्पर्शेन स्मरणम्)' : 'Curated Vedic Festival Presets (1-Click Add)'}
+              {language === 'kn'
+                ? 'ಪ್ರಾದೇಶಿಕ ಹಬ್ಬ ಮತ್ತು ವ್ರತಗಳ ಪಟ್ಟಿ (೧-ಕ್ಲಿಕ್ ಜ್ಞಾಪನೆ)'
+                : language === 'hi'
+                ? 'क्षेत्रीय वैदिक उत्सव सूची (१-क्लिक स्मरण)'
+                : `${regionalTradition.badgeLabel} Presets (1-Click Track)`}
             </h4>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+              {regionalTradition.shortTag}
+            </span>
           </div>
           <span className="text-[11px] text-stone-500">
-            {language === 'kn' ? '೧, ೩ ಮತ್ತು ೭ ದಿನ ಮುಂಚಿನ ಎಚ್ಚರಿಕೆಗಳು' : language === 'hi' ? '१, ३ एवं ७ दिन पूर्व की सूचना' : language === 'ta' ? '1, 3 மற்றும் 7 நாட்கள் முன்னறிவிப்பு' : language === 'te' ? '1, 3 మరియు 7 రోజుల ముందస్తు హెచ్చరికలు' : language === 'ml' ? '1, 3, 7 ദിവസത്തെ അറിയിപ്പുകൾ' : language === 'sa' ? '१, ३, ७ दिनपूर्वसूचनाः' : 'Pre-configured 1, 3, & 7 day advance alert triggers'}
+            {regionalTradition.calendarSystem} · {language === 'kn' ? '೧, ೩, ೭ ದಿನ ಮುಂಚಿನ ಎಚ್ಚರಿಕೆ' : '1, 3 & 7 day triggers'}
           </span>
         </div>
+        <p className="text-[11px] text-stone-600 leading-relaxed">
+          {regionalTradition.highlightNote}
+        </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {UPCOMING_FESTIVALS_PRESETS.map((preset, idx) => (

@@ -23,7 +23,7 @@ import { SupportedLanguage, LANGUAGE_OPTIONS, getTranslation } from './utils/tra
 import { AppRoomDatabase } from './db/room/AppDatabase';
 import { audioNarration } from './utils/audioNarration';
 import { buildPanchangaSpokenText } from './utils/panchangaNarration';
-import { generateDailyPanchanga, calculateJanmaAstrologyFromBirthDetails } from './utils/panchangaEngine';
+import { generateDailyPanchanga, calculateJanmaAstrologyFromBirthDetails, getRegionalTradition } from './utils/panchangaEngine';
 import { exportMonthlyPanchangToPDF } from './utils/pdfExport';
 import { detectUserGPSLocation } from './utils/gpsLocation';
 import { auth, signInWithGoogle, isFirebasePopupUnavailable, signOutFromFirebase } from './firebase';
@@ -863,6 +863,9 @@ export default function App() {
                       <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/30">
                         Sacred Festival Alert ({activeFestivalAlerts.length})
                       </span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white/10 text-amber-200 border border-white/15">
+                        {getRegionalTradition(profile.location, profile.state, profile.district).badgeLabel}
+                      </span>
                       <h3 className="text-sm font-serif font-bold text-white">
                         {activeFestivalAlerts[0].title}
                       </h3>
@@ -954,6 +957,9 @@ export default function App() {
           <EventsManager
             userRole={profile.role}
             language={profile.language}
+            location={profile.location}
+            state={profile.state}
+            district={profile.district}
             prefillDate={reminderPrefill?.date}
             prefillTithi={reminderPrefill?.tithi}
             onClearPrefill={() => setReminderPrefill(null)}

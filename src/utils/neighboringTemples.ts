@@ -607,6 +607,266 @@ export const TEMPLE_DATABASE: TempleItem[] = [
         ritualGuide: 'Milk and bilva patra abhisheka, lighting ghee lamps at Nandi shrine, chanting Om Namah Shivaya.'
       }
     ]
+  },
+  {
+    id: 'kadri_manjunatha_mangaluru',
+    name: 'Sri Kadri Manjunatha Swamy Temple',
+    kannadaName: 'ಶ್ರೀ ಕದ್ರಿ ಮಂಜುನಾಥ ಸ್ವಾಮಿ ದೇವಸ್ಥಾನ, ಮಂಗಳೂರು',
+    deity: 'Lord Manjunatha (Shiva)',
+    tradition: 'Nath Pantha & Karavali Agama',
+    town: 'Kadri, Mangaluru',
+    district: 'Dakshina Kannada',
+    state: 'Karnataka',
+    lat: 12.8891,
+    lng: 74.8554,
+    description: '10th-century historic temple with nine sacred Kashi Bhagirathi ponds and bronze Lokeshwara vigraha.',
+    specialty: 'Maha Shivaratri Lakshadeepotsava, Karavali Car Festival',
+    upcomingFestivals: [
+      {
+        id: 'kadri_lakshadeepa',
+        title: 'Kadri Lakshadeepotsava & Shiva Archana',
+        kannadaTitle: 'ಕದ್ರಿ ಲಕ್ಷದೀಪೋತ್ಸವ',
+        dateStr: '2026-11-24',
+        tithiDesc: 'Kartika Purnima',
+        category: 'deepotsava',
+        significance: 'Hilltop and temple courtyard illuminated with tens of thousands of earthen lamps.',
+        ritualGuide: 'Gomukha tirtha snana, Bilva archana, lighting lamp at Kadri hill.'
+      }
+    ]
+  },
+  {
+    id: 'mangaladevi_mangaluru',
+    name: 'Sri Mangaladevi Temple (Bolar)',
+    kannadaName: 'ಶ್ರೀ ಮಂಗಳಾದೇವಿ ದೇವಸ್ಥಾನ, ಮಂಗಳೂರು',
+    deity: 'Goddess Mangaladevi (Shakti)',
+    tradition: 'Karavali Shakta Tradition',
+    town: 'Bolar, Mangaluru',
+    district: 'Dakshina Kannada',
+    state: 'Karnataka',
+    lat: 12.8529,
+    lng: 74.8427,
+    description: 'Ancient temple giving the city of Mangaluru its sacred name; famed for grand Nine-Day Navaratri celebrations.',
+    specialty: 'Mahanavami Rathotsava, Chandika Homa, Kumkumarchana',
+    upcomingFestivals: [
+      {
+        id: 'mangaladevi_navaratri',
+        title: 'Mangaladevi Navaratri & Chandika Homa',
+        kannadaTitle: 'ಮಂಗಳಾದೇವಿ ನವರಾತ್ರಿ ಮಹೋತ್ಸವ',
+        dateStr: '2026-10-19',
+        tithiDesc: 'Ashwin Shukla Ashtami / Navami',
+        category: 'special_darshan',
+        significance: 'Major Coastal Karnataka Shakti festival with golden chariot procession.',
+        ritualGuide: 'Kumkumarchana, Lalitha Sahasranama recitation, offering sweet payasam.'
+      }
+    ]
+  },
+  {
+    id: 'dagdusheth_pune',
+    name: 'Shreemant Dagdusheth Halwai Ganpati Mandir',
+    kannadaName: 'ಶ್ರೀಮಂತ್ ದಗಡುಶೇಠ್ ಹಲ್ವಾಯಿ ಗಣಪತಿ ಮಂದಿರ, ಪುಣೆ',
+    deity: 'Lord Ganesha',
+    tradition: 'Maharashtra Ganapatya',
+    town: 'Budhwar Peth, Pune',
+    district: 'Pune',
+    state: 'Maharashtra',
+    lat: 18.5165,
+    lng: 73.8561,
+    description: 'Iconic Ganesha shrine in Pune celebrated across Maharashtra for Vedic Atharvashirsha recitations and Ganeshotsav.',
+    specialty: 'Atharvashirsha Sahasravartan, Ganesh Chaturthi Utsav',
+    upcomingFestivals: [
+      {
+        id: 'pune_ganeshotsav',
+        title: 'Ganesh Chaturthi & Atharvashirsha Samarpan',
+        kannadaTitle: 'ಗಣೇಶ ಚತುರ್ಥಿ ಮಹೋತ್ಸವ',
+        dateStr: '2026-11-14',
+        tithiDesc: 'Shukla Chaturthi',
+        category: 'brahmotsava',
+        significance: 'Collective chanting of 21,000+ Atharvashirsha stotras for peace and prosperity.',
+        ritualGuide: 'Offering 21 Durva blades and Ukadiche Modak.'
+      }
+    ]
+  },
+  {
+    id: 'kapaleeshwarar_chennai',
+    name: 'Arulmigu Kapaleeshwarar Temple (Mylapore)',
+    kannadaName: 'ಕಪಾಲೀಶ್ವರ ದೇವಸ್ಥಾನ, ಚೆನ್ನೈ',
+    deity: 'Lord Shiva (Kapaleeshwarar) & Karpagambal',
+    tradition: 'Dravida / Saiva Siddhanta',
+    town: 'Mylapore, Chennai',
+    district: 'Chennai',
+    state: 'Tamil Nadu',
+    lat: 13.0338,
+    lng: 80.2699,
+    description: 'Magnificent 7th-century Pallava-Dravida gopuram temple beside the sacred Kapali Teppakulam.',
+    specialty: 'Panguni Peruvizha (Arupathumoovar), Pradosham, Arudra Darisanam',
+    upcomingFestivals: [
+      {
+        id: 'kapaleeshwarar_pradosham',
+        title: 'Panguni & Pradosham Nandi Abhishekam',
+        kannadaTitle: 'ಪ್ರದೋಷ ನಂದಿ ಅಭಿಷೇಕ',
+        dateStr: '2026-11-22',
+        tithiDesc: 'Trayodashi Sandhya',
+        category: 'pradosham',
+        significance: 'Sacred twilight worship celebrating Lord Shiva & Goddess Karpagambal.',
+        ritualGuide: 'Lighting sesame oil lamps, chanting Thevaram hymns.'
+      }
+    ]
+  },
+  {
+    id: 'parthasarathy_chennai',
+    name: 'Arulmigu Parthasarathy Swamy Temple (Triplicane)',
+    kannadaName: 'ಪಾರ್ಥಸಾರಥಿ ಸ್ವಾಮಿ ದೇವಸ್ಥಾನ, ಚೆನ್ನೈ',
+    deity: 'Lord Krishna (Geethacharyan / Parthasarathy)',
+    tradition: 'Sri Vaishnava (108 Divya Desam)',
+    town: 'Triplicane, Chennai',
+    district: 'Chennai',
+    state: 'Tamil Nadu',
+    lat: 13.0539,
+    lng: 80.2768,
+    description: '8th-century Divya Desam dedicated to Lord Krishna as Arjuna’s charioteer featuring a serene Venkatakrishna sanctum.',
+    specialty: 'Vaikuntha Ekadashi, Brahmotsavam, Gita Jayanti',
+    upcomingFestivals: [
+      {
+        id: 'parthasarathy_ekadashi',
+        title: 'Vaikuntha Ekadashi & Divya Prabandham',
+        kannadaTitle: 'ವೈಕುಂಠ ಏಕಾದಶಿ',
+        dateStr: '2026-12-01',
+        tithiDesc: 'Margazhi Shukla Ekadashi',
+        category: 'abhishekam',
+        significance: 'Entering Paramapada Vasal with Thiruppavai chanting.',
+        ritualGuide: 'Tulasi garland offering and Vishnu Sahasranama parayanam.'
+      }
+    ]
+  },
+  {
+    id: 'ernakulathappan_kochi',
+    name: 'Ernakulathappan Sri Shiva Temple',
+    kannadaName: 'ಎರ್ನಾಕುಲತ್ತಪ್ಪನ್ ಶಿವ ದೇವಸ್ಥಾನ, ಕೊಚ್ಚಿ',
+    deity: 'Lord Shiva (Ernakulathappan)',
+    tradition: 'Kerala Tantric Shaiva',
+    town: 'Ernakulam, Kochi',
+    district: 'Ernakulam',
+    state: 'Kerala',
+    lat: 9.9746,
+    lng: 76.2835,
+    description: 'Principal west-facing Shiva temple of Kochi facing the Arabian Sea, central to Kochi cultural and temple heritage.',
+    specialty: 'Utsavam Pakalpooram, Maha Shivaratri, Dhara',
+    upcomingFestivals: [
+      {
+        id: 'kochi_shivaratri',
+        title: 'Pradosham & Shiva Vilakku Archana',
+        kannadaTitle: 'ಶಿವ ವಿಳಕ್ಕು ಅರ್ಚನೆ',
+        dateStr: '2026-11-22',
+        tithiDesc: 'Trayodashi Pradosha',
+        category: 'pradosham',
+        significance: 'Traditional Kerala Panchavadya accompaniment with bronze Nilavilakku lighting.',
+        ritualGuide: 'Koovalam (Bilva) leaves and Dhara offering.'
+      }
+    ]
+  },
+  {
+    id: 'chottanikkara_kochi',
+    name: 'Chottanikkara Bhagavathy Temple',
+    kannadaName: 'ಚೊಟ್ಟಾಣಿಕ್ಕರ ಭಗವತಿ ದೇವಸ್ಥಾನ, ಕೇರಳ',
+    deity: 'Goddess Rajarajeshwari (Bhagavathy)',
+    tradition: 'Kerala Shakta Tantra',
+    town: 'Chottanikkara, Kochi',
+    district: 'Ernakulam',
+    state: 'Kerala',
+    lat: 9.9329,
+    lng: 76.3911,
+    description: 'Revered Mother Goddess shrine worshipped in three forms daily: Saraswati (dawn), Lakshmi (noon), and Durga (evening).',
+    specialty: 'Makam Thozhal, Guruthi Puja, Navaratri Vidyarambham',
+    upcomingFestivals: [
+      {
+        id: 'chottanikkara_makam',
+        title: 'Pournami Lalitha Archana & Deeparadhana',
+        kannadaTitle: 'ಪೌರ್ಣಮಿ ಲಲಿತಾ ಅರ್ಚನೆ',
+        dateStr: '2026-11-24',
+        tithiDesc: 'Purnima Sandhya',
+        category: 'deepotsava',
+        significance: 'Devi Bhagavathy Darshan seeking mental clarity, healing, and auspicious beginnings.',
+        ritualGuide: 'Offer red hibiscus garland and light sesame lamp.'
+      }
+    ]
+  },
+  {
+    id: 'guruvayur_kerala',
+    name: 'Sri Guruvayurappan Temple (Bhooloka Vaikuntam)',
+    kannadaName: 'ಶ್ರೀ ಗುರುವಾಯೂರಪ್ಪನ್ ದೇವಸ್ಥಾನ, ಕೇರಳ',
+    deity: 'Lord Maha Vishnu (Unni Krishna)',
+    tradition: 'Kerala Tantric Vaishnava',
+    town: 'Guruvayur',
+    district: 'Thrissur',
+    state: 'Kerala',
+    lat: 10.5945,
+    lng: 76.0392,
+    description: 'Renowned Krishna temple famed for Nirmalya Darshan, Ekadashi Vilakku, and Narayaneeyam chanting.',
+    specialty: 'Guruvayur Ekadashi, Chembai Sangeetholsavam, Vishu Kani',
+    upcomingFestivals: [
+      {
+        id: 'guruvayur_ekadashi',
+        title: 'Guruvayur Shukla Ekadashi & Vilakku',
+        kannadaTitle: 'ಗುರುವಾಯೂರ್ ಏಕಾದಶಿ ವಿಳಕ್ಕು',
+        dateStr: '2026-12-01',
+        tithiDesc: 'Vrishchika Shukla Ekadashi',
+        category: 'brahmotsava',
+        significance: 'Grand elephant procession, panchavadyam, and illumination of thousands of Vilakkus.',
+        ritualGuide: 'Nirmalya darshan, Narayaneeyam recitation, and Palpayasam offering.'
+      }
+    ]
+  },
+  {
+    id: 'akshardham_delhi',
+    name: 'Swaminarayan Akshardham Mandir',
+    kannadaName: 'ಅಕ್ಷರಧಾಮ ಮಂದಿರ, ನವದೆಹಲಿ',
+    deity: 'Bhagwan Swaminarayan & Sita-Ram / Radha-Krishna',
+    tradition: 'Vedic Pancharatra / Vaishnava',
+    town: 'New Delhi',
+    district: 'East Delhi',
+    state: 'Delhi',
+    lat: 28.6127,
+    lng: 77.2773,
+    description: 'Architectural marvel on the banks of Yamuna celebrating Sanatan Dharma, Vedic sages, and evening Yagnapurush Kund water show.',
+    specialty: 'Annakoot Govardhan Puja, Sharad Purnima, Janmashtami',
+    upcomingFestivals: [
+      {
+        id: 'akshardham_annakoot',
+        title: 'Annakoot Darshan & Deepavali Maha Aarti',
+        kannadaTitle: 'ಅನ್ನಕೂಟ ದರ್ಶನ ಮತ್ತು ಮಹಾ ಆರತಿ',
+        dateStr: '2026-11-10',
+        tithiDesc: 'Kartika Shukla Pratipada',
+        category: 'deepotsava',
+        significance: 'Traditional North Indian offering of hundreds of vegetarian delicacies in gratitude.',
+        ritualGuide: 'Morning Mangala Aarti, Vishvashanti prayer, lighting diyas.'
+      }
+    ]
+  },
+  {
+    id: 'birla_mandir_delhi',
+    name: 'Sri Laxminarayan Mandir (Birla Mandir)',
+    kannadaName: 'ಶ್ರೀ ಲಕ್ಷ್ಮೀನಾರಾಯಣ ಮಂದಿರ, ನವದೆಹಲಿ',
+    deity: 'Lord Vishnu (Narayana) & Goddess Lakshmi',
+    tradition: 'Sanatan Vedic Tradition',
+    town: 'Connaught Place, New Delhi',
+    district: 'New Delhi',
+    state: 'Delhi',
+    lat: 28.6328,
+    lng: 77.1990,
+    description: 'Historic Delhi temple consecrated in 1939 welcoming devotees across all traditions for Krishna Janmashtami and Gita Jayanti.',
+    specialty: 'Janmashtami, Sharad Purnima, Gita Jayanti',
+    upcomingFestivals: [
+      {
+        id: 'birla_purnima',
+        title: 'Purnima Satyanarayana Katha & Lakshmi Aarti',
+        kannadaTitle: 'ಪೂರ್ಣಿಮಾ ಸತ್ಯನಾರಾಯಣ ಕಥೆ',
+        dateStr: '2026-11-24',
+        tithiDesc: 'Kartika Purnima',
+        category: 'abhishekam',
+        significance: 'Auspicious Purnima celebration under North Indian Vikram Samvat calendar.',
+        ritualGuide: 'Offering yellow flowers, Tulasi & Panchamrita.'
+      }
+    ]
   }
 ];
 
@@ -788,10 +1048,10 @@ export function getNeighboringTemples(
       const queryEncoded = encodeURIComponent(`${temple.name} ${temple.town} ${temple.state}`);
       const googleMapsUrl = FEATURE_FLAGS.ENABLE_GOOGLE_MAPS
         ? `https://www.google.com/maps/search/?api=1&query=${queryEncoded}`
-        : '';
+        : `https://www.openstreetmap.org/?mlat=${temple.lat}&mlon=${temple.lng}#map=15/${temple.lat}/${temple.lng}`;
       const directionsUrl = FEATURE_FLAGS.ENABLE_GOOGLE_MAPS
         ? `https://www.google.com/maps/dir/?api=1&origin=${userLat},${userLng}&destination=${temple.lat},${temple.lng}&travelmode=driving`
-        : '';
+        : `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${userLat}%2C${userLng}%3B${temple.lat}%2C${temple.lng}`;
 
       return {
         ...temple,
