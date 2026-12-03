@@ -1046,12 +1046,8 @@ export function getNeighboringTemples(
       const bearingDeg = calculateBearingDeg(userLat, userLng, temple.lat, temple.lng);
       const compassDirection = bearingToCompass(bearingDeg);
       const queryEncoded = encodeURIComponent(`${temple.name} ${temple.town} ${temple.state}`);
-      const googleMapsUrl = FEATURE_FLAGS.ENABLE_GOOGLE_MAPS
-        ? `https://www.google.com/maps/search/?api=1&query=${queryEncoded}`
-        : `https://www.openstreetmap.org/?mlat=${temple.lat}&mlon=${temple.lng}#map=15/${temple.lat}/${temple.lng}`;
-      const directionsUrl = FEATURE_FLAGS.ENABLE_GOOGLE_MAPS
-        ? `https://www.google.com/maps/dir/?api=1&origin=${userLat},${userLng}&destination=${temple.lat},${temple.lng}&travelmode=driving`
-        : `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${userLat}%2C${userLng}%3B${temple.lat}%2C${temple.lng}`;
+      const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${queryEncoded}`;
+      const directionsUrl = `https://www.google.com/maps/dir/?api=1&origin=${userLat},${userLng}&destination=${temple.lat},${temple.lng}&travelmode=driving`;
 
       return {
         ...temple,

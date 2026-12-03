@@ -793,7 +793,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen bg-stone-100/70 dark:bg-slate-950 text-stone-900 dark:text-slate-100 font-sans flex flex-col selection:bg-amber-200 selection:text-amber-950 ${
+      className={`min-h-screen bg-stone-100/70 dark:bg-[#141210] text-stone-900 dark:text-[#F5F2EB] font-sans flex flex-col selection:bg-amber-200 selection:text-amber-950 ${
         profile.isElderMode ? 'text-base sm:text-lg' : ''
       }`}
     >
@@ -826,16 +826,16 @@ export default function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
         {/* Top Personalization Callout Card when user is not signed in */}
         {(isGuestMode || profile.isLoggedIn === false) && (
-          <div className="bg-gradient-to-br from-amber-50 via-orange-50/70 to-stone-50 dark:from-slate-900 dark:via-amber-950/30 dark:to-slate-900 rounded-3xl p-5 sm:p-6 border border-amber-200/90 dark:border-amber-500/30 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-gradient-to-br from-amber-50 via-orange-50/70 to-stone-50 dark:from-[#27231F] dark:via-[#1E1B18] dark:to-[#27231F] rounded-3xl p-5 sm:p-6 border border-amber-200/90 dark:border-[#3D3731] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shadow-xs shrink-0">
                 <Sparkles className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="font-serif text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                <h2 className="font-serif text-base sm:text-lg font-bold text-slate-900 dark:text-[#F5F2EB]">
                   Personalize Tara Bala, Chandra Bala &amp; Daily Muhurta
                 </h2>
-                <p className="text-xs text-stone-600 dark:text-slate-300">
+                <p className="text-xs text-stone-600 dark:text-[#C7C0B6]">
                   Sign in with Google and add your birth details to compute your Janma Rashi, Nakshatra, Pada &amp; daily recommendations.
                 </p>
               </div>
@@ -851,7 +851,7 @@ export default function App() {
         )}
         {/* Sacred Festival Morning Notification & Push Opt-in Banner */}
         {!dismissedAlertBanner && (activeFestivalAlerts.length > 0 || needsPushOptInPrompt) && (
-          <div className="bg-gradient-to-r from-amber-950 via-stone-900 to-amber-950 text-amber-50 rounded-2xl p-4 sm:p-5 border border-amber-700/60 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-gradient-to-r from-amber-900/90 via-stone-900 to-orange-950/90 text-amber-50 rounded-2xl p-4 sm:p-5 border border-amber-700/60 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
               <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 mt-0.5">
                 <BellRing className="w-5 h-5 animate-pulse" />

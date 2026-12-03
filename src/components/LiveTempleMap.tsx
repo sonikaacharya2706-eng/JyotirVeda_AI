@@ -9,6 +9,7 @@ interface LiveTempleMapProps {
   userLocationLabel: string;
   temples: NeighboringTempleWithDistance[];
   selectedTempleId: string | null;
+  selectionSeq: number;
   onSelectTemple: (templeId: string, fromMapPin: boolean) => void;
   language: SupportedLanguage;
 }
@@ -85,6 +86,7 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
   userLocationLabel,
   temples,
   selectedTempleId,
+  selectionSeq,
   onSelectTemple,
   language,
 }) => {
@@ -92,7 +94,7 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
   const mapInstanceRef = useRef<any>(null);
   const markersLayerRef = useRef<any>(null);
   const markersByIdRef = useRef<Record<string, any>>({});
-  const lastFlyTargetRef = useRef<string | null>(null);
+  const lastHandledSeqRef = useRef<number>(0);
   const onSelectTempleRef = useRef(onSelectTemple);
   onSelectTempleRef.current = onSelectTemple;
 
@@ -117,7 +119,7 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
     };
   }, []);
 
-  // Initialize Leaflet map once ready
+  // Initialize single Leaflet map once ready
   useEffect(() => {
     if (!leafletReady || !mapContainerRef.current || !window.L || mapInstanceRef.current) {
       return;
@@ -139,7 +141,6 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
     mapInstanceRef.current = map;
     markersLayerRef.current = layerGroup;
 
-    // Ensure proper size after modal transition
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
     }, 180);
@@ -153,7 +154,7 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
     };
   }, [leafletReady]);
 
-  // Render markers whenever temples list, user coordinates, language, or selection changes
+  // Render all temple markers + user pin simultaneously; auto-fit bounds when browsing list
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = markersLayerRef.current;
@@ -180,9 +181,9 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
     );
     userMarker.addTo(layer);
 
-    // Temple markers
+    // Temple markers for every listed temple
     temples.forEach((temple) => {
-      const isSelected = temple.id === selectedTempleId;
+      const isSelected = temple.id === selectedTempleId && selectionSeq > 0;
       const pinColor = isSelected ? '#ea580c' : '#d97706';
       const ringShadow = isSelected
         ? '0 0 0 6px rgba(234,88,12,0.28), 0 6px 14px rgba(0,0,0,0.35)'
@@ -206,9 +207,9 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
 
       const title = isKannada && temple.kannadaName ? temple.kannadaName : temple.name;
       const deityText = getLocalizedDeityName(temple.deity, language);
-      const directionsHref =
+      const googleDirectionsHref =
         temple.directionsUrl ||
-        `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${userLat}%2C${userLng}%3B${temple.lat}%2C${temple.lng}`;
+        `https://www.google.com/maps/dir/?api=1&origin=${userLat},${userLng}&destination=${temple.lat},${temple.lng}&travelmode=driving`;
 
       const marker = L.marker([temple.lat, temple.lng], {
         icon: templeIcon,
@@ -216,20 +217,20 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
       });
 
       marker.bindPopup(
-        `<div style="font-family:system-ui,sans-serif;min-width:205px;max-width:255px;line-height:1.4;">
+        `<div style="font-family:system-ui,sans-serif;min-width:210px;max-width:260px;line-height:1.4;">
           <div style="font-size:10px;font-weight:700;color:#d97706;text-transform:uppercase;letter-spacing:0.05em;">
             ${temple.distanceKm} km · ${escapeHtml(temple.compassDirection)} · ${escapeHtml(temple.town)}
           </div>
           <div style="font-size:13.5px;font-weight:800;margin-top:3px;color:inherit;">
             ${escapeHtml(title)}
           </div>
-          <div style="font-size:11.5px;margin-top:4px;opacity:0.88;">
+          <div style="font-size:11.5px;margin-top:4px;opacity:0.9;">
             <strong>Deity:</strong> ${escapeHtml(deityText)}
           </div>
           <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(161,161,170,0.28);display:flex;align-items:center;justify-content:space-between;">
-            <a href="${escapeHtml(directionsHref)}" target="_blank" rel="noopener noreferrer"
+            <a href="${escapeHtml(googleDirectionsHref)}" target="_blank" rel="noopener noreferrer"
               style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:8px;background:#ea580c;color:#ffffff;font-size:11px;font-weight:700;text-decoration:none;">
-              Directions &#8599;
+              Google Maps Directions &#8599;
             </a>
           </div>
         </div>`
@@ -242,35 +243,54 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
       marker.addTo(layer);
       markersByIdRef.current[temple.id] = marker;
     });
-  }, [leafletReady, temples, userLat, userLng, userLocationLabel, selectedTempleId, isKannada, language]);
 
-  // Smooth pan/zoom when selected temple changes (from clicking card or pin)
+    // Auto-fit all temple pins on initial load or when radius/search/location changes
+    if (selectionSeq === 0) {
+      const points: [number, number][] = [
+        [userLat, userLng],
+        ...temples.map((t) => [t.lat, t.lng] as [number, number]),
+      ];
+      if (points.length === 1) {
+        map.setView(points[0], 11);
+      } else {
+        const bounds = L.latLngBounds(points);
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
+      }
+      lastHandledSeqRef.current = 0;
+    }
+  }, [leafletReady, temples, userLat, userLng, userLocationLabel, selectedTempleId, selectionSeq, isKannada, language]);
+
+  // Smooth pan + open popup ONLY when user clicks a temple card or pin
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!leafletReady || !map || !selectedTempleId) return;
+    if (!leafletReady || !map || !selectedTempleId || selectionSeq === 0) return;
+    if (lastHandledSeqRef.current === selectionSeq) return;
+    lastHandledSeqRef.current = selectionSeq;
 
     const target = temples.find((t) => t.id === selectedTempleId);
     const marker = markersByIdRef.current[selectedTempleId];
     if (!target || !marker) return;
 
-    if (lastFlyTargetRef.current !== selectedTempleId) {
-      lastFlyTargetRef.current = selectedTempleId;
-      map.flyTo([target.lat, target.lng], Math.max(map.getZoom(), 12), {
-        duration: 0.6,
-      });
+    map.panTo([target.lat, target.lng], { animate: true, duration: 0.55 });
+    if (map.getZoom() < 11) {
+      map.flyTo([target.lat, target.lng], 12, { duration: 0.55 });
     }
     window.setTimeout(() => {
       if (markersByIdRef.current[selectedTempleId]) {
         markersByIdRef.current[selectedTempleId].openPopup();
       }
-    }, 120);
-  }, [leafletReady, selectedTempleId, temples]);
+    }, 100);
+  }, [leafletReady, selectedTempleId, selectionSeq, temples]);
 
   const handleFitAllPins = () => {
     const map = mapInstanceRef.current;
     const L = window.L;
     if (!map || !L) return;
-    const points: [number, number][] = [[userLat, userLng], ...temples.map((t) => [t.lat, t.lng] as [number, number])];
+    map.closePopup();
+    const points: [number, number][] = [
+      [userLat, userLng],
+      ...temples.map((t) => [t.lat, t.lng] as [number, number]),
+    ];
     if (points.length === 1) {
       map.setView(points[0], 11);
       return;
@@ -285,10 +305,10 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
       ? `https://www.openstreetmap.org/?mlat=${selected.lat}&mlon=${selected.lng}#map=13/${selected.lat}/${selected.lng}`
       : `https://www.openstreetmap.org/?mlat=${userLat}&mlon=${userLng}#map=11/${userLat}/${userLng}`;
     return (
-      <div className="h-[360px] lg:h-full min-h-[360px] rounded-2xl border border-stone-200 bg-stone-50 flex flex-col items-center justify-center p-6 text-center space-y-3">
+      <div className="h-[360px] lg:h-[480px] rounded-2xl border border-stone-200 bg-stone-50 flex flex-col items-center justify-center p-6 text-center space-y-3">
         <LocateFixed className="w-8 h-8 text-amber-600" />
         <div className="text-xs text-stone-600 max-w-xs">
-          Live OpenStreetMap tiles could not load in the current network context. Open the plotted Kshetra directly in OpenStreetMap:
+          Live OpenStreetMap tiles could not load in the current network context. Open the plotted Kshetra directly:
         </div>
         <a
           href={osmUrl}
@@ -314,7 +334,7 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
 
       <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-      {/* Top-right Controls Overlay */}
+      {/* Top-right Fit All Controls Overlay */}
       <div className="absolute top-3 right-3 z-[400] flex items-center gap-1.5">
         <button
           type="button"
@@ -335,12 +355,14 @@ export const LiveTempleMap: React.FC<LiveTempleMapProps> = ({
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-amber-600 border border-white inline-block" />
-          <span>Temple ({temples.length})</span>
+          <span>Temples ({temples.length})</span>
         </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-orange-600 border border-white ring-2 ring-orange-400/50 inline-block" />
-          <span>Selected</span>
-        </span>
+        {selectionSeq > 0 && (
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-orange-600 border border-white ring-2 ring-orange-400/50 inline-block" />
+            <span>Selected</span>
+          </span>
+        )}
       </div>
     </div>
   );

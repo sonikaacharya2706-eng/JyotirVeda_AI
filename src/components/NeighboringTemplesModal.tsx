@@ -81,6 +81,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
   // Interactive Map View state (always visible so users cannot hide location)
   const [mapRenderMode, setMapRenderMode] = useState<'leaflet' | 'radar'>('leaflet');
   const [selectedMapTempleId, setSelectedMapTempleId] = useState<string | null>(null);
+  const [selectionSeq, setSelectionSeq] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const templeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -139,6 +140,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
 
   const handleSelectTemple = (templeId: string, fromMapPin: boolean) => {
     setSelectedMapTempleId(templeId);
+    setSelectionSeq((seq) => seq + 1);
     if (fromMapPin) {
       window.setTimeout(() => {
         const el = templeCardRefs.current[templeId];
@@ -148,6 +150,10 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
       }, 40);
     }
   };
+
+  useEffect(() => {
+    setSelectionSeq(0);
+  }, [selectedDistance, searchQuery, userLat, userLng]);
 
   useEffect(() => {
     if (!FEATURE_FLAGS.ENABLE_GOOGLE_MAPS && activeTab === 'maps') {
@@ -271,21 +277,6 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
       learnedContextTag: `favorite_temple_${temple.town.toLowerCase()}`,
       createdAt: Date.now(),
     });
-  };
-
-  // Compute bounding box for embedded OpenStreetMap view based on selected temple or active radius
-  const getEmbeddedMapUrl = () => {
-    const targetLat = activeSelectedTemple ? activeSelectedTemple.lat : userLat;
-    const targetLng = activeSelectedTemple ? activeSelectedTemple.lng : userLng;
-    // Scale degree span to match selectedDistance or focus on selected kshetra
-    const degDelta = activeSelectedTemple
-      ? Math.max(0.03, Math.min(1.2, (activeSelectedTemple.distanceKm || 15) / 110))
-      : Math.max(0.05, Math.min(2.5, selectedDistance / 111));
-    const minLon = (targetLng - degDelta).toFixed(4);
-    const minLat = (targetLat - degDelta * 0.75).toFixed(4);
-    const maxLon = (targetLng + degDelta).toFixed(4);
-    const maxLat = (targetLat + degDelta * 0.75).toFixed(4);
-    return `https://www.openstreetmap.org/export/embed.html?bbox=${minLon}%2C${minLat}%2C${maxLon}%2C${maxLat}&layer=mapnik&marker=${targetLat}%2C${targetLng}`;
   };
 
   const userAreaGoogleMapsUrl = FEATURE_FLAGS.ENABLE_GOOGLE_MAPS
@@ -584,10 +575,13 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                   return (
                     <div
                       key={event.id}
-                      onClick={() => setSelectedMapTempleId(temple.id)}
+                      ref={(el) => {
+                        if (el) templeCardRefs.current[temple.id] = el;
+                      }}
+                      onClick={() => handleSelectTemple(temple.id, false)}
                       className={`p-4 rounded-2xl bg-white border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer ${
-                        activeSelectedTemple?.id === temple.id
-                          ? 'border-amber-500 ring-1 ring-amber-400/50 shadow-sm'
+                        selectionSeq > 0 && activeSelectedTemple?.id === temple.id
+                          ? 'border-amber-500 ring-2 ring-amber-400/50 shadow-sm'
                           : 'border-amber-200 hover:border-amber-400 hover:shadow-sm'
                       }`}
                     >
@@ -748,7 +742,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
               ) : (
                 nearestTemples.map((temple) => {
                   const isFav = favoriteTemples.has(temple.id);
-                  const isSelectedOnMap = activeSelectedTemple?.id === temple.id;
+                  const isSelectedOnMap = selectionSeq > 0 && activeSelectedTemple?.id === temple.id;
 
                   return (
                     <div
@@ -884,6 +878,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                           userLocationLabel={getLocalizedLocation(profile.location, language)}
                           temples={nearestTemples}
                           selectedTempleId={activeSelectedTemple?.id || null}
+                          selectionSeq={selectionSeq}
                           onSelectTemple={handleSelectTemple}
                           language={language}
                         />

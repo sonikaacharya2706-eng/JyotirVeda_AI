@@ -288,7 +288,7 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
     <div className="space-y-6">
       
       {/* Top Living Panchang Banner - Today's Divine Overview */}
-      <div className="bg-gradient-to-br from-amber-950 via-stone-900 to-amber-900 rounded-3xl p-5 sm:p-7 text-white shadow-xl border border-amber-500/20 relative overflow-hidden">
+      <div className="bg-gradient-to-br from-amber-900/90 via-stone-900 to-orange-950/90 dark:from-amber-900/90 dark:via-stone-900 dark:to-orange-950/90 rounded-3xl p-5 sm:p-7 text-white shadow-xl border border-amber-500/25 relative overflow-hidden">
         <div className="absolute -right-16 -top-16 w-64 h-64 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -left-16 -bottom-16 w-64 h-64 bg-orange-500/10 rounded-full blur-3xl pointer-events-none" />
 
