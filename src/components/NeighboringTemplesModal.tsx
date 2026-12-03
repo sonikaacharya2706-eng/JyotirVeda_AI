@@ -10,12 +10,9 @@ import {
   Compass,
   Check,
   Heart,
-  Navigation,
-  ExternalLink,
   Flame,
   Map as MapIcon,
   Radar,
-  Route,
   SlidersHorizontal,
   LocateFixed,
   Search,
@@ -81,6 +78,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
   // Interactive Map View state (always visible so users cannot hide location)
   const [mapRenderMode, setMapRenderMode] = useState<'leaflet' | 'radar'>('leaflet');
   const [selectedMapTempleId, setSelectedMapTempleId] = useState<string | null>(null);
+  const [hoveredTempleId, setHoveredTempleId] = useState<string | null>(null);
   const [selectionSeq, setSelectionSeq] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const templeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -279,12 +277,6 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
     });
   };
 
-  const userAreaGoogleMapsUrl = FEATURE_FLAGS.ENABLE_GOOGLE_MAPS
-    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-        `Hindu Temples near ${profile.location || `${userLat},${userLng}`}`
-      )}`
-    : '';
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
       <div className="bg-white rounded-3xl shadow-2xl border border-amber-300 w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95">
@@ -343,17 +335,6 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
           </div>
 
           <div className="flex items-center gap-2">
-            {FEATURE_FLAGS.ENABLE_GOOGLE_MAPS && (
-              <a
-                href={userAreaGoogleMapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors border border-white/20"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Area on Google Maps</span>
-              </a>
-            )}
             <button
               onClick={() => {
                 audioNarration.stop();
@@ -579,8 +560,10 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                         if (el) templeCardRefs.current[temple.id] = el;
                       }}
                       onClick={() => handleSelectTemple(temple.id, false)}
+                      onMouseEnter={() => setHoveredTempleId(temple.id)}
+                      onMouseLeave={() => setHoveredTempleId((prev) => (prev === temple.id ? null : prev))}
                       className={`p-4 rounded-2xl bg-white border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer ${
-                        selectionSeq > 0 && activeSelectedTemple?.id === temple.id
+                        (selectionSeq > 0 && activeSelectedTemple?.id === temple.id) || hoveredTempleId === temple.id
                           ? 'border-amber-500 ring-2 ring-amber-400/50 shadow-sm'
                           : 'border-amber-200 hover:border-amber-400 hover:shadow-sm'
                       }`}
@@ -629,31 +612,6 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                               Date: <strong>{formatDateDDMMYYYY(event.dateStr)}</strong> ({event.tithiDesc})
                             </span>
                           </span>
-                          {FEATURE_FLAGS.ENABLE_GOOGLE_MAPS && (
-                            <>
-                              <a
-                                href={temple.googleMapsUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="text-blue-700 hover:text-blue-900 font-semibold inline-flex items-center gap-1"
-                              >
-                                <MapPin className="w-3 h-3" />
-                                <span>Google Maps</span>
-                                <ExternalLink className="w-2.5 h-2.5" />
-                              </a>
-                              <a
-                                href={temple.directionsUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="text-amber-800 hover:text-amber-950 font-semibold inline-flex items-center gap-1"
-                              >
-                                <Navigation className="w-3 h-3" />
-                                <span>Directions</span>
-                              </a>
-                            </>
-                          )}
                         </div>
                       </div>
 
@@ -715,7 +673,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
             </>
           )}
 
-          {/* Tab 2: All Temples by Distance with Pin Selection & Directions */}
+          {/* Tab 2: All Temples by Distance with Interactive Map Pinpoint Selection */}
           {activeTab === 'temples' && (
             <div className="space-y-3">
               {nearestTemples.length === 0 ? (
@@ -742,7 +700,9 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
               ) : (
                 nearestTemples.map((temple) => {
                   const isFav = favoriteTemples.has(temple.id);
-                  const isSelectedOnMap = selectionSeq > 0 && activeSelectedTemple?.id === temple.id;
+                  const isSelectedOnMap =
+                    (selectionSeq > 0 && activeSelectedTemple?.id === temple.id) ||
+                    hoveredTempleId === temple.id;
 
                   return (
                     <div
@@ -751,6 +711,8 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                         templeCardRefs.current[temple.id] = el;
                       }}
                       onClick={() => handleSelectTemple(temple.id, false)}
+                      onMouseEnter={() => setHoveredTempleId(temple.id)}
+                      onMouseLeave={() => setHoveredTempleId((prev) => (prev === temple.id ? null : prev))}
                       className={`p-4 rounded-2xl bg-white border transition-all space-y-2.5 flex flex-col justify-between cursor-pointer ${
                         isSelectedOnMap
                           ? 'border-amber-500 ring-2 ring-amber-400/50 shadow-md bg-amber-50/30'
@@ -800,27 +762,13 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                         </p>
                       </div>
 
-                      <div className="pt-2.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <div className="flex items-center gap-3">
-                          <a
-                            href={temple.directionsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="text-amber-700 hover:text-amber-900 font-bold inline-flex items-center gap-1"
-                          >
-                            <Route className="w-3.5 h-3.5" />
-                            <span>Directions</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                          <span className="text-stone-400 font-mono text-[10px] hidden sm:inline">
-                            {temple.lat.toFixed(2)}°N, {temple.lng.toFixed(2)}°E
-                          </span>
-                        </div>
-
-                        <span className="font-semibold text-amber-800">
+                      <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-stone-500 font-medium truncate">
+                          {temple.tradition}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold shrink-0">
                           {temple.upcomingFestivals.length}{' '}
-                          {language === 'kn' ? 'ಉತ್ಸವಗಳು' : 'Festivals'}
+                          {language === 'kn' ? 'ಉತ್ಸವಗಳು' : temple.upcomingFestivals.length === 1 ? 'Festival' : 'Festivals'}
                         </span>
                       </div>
                     </div>
@@ -878,7 +826,9 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                           userLocationLabel={getLocalizedLocation(profile.location, language)}
                           temples={nearestTemples}
                           selectedTempleId={activeSelectedTemple?.id || null}
+                          hoveredTempleId={hoveredTempleId}
                           selectionSeq={selectionSeq}
+                          selectedDistance={selectedDistance}
                           onSelectTemple={handleSelectTemple}
                           language={language}
                         />
@@ -926,7 +876,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                                   </g>
                                 );
                               })}
-                              <circle cx="120" cy="120" r="6" fill="#10b981" stroke="#fff" strokeWidth="2" />
+                              <circle cx="120" cy="120" r="6" fill="#2563eb" stroke="#f59e0b" strokeWidth="2" />
                             </svg>
                           </div>
                         </div>
@@ -945,15 +895,9 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                                 : activeSelectedTemple.name}
                             </div>
                           </div>
-                          <a
-                            href={activeSelectedTemple.directionsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition-colors"
-                          >
-                            <Navigation className="w-3.5 h-3.5" />
-                            <span>Directions</span>
-                          </a>
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-semibold shrink-0">
+                            {getLocalizedDeityName(activeSelectedTemple.deity, language).split('(')[0].trim()}
+                          </span>
                         </div>
                       )}
                     </div>
@@ -1018,21 +962,12 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                       Mapped Sacred Kshetras within {selectedDistance} km ({nearestTemples.length})
                     </span>
                   </span>
-                  <a
-                    href={userAreaGoogleMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-700 hover:underline lowercase font-normal flex items-center gap-1"
-                  >
-                    <span>Explore all on Google Maps</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {nearestTemples.map((temple) => (
                     <div
                       key={temple.id}
-                      onClick={() => setSelectedMapTempleId(temple.id)}
+                      onClick={() => handleSelectTemple(temple.id, false)}
                       className="p-2.5 rounded-xl border border-stone-200 bg-white hover:border-amber-400 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
                     >
                       <div className="min-w-0">
@@ -1043,27 +978,9 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                           {temple.distanceKm} km {temple.compassDirection} · {temple.town}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <a
-                          href={temple.googleMapsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold flex items-center gap-1"
-                        >
-                          <span>Map</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                        <a
-                          href={temple.directionsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold flex items-center gap-1"
-                        >
-                          <span>Route</span>
-                        </a>
-                      </div>
+                      <span className="px-2 py-1 rounded-lg bg-amber-50 text-amber-900 font-semibold shrink-0">
+                        {temple.upcomingFestivals.length} Festivals
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1074,23 +991,20 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                   {mapsResult.mapsLinks && mapsResult.mapsLinks.length > 0 && (
                     <div className="space-y-2">
                       <div className="text-xs font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
-                        <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                        <MapPin className="w-3.5 h-3.5 text-amber-600" />
                         <span>
-                          AI-Grounded Google Maps Places ({mapsResult.mapsLinks.length})
+                          Discovered Sacred Places ({mapsResult.mapsLinks.length})
                         </span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {mapsResult.mapsLinks.map((link, idx) => (
-                          <a
+                          <div
                             key={idx}
-                            href={link.uri}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-2.5 rounded-xl border border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-blue-900 text-xs font-semibold flex items-center justify-between gap-2 transition-colors group shadow-2xs"
+                            className="p-2.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-800 text-xs font-semibold flex items-center gap-2 shadow-2xs"
                           >
+                            <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                             <span className="truncate">{link.title}</span>
-                            <ExternalLink className="w-3.5 h-3.5 text-blue-600 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-                          </a>
+                          </div>
                         ))}
                       </div>
                     </div>
