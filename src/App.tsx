@@ -26,14 +26,11 @@ import { buildPanchangaSpokenText } from './utils/panchangaNarration';
 import { generateDailyPanchanga, calculateJanmaAstrologyFromBirthDetails, getRegionalTradition } from './utils/panchangaEngine';
 import { exportMonthlyPanchangToPDF } from './utils/pdfExport';
 import { detectUserGPSLocation } from './utils/gpsLocation';
-import { auth, signInWithGoogle, isFirebasePopupUnavailable, signOutFromFirebase } from './firebase';
-import { onAuthStateChanged } from 'firebase/auth';
-import { GoogleAccountChooserModal } from './components/GoogleAccountChooserModal';
 import {
-  fetchUserProfileFromFirestore,
-  syncUserProfileToFirestore,
-  syncReminderToFirestore,
-} from './utils/firestoreSync';
+  startGoogleOAuthSignIn,
+  fetchGoogleOAuthSession,
+  signOutGoogleOAuth,
+} from './utils/googleOAuth';
 import {
   registerServiceWorker,
   syncAndEvaluateFestivalReminders,
@@ -90,7 +87,6 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'add_account'>('signin');
   const [authDismissLabel, setAuthDismissLabel] = useState<string | undefined>(undefined);
-  const [isGoogleChooserOpen, setIsGoogleChooserOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState<PanchangaDay | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
@@ -211,9 +207,7 @@ export default function App() {
 
   const handleSignOut = useCallback(async () => {
     try {
-      if (auth.currentUser) {
-        signOutFromFirebase().catch(() => {});
-      }
+      await signOutGoogleOAuth();
       const roomDb = AppRoomDatabase.getInstance();
       roomDb.userProfileDao.setActiveProfileId('__guest__');
       if (profile.id) {
@@ -295,18 +289,8 @@ export default function App() {
         (email && p.email && p.email.toLowerCase() === email.toLowerCase())
     );
 
-    let remoteProfile: Partial<UserProfile> | null = null;
-    if (payload.uid) {
-      try {
-        remoteProfile = await fetchUserProfileFromFirestore(payload.uid);
-      } catch (err) {
-        console.warn('Firestore profile lookup failed, using local profile if available:', err);
-      }
-    }
-
     const mergedBase: Partial<UserProfile> = {
       ...(localMatch || {}),
-      ...(remoteProfile || {}),
     };
 
     const hasBirthDetails = Boolean(
@@ -314,7 +298,7 @@ export default function App() {
         mergedBase.birthDate.trim() &&
         (mergedBase.birthPlace || mergedBase.location) &&
         mergedBase.role &&
-        (localMatch?.isOnboarded || remoteProfile?.birthDate)
+        localMatch?.isOnboarded
     );
 
     setIsGuestMode(false);
@@ -401,25 +385,22 @@ export default function App() {
     }
   }, [loadAllProfiles, profile.language, profile.location, profile.latitude, profile.longitude]);
 
-  // Direct one-click Google Sign-In from Navbar / Banner (falls back to chooser only if popup unavailable)
+  // Direct one-click Google Cloud Console OAuth 2.0 Sign-In
   const handleOneClickGoogleSignIn = useCallback(async () => {
     try {
-      const user = await signInWithGoogle();
-      await handleGoogleAuthSuccess({
-        email: user.email || '',
-        name: user.displayName || 'Devotee',
-        uid: user.uid,
-        avatarUrl: user.photoURL || undefined,
-      });
-    } catch (err) {
-      if (isFirebasePopupUnavailable(err)) {
-        console.warn('Firebase popup auth unavailable, opening account chooser fallback:', err);
-        setIsGoogleChooserOpen(true);
-      } else {
-        console.warn('Google Sign-In popup dismissed or cancelled:', err);
+      const result = await startGoogleOAuthSignIn();
+      if (result.status === 'success') {
+        await handleGoogleAuthSuccess(result.user);
+      } else if (result.status === 'not_configured') {
+        handleOpenAuthModal('signin', 'Keep viewing Daily Panchanga only');
+      } else if (result.status === 'error') {
+        setAudioToastMessage(result.message);
       }
+    } catch (err) {
+      console.warn('Google OAuth Sign-In failed:', err);
+      handleOpenAuthModal('signin', 'Keep viewing Daily Panchanga only');
     }
-  }, [handleGoogleAuthSuccess]);
+  }, [handleGoogleAuthSuccess, handleOpenAuthModal]);
 
   // Initialize Room Database on startup (non-blocking: guest mode by default if not signed in)
   useEffect(() => {
@@ -491,35 +472,41 @@ export default function App() {
     initDb();
   }, [loadAllProfiles]);
 
-  // Firebase Auth state listener & Firestore remote sync (respects explicit Guest Mode)
+  // Hydrate Google Cloud Console OAuth 2.0 session on startup & OAuth callback redirect
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        const guestStored =
-          typeof window !== 'undefined' && localStorage.getItem(GUEST_MODE_STORAGE_KEY) === 'true';
-        if (guestStored) return;
-        try {
-          const remoteProfile = await fetchUserProfileFromFirestore(firebaseUser.uid);
-          if (remoteProfile && remoteProfile.birthDate) {
-            setIsGuestMode(false);
-            setProfile((prev) => ({
-              ...prev,
-              ...remoteProfile,
-              isLoggedIn: true,
-              isGuestMode: false,
-              isOnboarded: true,
-              email: firebaseUser.email || prev.email,
-              name: remoteProfile.name || firebaseUser.displayName || prev.name,
-            }));
-          }
-        } catch (err) {
-          console.warn('Failed to load profile from Firestore:', err);
-        }
-      }
-    });
+    if (typeof window === 'undefined') return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const oauthCallbackStatus = urlParams.get('google_oauth');
+    const authError = urlParams.get('auth_error');
 
-    return () => unsubscribe();
-  }, []);
+    if (oauthCallbackStatus || authError) {
+      urlParams.delete('google_oauth');
+      urlParams.delete('auth_error');
+      const cleanedSearch = urlParams.toString();
+      const newUrl = `${window.location.pathname}${cleanedSearch ? `?${cleanedSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', newUrl);
+    }
+
+    if (authError) {
+      if (authError === 'oauth_not_configured') {
+        setIsAuthModalOpen(true);
+      } else {
+        setAudioToastMessage(`Google OAuth sign-in interrupted (${authError}). Please try again.`);
+      }
+      return;
+    }
+
+    const syncOAuthSession = async () => {
+      const guestStored = localStorage.getItem(GUEST_MODE_STORAGE_KEY) === 'true';
+      if (guestStored && oauthCallbackStatus !== 'success') return;
+      const oauthUser = await fetchGoogleOAuthSession();
+      if (oauthUser) {
+        await handleGoogleAuthSuccess(oauthUser);
+      }
+    };
+
+    void syncOAuthSession();
+  }, [handleGoogleAuthSuccess]);
 
   const saveProfileToRoom = useCallback(async (updated: UserProfile) => {
     const saved = { ...updated, isGuestMode: false, isLoggedIn: true };
@@ -534,12 +521,6 @@ export default function App() {
       await roomDb.userProfileDao.saveProfile(roomDb.userProfileDao.toEntity(saved));
       await loadAllProfiles();
       roomDb.notifyListeners();
-
-      if (auth.currentUser) {
-        syncUserProfileToFirestore(saved, auth.currentUser.uid).catch((err) =>
-          console.warn('Failed to sync profile to Firestore:', err)
-        );
-      }
     } catch (err) {
       console.error('Failed to save profile to Room DB:', err);
     }
@@ -783,12 +764,6 @@ export default function App() {
     const roomDb = AppRoomDatabase.getInstance();
     await roomDb.eventReminderDao.insert(roomDb.eventReminderDao.toEntity(fullReminder));
     roomDb.notifyListeners();
-
-    if (auth.currentUser) {
-      syncReminderToFirestore(fullReminder, auth.currentUser.uid).catch((err) =>
-        console.warn('Failed to sync reminder to Firestore:', err)
-      );
-    }
   };
 
   const handleAddTempleEventToReminders = async (newRem: {
@@ -812,12 +787,6 @@ export default function App() {
     const roomDb = AppRoomDatabase.getInstance();
     await roomDb.eventReminderDao.insert(roomDb.eventReminderDao.toEntity(fullReminder));
     roomDb.notifyListeners();
-
-    if (auth.currentUser) {
-      syncReminderToFirestore(fullReminder, auth.currentUser.uid).catch((err) =>
-        console.warn('Failed to sync temple event to Firestore:', err)
-      );
-    }
   };
 
   return (
@@ -1092,7 +1061,7 @@ export default function App() {
         onAddEventToReminders={handleAddTempleEventToReminders}
       />
 
-      {/* Devotee Authentication, Login/Logout & Multi-Account Modal */}
+      {/* Devotee Authentication, Login/Logout & Multi-Account Modal (Google Cloud Console OAuth 2.0) */}
       <AuthModal
         isOpen={isAuthModalOpen}
         onClose={() => {
@@ -1109,16 +1078,6 @@ export default function App() {
         onContinueAsGuest={handleContinueAsGuest}
         onGoogleAuthSuccess={handleGoogleAuthSuccess}
         dismissLabel={authDismissLabel}
-        language={profile.language}
-      />
-
-      {/* Fallback Google Account Chooser when Firebase popup auth is unavailable */}
-      <GoogleAccountChooserModal
-        isOpen={isGoogleChooserOpen}
-        onClose={() => setIsGoogleChooserOpen(false)}
-        onSelectAccount={(email, name) => handleGoogleAuthSuccess({ email, name })}
-        onContinueAsGuest={handleContinueAsGuest}
-        existingProfiles={allProfiles}
         language={profile.language}
       />
 

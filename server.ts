@@ -14,6 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '15mb' }));
 
 function getGeminiApiKey(): string {
@@ -2022,6 +2023,427 @@ Respond directly in smooth, conversational ${langName} prose without robotic gre
       isFallback: true,
     });
   }
+});
+
+// =========================================================================
+// Google Cloud Console OAuth 2.0 Sign-In (Authorization Code & GIS Token)
+// =========================================================================
+
+const OAUTH_STATE_COOKIE = 'jyotirveda_oauth_state';
+const OAUTH_SESSION_COOKIE = 'jyotirveda_oauth_session';
+
+function parseRequestCookies(req: express.Request): Record<string, string> {
+  const raw = req.headers.cookie;
+  const out: Record<string, string> = {};
+  if (!raw) return out;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function getOAuthSigningSecret(): string {
+  const explicit = (process.env.SESSION_SECRET || '').trim();
+  if (explicit) return explicit;
+  const oauthSec = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  if (oauthSec) return crypto.createHash('sha256').update(`session:${oauthSec}`).digest('hex');
+  const geminiKey = getGeminiApiKey();
+  if (geminiKey) return crypto.createHash('sha256').update(`session:${geminiKey}`).digest('hex');
+  return 'jyotirveda_local_ephemeral_session_key';
+}
+
+function signTokenPayload(payloadObj: Record<string, unknown>): string {
+  const jsonB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getOAuthSigningSecret())
+    .update(jsonB64)
+    .digest('base64url');
+  return `${jsonB64}.${sig}`;
+}
+
+function verifyTokenPayload<T extends Record<string, unknown>>(token: string | undefined): T | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [jsonB64, sig] = parts;
+  if (!jsonB64 || !sig) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', getOAuthSigningSecret())
+    .update(jsonB64)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(jsonB64, 'base64url').toString('utf8')) as T & {
+      exp?: number;
+    };
+    if (typeof parsed.exp === 'number' && Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function getGoogleOAuthSettings(req: express.Request) {
+  const clientId = (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  const rawAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  const hasValidAppUrl =
+    Boolean(rawAppUrl) && rawAppUrl !== 'MY_APP_URL' && /^https?:\/\//i.test(rawAppUrl);
+  const protoHeader = req.get('x-forwarded-proto');
+  const proto = protoHeader ? protoHeader.split(',')[0].trim() : req.protocol || 'http';
+  const host = req.get('x-forwarded-host') || req.get('host') || 'localhost:3000';
+  const origin = hasValidAppUrl ? rawAppUrl : `${proto}://${host}`;
+  const explicitRedirect = (process.env.GOOGLE_REDIRECT_URI || '').trim();
+  const redirectUri = explicitRedirect || `${origin}/api/auth/google/callback`;
+  const isSecure = proto === 'https' || origin.startsWith('https://');
+  return {
+    clientId,
+    clientSecret,
+    origin,
+    redirectUri,
+    isSecure,
+    configured: Boolean(clientId && clientSecret),
+    clientIdConfigured: Boolean(clientId),
+  };
+}
+
+function buildCookieHeader(
+  name: string,
+  value: string,
+  maxAgeSec: number,
+  isSecure: boolean
+): string {
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isSecure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function escapeJsJson(obj: unknown): string {
+  return JSON.stringify(obj).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+}
+
+app.get('/api/auth/google/config', (req, res) => {
+  const cfg = getGoogleOAuthSettings(req);
+  res.json({
+    configured: cfg.configured,
+    clientIdConfigured: cfg.clientIdConfigured,
+    clientId: cfg.clientId,
+    redirectUri: cfg.redirectUri,
+  });
+});
+
+app.get('/api/auth/google/login', (req, res) => {
+  const cfg = getGoogleOAuthSettings(req);
+  const mode = req.query.mode === 'popup' ? 'popup' : 'redirect';
+
+  if (!cfg.configured) {
+    if (mode === 'popup') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.status(503).send(`<!doctype html><html><body><script>
+        if (window.opener) {
+          window.opener.postMessage({
+            type: 'JYOTIRVEDA_GOOGLE_OAUTH_ERROR',
+            code: 'NOT_CONFIGURED',
+            redirectUri: ${escapeJsJson(cfg.redirectUri)}
+          }, window.location.origin);
+        }
+        window.close();
+      </script><p>Google OAuth is not configured on this server yet.</p></body></html>`);
+      return;
+    }
+    res.redirect('/?auth_error=oauth_not_configured');
+    return;
+  }
+
+  const nonce = crypto.randomBytes(24).toString('hex');
+  const stateToken = signTokenPayload({
+    nonce,
+    mode,
+    exp: Date.now() + 10 * 60 * 1000,
+  });
+
+  res.append('Set-Cookie', buildCookieHeader(OAUTH_STATE_COOKIE, stateToken, 600, cfg.isSecure));
+
+  const params = new URLSearchParams({
+    client_id: cfg.clientId,
+    redirect_uri: cfg.redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    prompt: 'select_account',
+    access_type: 'online',
+    state: stateToken,
+  });
+
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+
+app.get('/api/auth/google/callback', async (req, res) => {
+  const cfg = getGoogleOAuthSettings(req);
+  const cookies = parseRequestCookies(req);
+  const cookieState = cookies[OAUTH_STATE_COOKIE];
+  const queryState = typeof req.query.state === 'string' ? req.query.state : '';
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
+
+  const parsedState = verifyTokenPayload<{ nonce: string; mode?: string }>(queryState);
+  const mode = parsedState?.mode === 'popup' ? 'popup' : 'redirect';
+
+  res.append('Set-Cookie', buildCookieHeader(OAUTH_STATE_COOKIE, '', 0, cfg.isSecure));
+
+  const sendPopupOrRedirectError = (errCode: string, message: string) => {
+    if (mode === 'popup') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.status(400).send(`<!doctype html><html><body style="font-family:sans-serif;padding:24px;">
+        <p>${message.replace(/</g, '&lt;')}</p>
+        <script>
+          if (window.opener) {
+            window.opener.postMessage({
+              type: 'JYOTIRVEDA_GOOGLE_OAUTH_ERROR',
+              code: ${escapeJsJson(errCode)},
+              message: ${escapeJsJson(message)}
+            }, window.location.origin);
+          }
+          setTimeout(() => window.close(), 300);
+        </script>
+      </body></html>`);
+      return;
+    }
+    res.redirect(`/?auth_error=${encodeURIComponent(errCode)}`);
+  };
+
+  if (oauthError) {
+    sendPopupOrRedirectError(oauthError, `Google sign-in cancelled or denied (${oauthError}).`);
+    return;
+  }
+
+  if (!cfg.configured) {
+    sendPopupOrRedirectError('oauth_not_configured', 'Google OAuth credentials are not configured on server.');
+    return;
+  }
+
+  if (!code || !parsedState || !cookieState || queryState !== cookieState) {
+    sendPopupOrRedirectError('invalid_state', 'Invalid or expired OAuth state. Please try signing in again.');
+    return;
+  }
+
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        code,
+        redirect_uri: cfg.redirectUri,
+        grant_type: 'authorization_code',
+      }).toString(),
+    });
+
+    if (!tokenRes.ok) {
+      const errText = await tokenRes.text();
+      console.error('[Google OAuth] Token exchange failed:', tokenRes.status, errText);
+      sendPopupOrRedirectError('token_exchange_failed', 'Google OAuth token exchange failed.');
+      return;
+    }
+
+    const tokenJson = (await tokenRes.json()) as {
+      access_token?: string;
+      id_token?: string;
+    };
+
+    if (!tokenJson.access_token) {
+      sendPopupOrRedirectError('missing_access_token', 'No access token returned by Google.');
+      return;
+    }
+
+    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+    });
+
+    if (!userInfoRes.ok) {
+      const uErr = await userInfoRes.text();
+      console.error('[Google OAuth] UserInfo fetch failed:', userInfoRes.status, uErr);
+      sendPopupOrRedirectError('userinfo_failed', 'Failed to fetch verified Google profile.');
+      return;
+    }
+
+    const userInfo = (await userInfoRes.json()) as {
+      sub?: string;
+      email?: string;
+      name?: string;
+      picture?: string;
+      email_verified?: boolean;
+    };
+
+    if (!userInfo.email) {
+      sendPopupOrRedirectError('missing_email', 'Google account did not return an email address.');
+      return;
+    }
+
+    const sessionUser = {
+      uid: `google_${userInfo.sub || crypto.createHash('sha256').update(userInfo.email).digest('hex').slice(0, 16)}`,
+      email: userInfo.email,
+      name: userInfo.name || userInfo.email.split('@')[0] || 'Devotee',
+      avatarUrl: userInfo.picture || undefined,
+    };
+
+    const sessionToken = signTokenPayload({
+      ...sessionUser,
+      iat: Date.now(),
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    });
+
+    res.append(
+      'Set-Cookie',
+      buildCookieHeader(OAUTH_SESSION_COOKIE, sessionToken, 30 * 24 * 60 * 60, cfg.isSecure)
+    );
+
+    if (mode === 'popup') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(`<!doctype html><html><body style="font-family:system-ui,sans-serif;padding:24px;text-align:center;">
+        <p>Signed in with Google. Returning to JyotirVeda AI...</p>
+        <script>
+          (function() {
+            var payload = {
+              type: 'JYOTIRVEDA_GOOGLE_OAUTH_SUCCESS',
+              user: ${escapeJsJson(sessionUser)}
+            };
+            if (window.opener && !window.opener.closed) {
+              window.opener.postMessage(payload, window.location.origin);
+              window.close();
+            } else {
+              window.location.replace('/?google_oauth=success');
+            }
+          })();
+        </script>
+      </body></html>`);
+      return;
+    }
+
+    res.redirect('/?google_oauth=success');
+  } catch (err) {
+    console.error('[Google OAuth] Callback error:', err);
+    sendPopupOrRedirectError('oauth_callback_error', 'Unexpected error during Google OAuth sign-in.');
+  }
+});
+
+app.post('/api/auth/google/verify-id-token', async (req, res) => {
+  const cfg = getGoogleOAuthSettings(req);
+  const idToken = typeof req.body?.credential === 'string' ? req.body.credential.trim() : '';
+
+  if (!cfg.clientIdConfigured) {
+    res.status(503).json({ error: 'GOOGLE_CLIENT_ID is not configured on the server.' });
+    return;
+  }
+  if (!idToken) {
+    res.status(400).json({ error: 'Missing Google ID token credential.' });
+    return;
+  }
+
+  try {
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+    );
+    if (!verifyRes.ok) {
+      res.status(401).json({ error: 'Invalid Google ID token.' });
+      return;
+    }
+    const claims = (await verifyRes.json()) as {
+      aud?: string;
+      sub?: string;
+      email?: string;
+      email_verified?: string | boolean;
+      name?: string;
+      picture?: string;
+    };
+
+    if (claims.aud !== cfg.clientId) {
+      res.status(401).json({ error: 'Token audience does not match GOOGLE_CLIENT_ID.' });
+      return;
+    }
+    if (!claims.email || (claims.email_verified !== 'true' && claims.email_verified !== true)) {
+      res.status(401).json({ error: 'Google account email is not verified.' });
+      return;
+    }
+
+    const sessionUser = {
+      uid: `google_${claims.sub || crypto.createHash('sha256').update(claims.email).digest('hex').slice(0, 16)}`,
+      email: claims.email,
+      name: claims.name || claims.email.split('@')[0] || 'Devotee',
+      avatarUrl: claims.picture || undefined,
+    };
+
+    const sessionToken = signTokenPayload({
+      ...sessionUser,
+      iat: Date.now(),
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    });
+
+    res.append(
+      'Set-Cookie',
+      buildCookieHeader(OAUTH_SESSION_COOKIE, sessionToken, 30 * 24 * 60 * 60, cfg.isSecure)
+    );
+    res.json({ authenticated: true, user: sessionUser });
+  } catch (err) {
+    console.error('[Google OAuth] verify-id-token error:', err);
+    res.status(500).json({ error: 'Failed to verify Google ID token.' });
+  }
+});
+
+app.get('/api/auth/google/session', (req, res) => {
+  const cookies = parseRequestCookies(req);
+  const rawToken = cookies[OAUTH_SESSION_COOKIE];
+  const session = verifyTokenPayload<{
+    uid?: string;
+    email?: string;
+    name?: string;
+    avatarUrl?: string;
+  }>(rawToken);
+
+  if (!session || !session.email) {
+    res.json({ authenticated: false, user: null });
+    return;
+  }
+
+  res.json({
+    authenticated: true,
+    user: {
+      uid: session.uid || '',
+      email: session.email,
+      name: session.name || 'Devotee',
+      avatarUrl: session.avatarUrl,
+    },
+  });
+});
+
+app.post('/api/auth/google/logout', (req, res) => {
+  const cfg = getGoogleOAuthSettings(req);
+  res.append('Set-Cookie', buildCookieHeader(OAUTH_SESSION_COOKIE, '', 0, cfg.isSecure));
+  res.json({ ok: true });
 });
 
 // Vite Middleware or Static Production Serving
