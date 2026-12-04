@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Sparkles,
   X,
@@ -25,7 +25,11 @@ import {
   buildJyotirVedaSystemInstruction,
   buildTranscriptionPrompt,
 } from '../utils/aiVoicePersona';
-import { generateDailyPanchanga } from '../utils/panchangaEngine';
+import {
+  generateDailyPanchanga,
+  buildMonthlyPanchangSummary,
+  findAuspiciousDatesInMonth,
+} from '../utils/panchangaEngine';
 import { getClientTimeContext, getLocalizedTimeOfDayGreeting } from '../utils/timeOfDayGreeting';
 
 interface AIAssistantModalProps {
@@ -183,6 +187,24 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   const activeLanguageName =
     LANGUAGE_OPTIONS.find((l) => l.code === language)?.name || 'English';
 
+  const monthlyPanchangSummary = useMemo(() => {
+    const daysToCompute = /next month|upcoming months?|ಮುಂದಿನ ತಿಂಗಳು|अगले महीने|അടുത്ത മാസം|அடுத்த மாதம்|తర్వాతి నెల|अग्रिममास/.test(
+      query.toLowerCase()
+    )
+      ? 60
+      : 30;
+    return buildMonthlyPanchangSummary(
+      new Date(),
+      {
+        location: profile.location || 'Bengaluru Urban, Karnataka',
+        latitude: profile.latitude || 12.9716,
+        longitude: profile.longitude || 77.5946,
+        tzOffsetHours: profile.tzOffsetHours,
+      },
+      daysToCompute
+    );
+  }, [profile.location, profile.latitude, profile.longitude, profile.tzOffsetHours, query]);
+
   const speakResponse = (resp: AssistantResponse) => {
     const rawSpeech = resp.voiceNarrationScript || `${resp.title}. ${resp.answer}`;
     const speechReadyText = audioNarration.formatForSpeech(rawSpeech);
@@ -277,6 +299,112 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       const timeCtx = getClientTimeContext();
       const offlineGreeting = getLocalizedTimeOfDayGreeting(language);
 
+      const isMonthlyOrRitualQuery =
+        /ganahoma|ganapati|ganapathi|ganesh|homa|homam|havan|puja|pooja|satyanarayana|rudra|mrityunjaya|ayushya|navagraha|chandi|durga|upanayana|annaprashana|vidyarambha|aksharabhyasa|namakarana|griha|house|vehicle|business|ekadashi|pradosh|sankashti|this month|next month|month|muhurta|date|when|ಹೋಮ|ಗಣಹೋಮ|ಪೂಜೆ|ಮುಹೂರ್ತ|ತಿಂಗಳು|होम|पूजा|मुहूर्त|महीने|ഹോമം|പൂജ|മുഹൂർത്തം|ஹோமம்|பூஜை|முகூர்த்தம்|హోమం|పూజ|ముహూర్తం/.test(
+          ql
+        );
+
+      if (isMonthlyOrRitualQuery && monthlyPanchangSummary.length > 0) {
+        const scan = findAuspiciousDatesInMonth(monthlyPanchangSummary, q, 4);
+        const top = scan.matches;
+        const dateListEn = top
+          .map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.tithi}, ${m.entry.nakshatra}, Agni Vasa: ${m.entry.agniVasa.split(' ')[0]})`)
+          .join('; ');
+        const conciseSpeechDates = top
+          .slice(0, 3)
+          .map((m) => `${m.entry.date} ${m.entry.vara} (${m.entry.tithi}, ${m.entry.nakshatra})`)
+          .join(', ');
+        const actionPoints = top.map(
+          (m) =>
+            `${m.entry.date} (${m.entry.vara}): ${m.entry.tithi}, ${m.entry.nakshatra} · ${m.recommendedWindow}`
+        );
+
+        if (language === 'kn') {
+          const knLines = top
+            .map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.tithi}, ${m.entry.nakshatra})`)
+            .join(', ');
+          return {
+            verdict: 'ಶುಭ ಮುಹೂರ್ತ ಪಟ್ಟಿ',
+            title: `${scan.ritualLabel} · ತಿಂಗಳ ಶುಭ ದಿನಗಳು`,
+            answer: `${profile.location || 'ನಿಮ್ಮ ಪ್ರದೇಶ'}ಕ್ಕೆ ಮುಂದಿನ 30 ದಿನಗಳ ಪಂಚಾಂಗದ ಪ್ರಕಾರ ${scan.ritualLabel}ಕ್ಕೆ ಉತ್ತಮ ದಿನಾಂಕಗಳು: ${knLines}. ಬೆಳಗಿನ ಶುಭ ಸಮಯ ಅಥವಾ ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಮಾಡಿ ಮತ್ತು ರಾಹುಕಾಲವನ್ನು ತಪ್ಪಿಸಿ.`,
+            citations: ['ಮುಹೂರ್ತ ಚಿಂತಾಮಣಿ', 'ನಿರ್ಣಯ ಸಿಂಧು', 'ದೃಗ್ಗಣಿತ ಪಂಚಾಂಗ (ಸ್ಥಳೀಯ ಗಣನೆ)'],
+            actionPoints,
+            voiceNarrationScript: `${offlineGreeting}. ನಿಮ್ಮ ಪ್ರದೇಶದ ಪಂಚಾಂಗದ ಪ್ರಕಾರ ${scan.ritualLabel} ಮಾಡಲು ಮುಂದಿನ ಉತ್ತಮ ದಿನಾಂಕಗಳು: ${conciseSpeechDates}. ದಯವಿಟ್ಟು ರಾಹುಕಾಲವನ್ನು ತಪ್ಪಿಸಿ ಶುಭ ಮುಹೂರ್ತದಲ್ಲಿ ಆರಂಭಿಸಿ.`,
+            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+          };
+        }
+
+        if (language === 'hi') {
+          return {
+            verdict: 'मासिक शुभ मुहूर्त',
+            title: `${scan.ritualLabel} · श्रेष्ठ तिथियाँ`,
+            answer: `${profile.location || 'आपके स्थान'} के अगले 30 दिनों के पंचांग के अनुसार ${scan.ritualLabel} के लिए उत्तम तिथियाँ: ${dateListEn}. प्रातःकाल या अभिजित मुहूर्त चुनें और राहुकाल टालें।`,
+            citations: ['मुहूर्त चिंतामणि', 'निर्णय सिंधु', 'दृग्गणित पंचांग'],
+            actionPoints,
+            voiceNarrationScript: `${offlineGreeting}. आपके स्थान के पंचांग के अनुसार ${scan.ritualLabel} के लिए इस माह की उत्तम तिथियाँ हैं ${conciseSpeechDates}. कृपया राहुकाल से बचें और शुभ समय में पूजा आरंभ करें।`,
+            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+          };
+        }
+
+        if (language === 'te') {
+          return {
+            verdict: 'శుభ ముహూర్తాలు',
+            title: `${scan.ritualLabel} · ఈ నెల శుభ తేదీలు`,
+            answer: `${profile.location || 'మీ ప్రాంతం'} యొక్క 30 రోజుల పంచాంగం ప్రకారం ${scan.ritualLabel} కోసం ఉత్తమ తేదీలు: ${dateListEn}. ఉదయం శుభ సమయం లేదా అభిజిత్ ముహూర్తంలో ప్రారంభించండి.`,
+            citations: ['ముహూర్త చింతామణి', 'దృగ్గిణిత పంచాంగం'],
+            actionPoints,
+            voiceNarrationScript: `${offlineGreeting}. ఈ నెలలో ${scan.ritualLabel} చేయడానికి మంచి తేదీలు ${conciseSpeechDates}. రాహుకాలాన్ని నివారించి శుభ సమయంలో ప్రారంభించండి.`,
+            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+          };
+        }
+
+        if (language === 'ta') {
+          return {
+            verdict: 'சுப முகூர்த்த நாட்கள்',
+            title: `${scan.ritualLabel} · சிறந்த நாட்கள்`,
+            answer: `${profile.location || 'உங்கள் பகுதி'} 30 நாள் பஞ்சாங்கப்படி ${scan.ritualLabel} செய்ய சிறந்த நாட்கள்: ${dateListEn}. காலை சுப நேரம் அல்லது அபிஜித் முகூர்த்தத்தைத் தேர்ந்தெடுக்கவும்.`,
+            citations: ['முகூர்த்த சிந்தாமணி', 'திரிக் கணித பஞ்சாங்கம்'],
+            actionPoints,
+            voiceNarrationScript: `${offlineGreeting}. இந்த மாதம் ${scan.ritualLabel} செய்வதற்கான சிறந்த நாட்கள் ${conciseSpeechDates}. இராகு காலத்தைத் தவிர்த்து நல்ல நேரத்தில் தொடங்குங்கள்.`,
+            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+          };
+        }
+
+        if (language === 'ml') {
+          return {
+            verdict: 'ശുഭ മുഹൂർത്തങ്ങൾ',
+            title: `${scan.ritualLabel} · ഈ മാസത്തെ നല്ല ദിനങ്ങൾ`,
+            answer: `${profile.location || 'നിങ്ങളുടെ സ്ഥലത്തെ'} 30 ദിവസത്തെ പഞ്ചാംഗം അനുസരിച്ച് ${scan.ritualLabel} നടത്താൻ ഏറ്റവും അനുയോജ്യമായ തീയതികൾ: ${dateListEn}. രാഹുകാലം ഒഴിവാക്കി ശുഭസമയത്ത് തുടങ്ങുക.`,
+            citations: ['മുഹൂർത്ത ചിന്താമണി', 'ദൃഗ്ഗണിത പഞ്ചാംഗം'],
+            actionPoints,
+            voiceNarrationScript: `${offlineGreeting}. ഈ മാസം ${scan.ritualLabel} നടത്താൻ നല്ല തീയതികൾ ${conciseSpeechDates}. രാഹുകാലം ഒഴിവാക്കി ശുഭ മുഹൂർത്തത്തിൽ തുടങ്ങൂ.`,
+            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+          };
+        }
+
+        if (language === 'sa') {
+          return {
+            verdict: 'शुभमुहूर्ताः',
+            title: `${scan.ritualLabel} · मासिकशुभदिनानि`,
+            answer: `${profile.location || 'स्थानस्य'} त्रिंशद्दिनपञ्चाङ्गानुसारं ${scan.ritualLabel} कृते उत्तमानि दिनानि: ${dateListEn}। प्रातःकाले अभिजित्मुहूर्ते वा कुरुत, राहुकालं वर्जयत।`,
+            citations: ['मुहूर्तचिन्तामणिः', 'निर्णयसिन्धुः'],
+            actionPoints,
+            voiceNarrationScript: `${offlineGreeting}. पञ्चाङ्गानुसारं ${scan.ritualLabel} कृते उत्तमाः तिथयः ${conciseSpeechDates} सन्ति। राहुकालं त्यक्त्वा शुभवेलायाम् आरभन्ताम्।`,
+            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+          };
+        }
+
+        return {
+          verdict: 'Auspicious Dates Found',
+          title: `${scan.ritualLabel} · Top Dates (${profile.location?.split(',')[0] || 'Current City'})`,
+          answer: `Scanning the 30-day Panchanga for ${profile.location || 'your living location'}, top auspicious dates for ${scan.ritualLabel} are: ${dateListEn}. Perform the ritual during morning Shubha Muhurta or Abhijit Muhurta while avoiding Rahu Kalam.`,
+          citations: ['Muhurta Chintamani', 'Nirnaya Sindhu', 'Drik Ganita Local Ephemeris'],
+          actionPoints,
+          voiceNarrationScript: `${offlineGreeting}. Based on this month's Panchanga for ${profile.location?.split(',')[0] || 'your location'}, the best dates for ${scan.ritualLabel} are ${conciseSpeechDates}. Please choose a morning or Abhijit window outside Rahu Kalam.`,
+          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+        };
+      }
+
       if (/tara|bala|star|ನಕ್ಷತ್ರ|नक्षत्र|நட்சத்திர|తారా/.test(ql)) {
         const answerEn = `Computed locally for your birth star ${birthStar}${birthRashi ? ` (${birthRashi})` : ''}: Today features ${tithiLabel} with ${nakLabel} nakshatra and ${yogaLabel} yoga at ${profile.location || 'your location'}. Best auspicious window is Abhijit Muhurta (${abhijit}); avoid Rahu Kalam (${rahu}).`;
         return {
@@ -364,6 +492,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
     if (useSearchGrounding) {
       try {
+        const { timeOfDay, localTimeStr } = getClientTimeContext();
         const res = await fetch('/api/gemini/grounded-search-panchang', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -372,8 +501,11 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
             dateStr: enrichedPanchang?.dateStr || 'Today',
             location: profile.location || 'India',
             language,
+            timeOfDay,
+            localTimeStr,
             panchangData: enrichedPanchang,
             udupiExtras,
+            monthlyPanchangSummary,
             systemInstruction,
           }),
         });
@@ -386,7 +518,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         if (data && data.text) {
             const speechScript = audioNarration.formatForSpeech(
               data.voiceNarrationScript || data.text
-            ).slice(0, 420);
+            ).slice(0, 900);
             const groundedResp: AssistantResponse = {
               verdict: data.isFallback ? 'Verified Shastra' : 'Verified Online',
               title: data.isFallback ? 'Vedic Shastra & Verified Sources' : 'Google Search Grounded Result',
@@ -422,6 +554,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           userProfile: profile,
           panchangData: enrichedPanchang,
           udupiExtras,
+          monthlyPanchangSummary,
           userLearnedPreferences: learnedSummary,
           language,
           timeOfDay,

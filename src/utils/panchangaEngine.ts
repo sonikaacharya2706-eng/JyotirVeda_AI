@@ -2507,3 +2507,243 @@ export function formatDateDDMMYYYY(input?: string | Date | null): string {
   }
   return trimmed;
 }
+
+export interface MonthlyPanchangSummaryEntry {
+  date: string; // dd/mm/yyyy
+  isoDate: string; // YYYY-MM-DD
+  vara: string;
+  tithi: string;
+  paksha: 'Shukla' | 'Krishna';
+  tithiEndTime: string;
+  nakshatra: string;
+  nakshatraEndTime: string;
+  yoga: string;
+  karana: string;
+  sunrise: string;
+  sunset: string;
+  abhijitMuhurta: string;
+  rahuKalam: string;
+  agniVasa: string;
+  chandraVasa: string;
+  sarvarthaSiddhi: boolean;
+  amritaSiddhi: boolean;
+  specialEvents: string[];
+}
+
+const AMRITA_SIDDHI_MAP: Record<number, string[]> = {
+  0: ['Hasta'], // Sunday + Hasta
+  1: ['Mrigashira', 'Shravana'], // Monday + Mrigashira / Shravana
+  2: ['Ashwini'], // Tuesday + Ashwini
+  3: ['Anuradha'], // Wednesday + Anuradha
+  4: ['Pushya'], // Thursday + Pushya
+  5: ['Revati'], // Friday + Revati
+  6: ['Rohini'], // Saturday + Rohini
+};
+
+/**
+ * Generates a compact, complete multi-day (default 30-day) Panchanga summary array
+ * anchored strictly to the user's current living location for AI Guru reasoning & offline scans.
+ */
+export function buildMonthlyPanchangSummary(
+  startDate: Date,
+  living: LivingLocationInput,
+  daysCount = 30
+): MonthlyPanchangSummaryEntry[] {
+  const results: MonthlyPanchangSummaryEntry[] = [];
+  const base = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate(), 12, 0, 0);
+
+  for (let i = 0; i < daysCount; i++) {
+    const d = new Date(base.getTime());
+    d.setDate(base.getDate() + i);
+    const p = generateDailyPanchanga(
+      d,
+      living.location || 'Bengaluru Urban, Karnataka',
+      living.latitude ?? 12.9716,
+      living.longitude ?? 77.5946,
+      living.tzOffsetHours
+    );
+    const dayOfWeek = d.getDay();
+    const amritaSiddhi = (AMRITA_SIDDHI_MAP[dayOfWeek] || []).includes(p.nakshatra.name);
+
+    results.push({
+      date: formatDateDDMMYYYY(p.dateStr),
+      isoDate: p.dateStr,
+      vara: p.vara,
+      tithi: `${p.tithi.paksha} ${p.tithi.name}`,
+      paksha: p.tithi.paksha,
+      tithiEndTime: p.tithi.endTime,
+      nakshatra: p.nakshatra.name,
+      nakshatraEndTime: p.nakshatra.endTime,
+      yoga: p.yoga.name,
+      karana: p.karana.name,
+      sunrise: p.sunrise,
+      sunset: p.sunset,
+      abhijitMuhurta: p.shubhaTimings.abhijit,
+      rahuKalam: p.ashubhaTimings.rahuKalam,
+      agniVasa: p.agniVasa || 'Prithvi (Earth - Auspicious for Homa)',
+      chandraVasa: p.chandraVasa || '',
+      sarvarthaSiddhi: Boolean(p.hasSarvarthaSiddhi),
+      amritaSiddhi,
+      specialEvents: Array.isArray(p.specialEvents)
+        ? p.specialEvents.map((e) => e.title).filter(Boolean)
+        : [],
+    });
+  }
+
+  return results;
+}
+
+export interface MonthlyDateMatch {
+  entry: MonthlyPanchangSummaryEntry;
+  score: number;
+  recommendedWindow: string;
+  reasons: string[];
+}
+
+/**
+ * Deterministic 30-day Shastra scanner for Ganahoma, Satyanarayana Puja, Griha Pravesha,
+ * Rudrabhishekam, Ayushya/Navagraha Homa, Samskaras, Ekadashi, and Shubha Muhurtas.
+ */
+export function findAuspiciousDatesInMonth(
+  entries: MonthlyPanchangSummaryEntry[],
+  query: string,
+  limit = 5
+): { ritualLabel: string; isHoma: boolean; matches: MonthlyDateMatch[] } {
+  const q = String(query || '').toLowerCase();
+
+  const isGanahoma = /ganahoma|ganapati|ganapathi|ganesh|sankashti|vinayaka|ಗಣಹೋಮ|ಗಣಪತಿ|गणहोम|गणपति|ഗണഹോമ|கணஹோம|గణహోమ/.test(q);
+  const isSatyanarayana = /satyanarayana|purnima|ಸತ್ಯನಾರಾಯಣ|सत्यनारायण|സത്യനാരായണ|சத்யநாராயண|సత్యనారాయణ/.test(q);
+  const isRudra = /rudra|mrityunjaya|pradosh|shiva|ರುದ್ರ|ಮೃತ್ಯುಂಜಯ|रुद्र|महामृत्युंजय|प्रदोष|രുദ്ര|ருத்ர|రుద్ర/.test(q);
+  const isGriha = /griha|house|vastu|home|ಗೃಹ|मकान|गृह|ഗൃഹ|புதுமனை|గృహ/.test(q);
+  const isSamskara = /upanayana|annaprashana|vidyarambha|aksharabhyasa|namakarana|naming|thread|ಉಪನಯನ|ನಾಮಕರಣ|अन्नप्राशन|उपनयन|विद्यारंभ/.test(q);
+  const isHoma =
+    isGanahoma ||
+    isRudra ||
+    /homa|homam|havan|yajna|ayushya|navagraha|chandi|durga|sudarshana|dhanvantari|ಹೋಮ|होम|हवन|ഹോമം|ஹோமம்|హోమం/.test(q);
+
+  const ritualLabel = isGanahoma
+    ? 'Maha Ganapati Homa (Ganahoma)'
+    : isSatyanarayana
+      ? 'Satyanarayana Puja'
+      : isRudra
+        ? 'Rudrabhishekam / Mrityunjaya Homa'
+        : isGriha
+          ? 'Griha Pravesha'
+          : isSamskara
+            ? 'Vedic Samskara (Upanayana / Vidyarambha / Namakarana)'
+            : isHoma
+              ? 'Vedic Homa'
+              : 'Shubha Muhurta';
+
+  const scored: MonthlyDateMatch[] = entries.map((e) => {
+    let score = 0;
+    const reasons: string[] = [];
+    const tithiL = e.tithi.toLowerCase();
+    const nakL = e.nakshatra.toLowerCase();
+    const varaL = e.vara.toLowerCase();
+    const agniL = e.agniVasa.toLowerCase();
+
+    const hasPrithviAgni = agniL.includes('prithvi') || agniL.includes('earth');
+    if (isHoma && hasPrithviAgni) {
+      score += 5;
+      reasons.push('Agni Vasa on Prithvi');
+    } else if (isHoma && agniL.includes('akasha')) {
+      score -= 2;
+    }
+
+    if (e.sarvarthaSiddhi) {
+      score += 4;
+      reasons.push('Sarvartha Siddhi Yoga');
+    }
+    if (e.amritaSiddhi) {
+      score += 4;
+      reasons.push('Amrita Siddhi Yoga');
+    }
+
+    if (tithiL.includes('amavasya') && !isRudra) score -= 5;
+    if ((tithiL.includes('navami') || tithiL.includes('ashtami')) && !isHoma) score -= 2;
+
+    if (isGanahoma) {
+      if (tithiL.includes('chaturthi')) {
+        score += 7;
+        reasons.push('Chaturthi Tithi');
+      } else if (tithiL.includes('panchami') || tithiL.includes('ekadashi') || tithiL.includes('dwitiya') || tithiL.includes('tritiya')) {
+        score += 4;
+        reasons.push('Auspicious Shukla/Shubha Tithi');
+      }
+      if (/pushya|hasta|ashwini|rohini|revati|shravana|anuradha|swati|punarvasu/.test(nakL)) {
+        score += 4;
+        reasons.push(`${e.nakshatra} Nakshatra`);
+      }
+      if (varaL.includes('wednesday') || varaL.includes('friday') || varaL.includes('thursday')) {
+        score += 2;
+      }
+    } else if (isSatyanarayana) {
+      if (tithiL.includes('purnima') || tithiL.includes('ekadashi')) {
+        score += 8;
+        reasons.push(e.tithi);
+      } else if (tithiL.includes('dwitiya') || tithiL.includes('panchami') || tithiL.includes('dashami')) {
+        score += 4;
+      }
+      if (/rohini|pushya|shravana|hasta|revati|swati|anuradha/.test(nakL)) {
+        score += 4;
+        reasons.push(`${e.nakshatra} Nakshatra`);
+      }
+      if (varaL.includes('thursday') || varaL.includes('monday')) score += 2;
+    } else if (isRudra) {
+      if (tithiL.includes('trayodashi') || tithiL.includes('chaturdashi') || tithiL.includes('ekadashi')) {
+        score += 6;
+        reasons.push(e.tithi);
+      }
+      if (varaL.includes('monday')) {
+        score += 4;
+        reasons.push('Somavara');
+      }
+      if (/ardra|pushya|shravana|rohini|anuradha|revati/.test(nakL)) {
+        score += 4;
+        reasons.push(`${e.nakshatra} Nakshatra`);
+      }
+    } else if (isGriha) {
+      if (tithiL.includes('shukla') && /dwitiya|tritiya|panchami|saptami|dashami|ekadashi|trayodashi/.test(tithiL)) {
+        score += 6;
+        reasons.push(e.tithi);
+      }
+      if (varaL.includes('tuesday') || varaL.includes('sunday')) score -= 4;
+      if (/rohini|mrigashira|uttara|revati|anuradha|chitra/.test(nakL)) {
+        score += 5;
+        reasons.push(`${e.nakshatra} Nakshatra`);
+      }
+    } else {
+      if (/dwitiya|tritiya|panchami|saptami|dashami|ekadashi|trayodashi|purnima/.test(tithiL)) {
+        score += 4;
+      }
+      if (/rohini|pushya|hasta|ashwini|swati|anuradha|shravana|revati|punarvasu|mrigashira/.test(nakL)) {
+        score += 4;
+        reasons.push(`${e.nakshatra} Nakshatra`);
+      }
+      if (varaL.includes('thursday') || varaL.includes('wednesday') || varaL.includes('friday')) score += 2;
+    }
+
+    const recommendedWindow = isSatyanarayana
+      ? `${e.abhijitMuhurta} or Evening Sandhya (${e.sunset})`
+      : isRudra && tithiL.includes('trayodashi')
+        ? `Pradosha Evening around ${e.sunset} or Morning (Avoid Rahu Kalam ${e.rahuKalam})`
+        : isHoma
+          ? `Morning after Sunrise (${e.sunrise}) / Abhijit ${e.abhijitMuhurta} (Avoid Rahu Kalam ${e.rahuKalam})`
+          : `Abhijit Muhurta ${e.abhijitMuhurta} (Avoid Rahu Kalam ${e.rahuKalam})`;
+
+    return {
+      entry: e,
+      score,
+      recommendedWindow,
+      reasons: reasons.length > 0 ? reasons : [`${e.tithi}, ${e.nakshatra}`],
+    };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return {
+    ritualLabel,
+    isHoma,
+    matches: scored.slice(0, limit),
+  };
+}

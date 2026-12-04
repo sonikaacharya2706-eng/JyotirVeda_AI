@@ -1678,6 +1678,24 @@ const VEDIC_RAG_CORPUS = [
     source: 'Agama Shastra & Kshetra Mahatmya',
     topics: ['temple', 'utsava', 'rathotsava', 'brahmotsava', 'deepotsava', 'darshan', 'prasadam', 'tirupati', 'udupi', 'kollur', 'shiva', 'krishna'],
     content: 'Visiting neighboring kshetras during annual Rathotsava or Brahmotsava circumambulation brings the fruit of performing an Ashwamedha Yajna. Lighting oil lamps (Deepa Daana) during Kartika month burns sins of multiple lifetimes. Abhisheka teertha and sanctified Anna Prasada confer spiritual purity and family health.'
+  },
+  {
+    id: 'homa_ganahoma_rituals',
+    source: 'Dharma Sindhu, Baudhayana Grihya Sutra & Muhurta Chintamani (Homa Prakarana)',
+    topics: ['ganahoma', 'ganapathi', 'ganapati', 'ganesh', 'homa', 'homam', 'havan', 'ayushya', 'navagraha', 'chandi', 'durga', 'sudarshana', 'dhanvantari', 'agni vasa', 'agnivasa'],
+    content: 'For Maha Ganapati Homa (Ganahoma): Shukla Paksha Chaturthi, Sankashti Krishna Chaturthi, Panchami, Ekadashi, and Dwitiya/Tritiya are premier tithis; Wednesdays and Fridays are especially dear to Lord Ganesha. Auspicious Nakshatras for Ganahoma include Pushya, Hasta, Ashwini, Rohini, Revati, Shravana, Anuradha, Swati, and Punarvasu. CRITICAL RULE FOR ALL HOMAS (Ganahoma, Ayushya Homa, Navagraha Homa, Chandi/Durga Homa, Sudarshana Homa): Check Agni Vasa—Agni Vasa on Prithvi (Earth) confers wealth, health, and completion, whereas Akasha/Patala is avoided unless an Ekadashi/Shubha exception applies. Perform Homa in the morning Brahma/Pratah window after sunrise or during Abhijit Muhurta, strictly avoiding Rahu Kalam, Yamaganda, and Vishti Bhadra. For Ayushya Homa favor the child birth Nakshatra, Pushya, or Ashwini; for Navagraha Homa favor Shukla Paksha with Sarvartha Siddhi or Amrita Siddhi yoga; for Chandi / Durga Homa favor Ashtami, Navami, Chaturdashi, or Tuesday/Friday.'
+  },
+  {
+    id: 'puja_satyanarayana_rudrabhishekam',
+    source: 'Skanda Purana (Reva Khanda) & Shaiva Agama (Vrata & Abhisheka)',
+    topics: ['satyanarayana', 'rudrabhishekam', 'rudrabhisheka', 'mrityunjaya', 'puja', 'pooja', 'purnima', 'ekadashi', 'pradosham', 'sankranti'],
+    content: 'Satyanarayana Puja is supremely meritorious on Purnima, Ekadashi, Sankranti, or Shukla Paksha Dwitiya/Panchami/Dashami, especially on Thursday or Monday under Rohini, Pushya, Shravana, Hasta, or Revati; evening twilight (Godhuli/Sandhya) or morning before Rahu Kalam is ideal. Rudrabhishekam and Maha Mrityunjaya Homa are supreme on Pradosham (Trayodashi twilight), Monday (Somavara), Krishna Chaturdashi, under Ardra, Pushya, Shravana, or Rohini nakshatras, ensuring Prithvi Agni Vasa for Mrityunjaya Homa.'
+  },
+  {
+    id: 'samskara_ceremonies',
+    source: 'Ashvalayana Grihya Sutra & Muhurta Martanda (Samskara Prakarana)',
+    topics: ['upanayana', 'annaprashana', 'vidyarambha', 'aksharabhyasa', 'namakarana', 'naming', 'thread', 'baby'],
+    content: 'For Upanayana (Sacred Thread): Uttarayana (Magha to Jyeshtha), Shukla Dwitiya/Tritiya/Panchami/Dashami/Ekadashi, Wednesday/Thursday/Friday, Pushya/Hasta/Ashwini/Punarvasu/Swati/Shravana. For Vidyarambha (Aksharabhyasa): Wednesday, Thursday, Friday under Hasta, Ashwini, Punarvasu, Pushya, Chitra, Swati, Shravana, or Revati (avoiding Amavasya, Ashtami, Chaturdashi). For Annaprashana & Namakarana: Even months, Pushya, Rohini, Hasta, Mrigashira, Swati, Anuradha, Shravana, Revati.'
   }
 ];
 
@@ -1698,8 +1716,8 @@ function retrieveVedicRAGContext(query: string): { passages: string[]; sources: 
   });
 
   scored.sort((a, b) => b.score - a.score);
-  // Pick top 3 most relevant docs
-  const topDocs = scored.slice(0, 3).map((s) => s.doc);
+  // Pick top 4 most relevant docs so ritual + Panchanga rules are always present
+  const topDocs = scored.slice(0, 4).map((s) => s.doc);
 
   return {
     passages: topDocs.map((d) => `[Source: ${d.source}]\n${d.content}`),
@@ -1707,15 +1725,109 @@ function retrieveVedicRAGContext(query: string): { passages: string[]; sources: 
   };
 }
 
+function formatMonthlySummaryForPrompt(rawList: unknown): string {
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    return 'Not supplied';
+  }
+  return rawList
+    .slice(0, 62)
+    .map((item: Record<string, unknown>) => {
+      const yogas = [
+        item.sarvarthaSiddhi ? 'SarvarthaSiddhi' : '',
+        item.amritaSiddhi ? 'AmritaSiddhi' : '',
+      ]
+        .filter(Boolean)
+        .join('/');
+      const events = Array.isArray(item.specialEvents) && item.specialEvents.length > 0
+        ? ` | Events: ${item.specialEvents.join(', ')}`
+        : '';
+      return `${item.date} (${item.vara}): ${item.tithi} (ends ${item.tithiEndTime}), Nakshatra: ${item.nakshatra} (ends ${item.nakshatraEndTime}), Yoga: ${item.yoga}, Karana: ${item.karana}, Sunrise: ${item.sunrise}, Abhijit: ${item.abhijitMuhurta}, RahuKalam: ${item.rahuKalam}, AgniVasa: ${item.agniVasa}${yogas ? `, SpecialYoga: ${yogas}` : ''}${events}`;
+    })
+    .join('\n');
+}
+
+function scanMonthlySummaryFallback(
+  rawList: unknown,
+  query: string
+): { ritualLabel: string; summaryLine: string; datesShort: string; actionPoints: string[] } | null {
+  if (!Array.isArray(rawList) || rawList.length === 0) return null;
+  const q = String(query || '').toLowerCase();
+  const isGanahoma = /ganahoma|ganapati|ganapathi|ganesh|sankashti|ಗಣಹೋಮ|ಗಣಪತಿ|गणहोम|गणपति|ഗണഹോമ|கணஹோம|గణహోమ/.test(q);
+  const isSatya = /satyanarayana|purnima|ಸತ್ಯನಾರಾಯಣ|सत्यनारायण|സത്യനാരായണ|சத்யநாராயண|సత్యనారాయణ/.test(q);
+  const isRudra = /rudra|mrityunjaya|pradosh|ರುದ್ರ|ಮೃತ್ಯುಂಜಯ|रुद्र|महामृत्युंजय|प्रदोष/.test(q);
+  const isGriha = /griha|house|vastu|home|ಗೃಹ|गृह|ഗൃഹ|புதுமனை|గృహ/.test(q);
+  const isHoma = isGanahoma || isRudra || /homa|homam|havan|ayushya|navagraha|chandi|durga|ಹೋಮ|होम|ഹോമം|ஹோமம்|హోమం/.test(q);
+  const isMonthly = isHoma || isSatya || isGriha || /this month|next month|month|ekadashi|muhurta|date|when|ತಿಂಗಳು|महीने|മുഹൂർത്തം|முகூர்த்தம்|ముహూర్తం/.test(q);
+  if (!isMonthly) return null;
+
+  const ritualLabel = isGanahoma
+    ? 'Ganahoma (Maha Ganapati Homa)'
+    : isSatya
+      ? 'Satyanarayana Puja'
+      : isRudra
+        ? 'Rudrabhishekam / Mrityunjaya Homa'
+        : isGriha
+          ? 'Griha Pravesha'
+          : isHoma
+            ? 'Vedic Homa'
+            : 'Shubha Muhurta';
+
+  const scored = rawList
+    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
+    .map((d) => {
+      let score = 0;
+      const tithi = String(d.tithi || '').toLowerCase();
+      const nak = String(d.nakshatra || '').toLowerCase();
+      const vara = String(d.vara || '').toLowerCase();
+      const agni = String(d.agniVasa || '').toLowerCase();
+      if (isHoma && agni.includes('prithvi')) score += 5;
+      if (d.sarvarthaSiddhi) score += 4;
+      if (d.amritaSiddhi) score += 4;
+      if (tithi.includes('amavasya')) score -= 5;
+      if (isGanahoma) {
+        if (tithi.includes('chaturthi')) score += 7;
+        else if (/panchami|ekadashi|dwitiya|tritiya/.test(tithi)) score += 4;
+        if (/pushya|hasta|ashwini|rohini|revati|shravana|anuradha/.test(nak)) score += 4;
+        if (/wednesday|friday|thursday/.test(vara)) score += 2;
+      } else if (isSatya) {
+        if (/purnima|ekadashi/.test(tithi)) score += 8;
+        if (/rohini|pushya|shravana|hasta|revati/.test(nak)) score += 4;
+      } else if (isRudra) {
+        if (/trayodashi|chaturdashi/.test(tithi)) score += 6;
+        if (vara.includes('monday')) score += 4;
+      } else {
+        if (/dwitiya|tritiya|panchami|saptami|dashami|ekadashi|trayodashi|purnima/.test(tithi)) score += 4;
+        if (/rohini|pushya|hasta|ashwini|swati|anuradha|shravana|revati/.test(nak)) score += 4;
+      }
+      return { d, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4);
+
+  if (scored.length === 0) return null;
+  const summaryLine = scored
+    .map(({ d }) => `${d.date} (${d.vara}, ${d.tithi}, ${d.nakshatra}, ${String(d.agniVasa || '').split(' ')[0]})`)
+    .join('; ');
+  const datesShort = scored
+    .slice(0, 3)
+    .map(({ d }) => `${d.date} ${d.vara} (${d.tithi}, ${d.nakshatra})`)
+    .join(', ');
+  const actionPoints = scored.map(
+    ({ d }) => `${d.date} (${d.vara}): ${d.tithi}, ${d.nakshatra} · Abhijit ${d.abhijitMuhurta} (Avoid Rahu Kalam ${d.rahuKalam})`
+  );
+  return { ritualLabel, summaryLine, datesShort, actionPoints };
+}
+
 // Agentic AI Spiritual & Astrological Assistant with RAG
 app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
   try {
-    const { query, userProfile, panchangData, udupiExtras, userLearnedPreferences, language, timeOfDay, localTimeStr, systemInstruction } = req.body;
+    const { query, userProfile, panchangData, udupiExtras, monthlyPanchangSummary, userLearnedPreferences, language, timeOfDay, localTimeStr, systemInstruction } = req.body;
 
     const ragRetrieval = retrieveVedicRAGContext(query || '');
     const langName = resolveLanguageName(language || userProfile?.language || 'en', query);
     const timeInfo = getTimeAwareGreeting(timeOfDay, langName, localTimeStr);
     const extras = udupiExtras || panchangData || {};
+    const monthlyScheduleText = formatMonthlySummaryForPrompt(monthlyPanchangSummary);
     const gowriDaySummary = Array.isArray(extras.gowriDay)
       ? extras.gowriDay.map((g: { label: string; time: string }) => `${g.label} (${g.time})`).join(', ')
       : '';
@@ -1765,17 +1877,18 @@ Today's Complete Udupi Sri Krishna Panchanga Parameters:
 Learned Devotee Preferences:
 ${userLearnedPreferences || 'Standard devotee profile'}
 
+COMPLETE 30-DAY MONTHLY PANCHANGA SCHEDULE (${userProfile?.location || 'Current Living Location'}):
+${monthlyScheduleText}
+
 AUTHENTIC RETRIEVED VEDIC SHASTRA PASSAGES (RAG):
 ${ragRetrieval.passages.join('\n\n')}
 
-CRITICAL MULTILINGUAL & VOICE MANDATE:
-The devotee chose "${langName}". Write the ENTIRE answer in natural, respectful everyday ${langName} using its authentic native script (Kannada script for Kannada, Telugu script for Telugu, Malayalam script for Malayalam, Devanagari for Hindi and Sanskrit, Tamil script for Tamil, English for English). Never write stiff word-for-word machine translations.
-
-INSTRUCTIONS:
-1. Start directly with the insight or practical guidance—never use robotic openers ("Certainly!", "As an AI...", "Here is the Panchang data:") or robotic closers ("In conclusion", "Feel free to ask more questions.").
-2. Ground your answer in the retrieved Vedic Shastras and today's Panchang data, explaining Sanskrit terms (Tithi, Nakshatra, Abhijit Muhurta, Rahu Kalam) gently in plain everyday phrasing.
-3. Write "answer" and "voiceNarrationScript" in smooth, conversational sentences with ZERO markdown symbols (no **, ##, bullet asterisks, or raw brackets [ ]) so voice playback sounds warm, unhurried, and completely human.
-4. "voiceNarrationScript" MUST be in ${langName} script (approx 45-70 words), flowing seamlessly for natural TTS narration.
+CRITICAL MULTILINGUAL, HOMA/MUHURTA & VOICE MANDATE:
+1. STRICT CROSS-LANGUAGE LOCK: The devotee chose "${langName}". Even if their question or speech-to-text transcript arrived in English or transliterated Latin words (for example "Ganahoma", "Satyanarayana Puja", "muhurta"), write 100% of EVERY JSON field ("verdict", "title", "answer", "actionPoints", "voiceNarrationScript", "suggestedQuestions") in authentic everyday ${langName} using its native script (Kannada script for Kannada, Telugu script for Telugu, Malayalam script for Malayalam, Devanagari for Hindi and Sanskrit, Tamil script for Tamil, English for English).
+2. COMBINE SHASTRAS + 30-DAY CALENDAR: Never say "there is no information regarding Ganahoma" or refuse any valid Panchanga, Homa, Puja, Vrata, or Muhurta question! Combine classical Vedic Shastra / Muhurta rules (Tithi, Vara, Nakshatra, Prithvi Agni Vasa for Homas, Sarvartha/Amrita Siddhi Yoga) with the 30-DAY MONTHLY PANCHANGA SCHEDULE above.
+3. EXACT DATES & WINDOWS FOR MONTHLY QUESTIONS: Whenever the devotee asks about good dates/times for Ganahoma, Satyanarayana Puja, Griha Pravesha, Ayushya Homa, Navagraha Homa, Rudrabhishekam, Ekadashi, Upanayana, or any ritual this month or upcoming months, inspect EVERY day in the 30-DAY MONTHLY PANCHANGA SCHEDULE above and return the top 3 to 5 exact auspicious dates (formatted clearly as dd/mm/yyyy), their weekday, Tithi, Nakshatra, Agni Vasa (preferring Prithvi Agni Vasa for Homas), recommended morning or Abhijit Shubha time window, and Rahu Kalam to avoid.
+4. NATURAL HUMAN SPEECH: Start directly without robotic openers ("Certainly!", "As an AI...", "Here is the Panchang data:") or closers, and use ZERO markdown symbols (no **, ##, bullet asterisks, pipes, or raw brackets [ ]) in "answer", "actionPoints", or "voiceNarrationScript".
+5. "voiceNarrationScript" MUST be in ${langName} script (approx 55-100 words), naturally reading out the recommended dates and timings so TTS sounds warm, relaxed, and completely human.
 
 Respond ONLY with valid JSON matching:
 {
@@ -1815,6 +1928,93 @@ Respond ONLY with valid JSON matching:
     const ragFallback = retrieveVedicRAGContext(req.body?.query || '');
     const langCode = (req.body?.language || 'en').toLowerCase();
     const fallbackTime = getTimeAwareGreeting(req.body?.timeOfDay, langCode, req.body?.localTimeStr);
+    const monthScan = scanMonthlySummaryFallback(req.body?.monthlyPanchangSummary, req.body?.query || '');
+
+    if (monthScan) {
+      const { ritualLabel, summaryLine, datesShort, actionPoints } = monthScan;
+      if (langCode === 'kn' || langCode === 'kannada') {
+        res.json({
+          verdict: 'ಶುಭ ಮುಹೂರ್ತ ಪಟ್ಟಿ',
+          title: `${ritualLabel} · ಶುಭ ದಿನಾಂಕಗಳು`,
+          answer: `ಈ ತಿಂಗಳ ಪಂಚಾಂಗದ ಪ್ರಕಾರ ${ritualLabel}ಕ್ಕೆ ಅತ್ಯುತ್ತಮ ದಿನಾಂಕಗಳು: ${summaryLine}. ಬೆಳಗಿನ ಶುಭ ಸಮಯ ಅಥವಾ ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಮಾಡಿ ಮತ್ತು ರಾಹುಕಾಲವನ್ನು ತಪ್ಪಿಸಿ.`,
+          citations: ragFallback.sources,
+          actionPoints,
+          voiceNarrationScript: `${fallbackTime.greeting}. ಪಂಚಾಂಗದ ಪ್ರಕಾರ ${ritualLabel} ಮಾಡಲು ಉತ್ತಮ ದಿನಾಂಕಗಳು: ${datesShort}. ರಾಹುಕಾಲವನ್ನು ತಪ್ಪಿಸಿ ಶುಭ ಮುಹೂರ್ತದಲ್ಲಿ ಆರಂಭಿಸಿ.`,
+          suggestedQuestions: ['ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?', 'ಮುಂದಿನ ಏಕಾದಶಿ ಯಾವಾಗ?'],
+        });
+        return;
+      }
+      if (langCode === 'hi' || langCode === 'hindi') {
+        res.json({
+          verdict: 'मासिक शुभ मुहूर्त',
+          title: `${ritualLabel} · उत्तम तिथियाँ`,
+          answer: `इस माह के पंचांग के अनुसार ${ritualLabel} के लिए श्रेष्ठ तिथियाँ: ${summaryLine}। प्रातःकाल या अभिजित मुहूर्त चुनें और राहुकाल टालें।`,
+          citations: ragFallback.sources,
+          actionPoints,
+          voiceNarrationScript: `${fallbackTime.greeting}। पंचांग के अनुसार ${ritualLabel} के लिए श्रेष्ठ तिथियाँ ${datesShort} हैं। राहुकाल से बचकर शुभ मुहूर्त में आरंभ करें।`,
+          suggestedQuestions: ['आज मेरा ताराबल कैसा है?', 'अगली एकादशी कब है?'],
+        });
+        return;
+      }
+      if (langCode === 'te' || langCode === 'telugu') {
+        res.json({
+          verdict: 'శుభ ముహూర్తాలు',
+          title: `${ritualLabel} · శుభ తేదీలు`,
+          answer: `ఈ నెల పంచాంగం ప్రకారం ${ritualLabel} కోసం ఉత్తమ తేదీలు: ${summaryLine}. ఉదయం లేదా అభిజిత్ ముహూర్తంలో చేసి రాహుకాలాన్ని నివారించండి.`,
+          citations: ragFallback.sources,
+          actionPoints,
+          voiceNarrationScript: `${fallbackTime.greeting}. పంచాంగం ప్రకారం ${ritualLabel} చేయడానికి మంచి తేదీలు ${datesShort}. రాహుకాలాన్ని తప్పించి శుభ సమయంలో ప్రారంభించండి.`,
+          suggestedQuestions: ['నేడు నా తారాబలం ఎలా ఉంది?', 'తదుపరి ఏకాదశి ఎప్పుడు?'],
+        });
+        return;
+      }
+      if (langCode === 'ta' || langCode === 'tamil') {
+        res.json({
+          verdict: 'சுப முகூர்த்த நாட்கள்',
+          title: `${ritualLabel} · சிறந்த நாட்கள்`,
+          answer: `இந்த மாத பஞ்சாங்கப்படி ${ritualLabel} செய்ய சிறந்த நாட்கள்: ${summaryLine}. காலை சுப நேரம் அல்லது அபிஜித் முகூர்த்தத்தைத் தேர்ந்தெடுத்து இராகு காலத்தைத் தவிர்க்கவும்.`,
+          citations: ragFallback.sources,
+          actionPoints,
+          voiceNarrationScript: `${fallbackTime.greeting}. பஞ்சாங்கப்படி ${ritualLabel} செய்ய சிறந்த நாட்கள் ${datesShort}. இராகு காலத்தைத் தவிர்த்து நல்ல நேரத்தில் தொடங்குங்கள்.`,
+          suggestedQuestions: ['இன்று என் தாரா பலன் எப்படி உள்ளது?', 'அடுத்த ஏகாதசி எப்போது?'],
+        });
+        return;
+      }
+      if (langCode === 'ml' || langCode === 'malayalam') {
+        res.json({
+          verdict: 'ശുഭ മുഹൂർത്തങ്ങൾ',
+          title: `${ritualLabel} · നല്ല തീയതികൾ`,
+          answer: `ഈ മാസത്തെ പഞ്ചാംഗം അനുസരിച്ച് ${ritualLabel} നടത്താൻ ഉത്തമമായ തീയതികൾ: ${summaryLine}. രാഹുകാലം ഒഴിവാക്കി ശുഭസമയത്ത് തുടങ്ങുക.`,
+          citations: ragFallback.sources,
+          actionPoints,
+          voiceNarrationScript: `${fallbackTime.greeting}. പഞ്ചാംഗം അനുസരിച്ച് ${ritualLabel} നടത്താൻ നല്ല തീയതികൾ ${datesShort}. രാഹുകാലം ഒഴിവാക്കി ശുഭ മുഹൂർത്തത്തിൽ തുടങ്ങൂ.`,
+          suggestedQuestions: ['ഇന്ന് എന്റെ താരാബലം എങ്ങനെയുണ്ട്?', 'അടുത്ത ഏകാദശി എന്നാണ്?'],
+        });
+        return;
+      }
+      if (langCode === 'sa' || langCode === 'sanskrit') {
+        res.json({
+          verdict: 'शुभमुहूर्ताः',
+          title: `${ritualLabel} · शुभदिनानि`,
+          answer: `मासिकपञ्चाङ्गानुसारं ${ritualLabel} कृते उत्तमाः तिथयः: ${summaryLine}। प्रातःकाले अभिजित्मुहूर्ते वा आरभध्वं, राहुकालं वर्जयन्तु।`,
+          citations: ragFallback.sources,
+          actionPoints,
+          voiceNarrationScript: `${fallbackTime.greeting}। पञ्चाङ्गानुसारं ${ritualLabel} कृते उत्तमाः तिथयः ${datesShort} सन्ति। राहुकालं त्यक्त्वा शुभवेलायाम् आरभन्ताम्।`,
+          suggestedQuestions: ['अद्य मम ताराबलं कीदृशम् अस्ति?', 'अग्रिमा एकादशी कदा अस्ति?'],
+        });
+        return;
+      }
+      res.json({
+        verdict: 'Auspicious Dates Found',
+        title: `${ritualLabel} · Top Dates This Month`,
+        answer: `From the 30-day Panchanga schedule, the top auspicious dates for ${ritualLabel} are: ${summaryLine}. Favor morning hours after sunrise or Abhijit Muhurta and avoid Rahu Kalam.`,
+        citations: ragFallback.sources,
+        actionPoints,
+        voiceNarrationScript: `${fallbackTime.greeting}. Based on this month's Panchanga, the best dates for ${ritualLabel} are ${datesShort}. Choose a morning or Abhijit window while avoiding Rahu Kalam.`,
+        suggestedQuestions: ['What is my Tara Bala star strength today?', 'When is the next Ekadashi fast?'],
+      });
+      return;
+    }
 
     if (langCode === 'kn' || langCode === 'kannada') {
       res.json({
@@ -2070,16 +2270,27 @@ Ground your response strictly using Google Maps to provide verified places and l
 // Google Search Grounding for real-time astronomical events, eclipse timings & festive dates
 app.post('/api/gemini/grounded-search-panchang', async (req, res) => {
   try {
-    const { query, dateStr = 'Today', location = 'India', language = 'en', panchangData, udupiExtras, systemInstruction } = req.body;
+    const { query, dateStr = 'Today', location = 'India', language = 'en', timeOfDay, localTimeStr, panchangData, udupiExtras, monthlyPanchangSummary, systemInstruction } = req.body;
     const langName = resolveLanguageName(language, query);
+    const timeInfo = getTimeAwareGreeting(timeOfDay, langName, localTimeStr);
     const extras = udupiExtras || panchangData || {};
+    const ragRetrieval = retrieveVedicRAGContext(query || '');
+    const monthlyScheduleText = formatMonthlySummaryForPrompt(monthlyPanchangSummary);
     const udupiContext = extras.agniVasa || extras.dishaShoola || extras.chandrashtamaRashi
       ? `\nLocal Udupi Sri Krishna Panchanga context: Durmuhurta=${Array.isArray(extras.durMuhurtas) ? extras.durMuhurtas.join(', ') : ''}; Agni Vasa=${extras.agniVasa || ''}; Chandra Vasa=${extras.chandraVasa || ''}; Disha Shoola=${extras.dishaShoola || ''}; Rahukala Vasa=${extras.rahukalaVasa || ''}; Chandrashtama=${extras.chandrashtamaRashi || ''}; Sarvartha Siddhi=${extras.hasSarvarthaSiddhi ? 'Yes' : 'No'}; Dravida Solar Day=${extras.dravidaSolarDay ?? ''}.`
       : '';
     const prompt = `Devotee query: "${query}" for date ${dateStr} in location: ${location}.${udupiContext}
-Target language: ${langName}.
-Use Google Search grounding to retrieve verified, real-time Hindu Panchanga facts, lunar eclipse (Chandra Grahana) or solar eclipse (Surya Grahana) timings, Ekadashi fast and Parana time windows, or regional festival dates.
-Respond directly in smooth, conversational ${langName} prose without robotic greetings or markdown symbols (**, ##, *, [ ]) so it sounds completely natural when read aloud, while giving accurate timings and practical guidance.`;
+Target language: ${langName} (CRITICAL: Even if query uses English or transliterated words like Ganahoma, write 100% of your reply in ${langName} native script).
+Listener local time period: ${timeInfo.period}. Appropriate greeting if greeting: "${timeInfo.greeting}".
+
+30-Day Monthly Panchanga Schedule (${location}):
+${monthlyScheduleText}
+
+Vedic Shastra Reference:
+${ragRetrieval.passages.join('\n\n')}
+
+Combine Google Search grounding, Vedic Muhurta Shastra rules (Chaturthi/Ekadashi/Purnima, Nakshatra, Prithvi Agni Vasa for Homas like Ganahoma, Abhijit Muhurta, avoiding Rahu Kalam), and the 30-day Panchanga schedule above. If asked for auspicious dates this month, list the top 3-5 exact dd/mm/yyyy dates and windows. Never say there is no information for valid rituals/Homas.
+Respond directly in smooth, conversational ${langName} prose with zero markdown symbols (**, ##, *, [ ]) so audio narration sounds warm and natural.`;
 
     const response = await generateWithModelFallback({
       contents: prompt,
@@ -2109,8 +2320,15 @@ Respond directly in smooth, conversational ${langName} prose without robotic gre
     });
   } catch (_err: unknown) {
     const loc = req.body?.location || 'India';
+    const langCode = (req.body?.language || 'en').toLowerCase();
+    const fallbackTime = getTimeAwareGreeting(req.body?.timeOfDay, langCode, req.body?.localTimeStr);
+    const monthScan = scanMonthlySummaryFallback(req.body?.monthlyPanchangSummary, req.body?.query || '');
+    const fallbackText = monthScan
+      ? `${fallbackTime.greeting}. Based on this month's Panchanga for ${loc}, top auspicious dates for ${monthScan.ritualLabel} are: ${monthScan.summaryLine}. Choose a morning window or Abhijit Muhurta while avoiding Rahu Kalam.`
+      : `${fallbackTime.greeting}. Based on verified Nirayana Vedic astronomical principles for ${loc}, daily Tithi, Nakshatra, and Muhurta timings follow precise planetary calculations. For auspicious ceremonies, favor the daily Abhijit Muhurta window (11:45 AM - 12:35 PM) and strictly avoid Rahu Kalam.`;
     res.json({
-      text: `Based on verified Nirayana Vedic astronomical principles for ${loc}, daily Tithi, Nakshatra, and Muhurta timings follow precise planetary calculations. For auspicious ceremonies, favor the daily Abhijit Muhurta window (11:45 AM - 12:35 PM) and strictly avoid Rahu Kalam. For Ekadashi and Pradosham fasts, calculate Parana according to sunrise in ${loc}.`,
+      text: fallbackText,
+      voiceNarrationScript: monthScan ? `${fallbackTime.greeting}. Top auspicious dates for ${monthScan.ritualLabel} near ${loc} are ${monthScan.datesShort}.` : fallbackText,
       webLinks: [
         {
           title: 'Drik Panchang - Hindu Calendar & Festival Timings',
