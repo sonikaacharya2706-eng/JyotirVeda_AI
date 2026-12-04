@@ -17,7 +17,6 @@ import {
   VolumeX,
   ArrowRight,
   Database,
-  WifiOff,
   DownloadCloud,
   Check,
 } from 'lucide-react';
@@ -85,9 +84,6 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
     cachedAt: null,
     totalCachedMonths: 0,
   });
-  const [isOffline, setIsOffline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
-  );
   const [isPreCachingYear, setIsPreCachingYear] = useState<boolean>(false);
   const [yearPreCachedSuccess, setYearPreCachedSuccess] = useState<boolean>(false);
 
@@ -97,18 +93,6 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
   const isElder = profile.isElderMode || false;
 
   const t = (k: string) => getTranslation(lang, k);
-
-  // Track online/offline network status for offline Panchang browsing
-  useEffect(() => {
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   // Generate today's Panchanga for the top living dashboard
   const todayDate = useMemo(() => new Date(), []);
@@ -421,28 +405,17 @@ export const PanchangCalendar: React.FC<PanchangCalendarProps> = ({
               {/* IndexedDB Local Cache Status Pill */}
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
-                  isOffline
-                    ? 'bg-amber-50 text-amber-900 border-amber-300'
-                    : cacheMetadata.isFromCache
+                  cacheMetadata.isFromCache
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                     : 'bg-slate-50 text-slate-700 border-slate-200'
                 }`}
-                title="Monthly Panchang table cached in local IndexedDB for instant offline browsing"
+                title="Monthly Panchang table cached in local IndexedDB for instant browsing"
               >
-                {isOffline ? (
-                  <>
-                    <WifiOff className="w-3 h-3 text-amber-700" />
-                    <span>Offline • Loaded from IndexedDB</span>
-                  </>
-                ) : (
-                  <>
-                    <Database className="w-3 h-3 text-emerald-600" />
-                    <span>
-                      {cacheMetadata.isFromCache ? 'IndexedDB Instant Cache' : 'Cached to IndexedDB'}
-                      {cacheMetadata.totalCachedMonths > 0 ? ` (${cacheMetadata.totalCachedMonths} mo)` : ''}
-                    </span>
-                  </>
-                )}
+                <Database className="w-3 h-3 text-emerald-600" />
+                <span>
+                  {cacheMetadata.isFromCache ? 'IndexedDB Instant Cache' : 'Cached to IndexedDB'}
+                  {cacheMetadata.totalCachedMonths > 0 ? ` (${cacheMetadata.totalCachedMonths} mo)` : ''}
+                </span>
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">

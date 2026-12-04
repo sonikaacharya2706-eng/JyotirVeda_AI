@@ -12,7 +12,6 @@ import {
   Heart,
   Flame,
   Map as MapIcon,
-  Radar,
   SlidersHorizontal,
   LocateFixed,
   Search,
@@ -75,13 +74,32 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [favoriteTemples, setFavoriteTemples] = useState<Set<string>>(new Set());
 
-  // Interactive Map View state (always visible so users cannot hide location)
-  const [mapRenderMode, setMapRenderMode] = useState<'leaflet' | 'radar'>('leaflet');
+  // Live online/offline tracking for automatic Google Map <-> Proximity Radar switching
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [mapLoadFailed, setMapLoadFailed] = useState<boolean>(false);
   const [selectedMapTempleId, setSelectedMapTempleId] = useState<string | null>(null);
   const [hoveredTempleId, setHoveredTempleId] = useState<string | null>(null);
   const [selectionSeq, setSelectionSeq] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const templeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setMapLoadFailed(false);
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Google Maps Grounding state
   const [mapsQuery, setMapsQuery] = useState('');
@@ -696,43 +714,23 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
               {/* Map Panel (Above List on Mobile, Sticky Right Column on Desktop) */}
               {FEATURE_FLAGS.ENABLE_INTERACTIVE_MAP && (
                 <div className="order-1 lg:order-2 lg:col-span-6 space-y-3 lg:sticky lg:top-0">
-                  <div className="rounded-2xl border border-amber-200 bg-white overflow-hidden shadow-xs">
-                    <div className="px-3.5 py-2.5 bg-gradient-to-r from-stone-900 via-amber-950 to-stone-900 text-amber-50 flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-2xl border border-amber-200 dark:border-[#3D3731] bg-white dark:bg-[#1E1B18] overflow-hidden shadow-xs">
+                    <div className="px-3.5 py-2.5 bg-gradient-to-r from-stone-900 via-amber-950 to-stone-900 text-amber-50 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs">
                         <MapIcon className="w-4 h-4 text-amber-400" />
                         <span className="font-bold">
-                          Offline India Temple Map ({nearestTemples.length} Pins)
+                          {isOnline && !mapLoadFailed
+                            ? `Live Temple Map (${nearestTemples.length} Pins · ${selectedDistance} km)`
+                            : `Proximity Radar (${nearestTemples.length} Pins · ${selectedDistance} km)`}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1 bg-white/10 p-0.5 rounded-lg text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => setMapRenderMode('leaflet')}
-                          className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                            mapRenderMode === 'leaflet'
-                              ? 'bg-amber-500 text-stone-950 font-bold'
-                              : 'text-amber-100 hover:bg-white/10'
-                          }`}
-                        >
-                          India Map
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMapRenderMode('radar')}
-                          className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer flex items-center gap-1 ${
-                            mapRenderMode === 'radar'
-                              ? 'bg-amber-500 text-stone-950 font-bold'
-                              : 'text-amber-100 hover:bg-white/10'
-                          }`}
-                        >
-                          <Radar className="w-3 h-3" />
-                          <span>Radar</span>
-                        </button>
-                      </div>
+                      <span className="text-[11px] text-amber-200/90 font-medium truncate">
+                        {getLocalizedLocation(profile.location, language)}
+                      </span>
                     </div>
 
                     <div className="p-3 space-y-3">
-                      {mapRenderMode === 'leaflet' ? (
+                      {isOnline && !mapLoadFailed ? (
                         <LiveTempleMap
                           userLat={userLat}
                           userLng={userLng}
@@ -743,20 +741,21 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                           selectionSeq={selectionSeq}
                           selectedDistance={selectedDistance}
                           onSelectTemple={handleSelectTemple}
+                          onMapError={() => setMapLoadFailed(true)}
                           language={language}
                         />
                       ) : (
-                        <div className="p-4 rounded-2xl bg-stone-950 text-amber-50 flex flex-col items-center justify-center min-h-[360px]">
-                          <div className="w-full max-w-[300px] aspect-square relative">
+                        <div className="p-4 rounded-xl bg-stone-950 text-amber-50 flex flex-col items-center justify-center h-[340px] lg:h-[520px] w-full relative overflow-hidden">
+                          <div className="w-full max-w-[340px] aspect-square relative">
                             <svg
                               viewBox="0 0 240 240"
                               className="w-full h-full overflow-visible"
                               role="img"
-                              aria-label="Geodesic Kshetra Radar around active GPS"
+                              aria-label="Geodesic Kshetra Proximity Radar around active location"
                             >
                               {[0.25, 0.5, 0.75, 1].map((fraction) => {
                                 const r = Math.round(fraction * 96);
-                                const ringKm = Math.round(selectedDistance * fraction);
+                                const ringKm = Math.max(1, Math.round(selectedDistance * fraction));
                                 return (
                                   <g key={fraction}>
                                     <circle
@@ -768,24 +767,52 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                                       strokeWidth={fraction === 1 ? '1.5' : '1'}
                                       strokeDasharray={fraction === 1 ? undefined : '3 3'}
                                     />
-                                    <text x="123" y={120 - r + 9} fill="rgba(253, 230, 138, 0.7)" fontSize="7" fontFamily="monospace">
+                                    <text x="123" y={120 - r + 9} fill="rgba(253, 230, 138, 0.8)" fontSize="7" fontFamily="monospace">
                                       {ringKm}km
                                     </text>
                                   </g>
                                 );
                               })}
-                              <line x1="120" y1="16" x2="120" y2="224" stroke="rgba(251, 191, 36, 0.2)" strokeWidth="1" />
-                              <line x1="16" y1="120" x2="224" y2="120" stroke="rgba(251, 191, 36, 0.2)" strokeWidth="1" />
+                              <line x1="120" y1="16" x2="120" y2="224" stroke="rgba(251, 191, 36, 0.22)" strokeWidth="1" />
+                              <line x1="16" y1="120" x2="224" y2="120" stroke="rgba(251, 191, 36, 0.22)" strokeWidth="1" />
+                              <text x="120" y="12" textAnchor="middle" fill="#fde68a" fontSize="8" fontWeight="bold">N</text>
+                              <text x="120" y="235" textAnchor="middle" fill="#fde68a" fontSize="8" fontWeight="bold">S</text>
+                              <text x="231" y="123" textAnchor="middle" fill="#fde68a" fontSize="8" fontWeight="bold">E</text>
+                              <text x="9" y="123" textAnchor="middle" fill="#fde68a" fontSize="8" fontWeight="bold">W</text>
                               {nearestTemples.map((temple) => {
                                 const angleRad = ((temple.bearingDeg - 90) * Math.PI) / 180;
                                 const normRatio = Math.min(0.96, Math.max(0.12, temple.distanceKm / selectedDistance));
                                 const px = 120 + Math.cos(angleRad) * (normRatio * 96);
                                 const py = 120 + Math.sin(angleRad) * (normRatio * 96);
-                                const isSelected = activeSelectedTemple?.id === temple.id;
+                                const isSelected =
+                                  activeSelectedTemple?.id === temple.id || hoveredTempleId === temple.id;
                                 return (
-                                  <g key={temple.id} onClick={() => handleSelectTemple(temple.id, true)} className="cursor-pointer">
-                                    {isSelected && <circle cx={px} cy={py} r="10" fill="rgba(245,158,11,0.35)" stroke="#fbbf24" strokeWidth="1.5" />}
-                                    <circle cx={px} cy={py} r={isSelected ? '5.5' : '4'} fill={isSelected ? '#fbbf24' : '#f97316'} stroke="#fff" strokeWidth="1.2" />
+                                  <g
+                                    key={temple.id}
+                                    onClick={() => handleSelectTemple(temple.id, true)}
+                                    onMouseEnter={() => setHoveredTempleId(temple.id)}
+                                    onMouseLeave={() => setHoveredTempleId((prev) => (prev === temple.id ? null : prev))}
+                                    className="cursor-pointer"
+                                  >
+                                    {isSelected && (
+                                      <circle
+                                        cx={px}
+                                        cy={py}
+                                        r="10"
+                                        fill="rgba(245,158,11,0.35)"
+                                        stroke="#fbbf24"
+                                        strokeWidth="1.5"
+                                      />
+                                    )}
+                                    <circle
+                                      cx={px}
+                                      cy={py}
+                                      r={isSelected ? '5.5' : '4'}
+                                      fill={isSelected ? '#fbbf24' : '#f97316'}
+                                      stroke="#fff"
+                                      strokeWidth="1.2"
+                                    />
+                                    <title>{`${temple.name} (${temple.distanceKm} km · ${temple.compassDirection})`}</title>
                                   </g>
                                 );
                               })}

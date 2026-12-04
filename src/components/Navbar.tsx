@@ -25,8 +25,6 @@ import {
   Sun,
   Moon,
   MoreVertical,
-  WifiOff,
-  CheckCircle2,
 } from 'lucide-react';
 import { FEATURE_FLAGS } from '../config/featureFlags';
 import { UserProfile } from '../types/panchanga';
@@ -97,37 +95,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [profileDropdownCoords, setProfileDropdownCoords] = useState<{ top: number; right: number } | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [moreMenuCoords, setMoreMenuCoords] = useState<{ top: number; right: number } | null>(null);
-  const [isOffline, setIsOffline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
-  );
-  const [isSwReady, setIsSwReady] = useState<boolean>(false);
   const langButtonRef = useRef<HTMLButtonElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const langContainerRef = useRef<HTMLDivElement>(null);
   const profileContainerRef = useRef<HTMLDivElement>(null);
   const moreContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    if ('serviceWorker' in navigator) {
-      if (navigator.serviceWorker.controller) {
-        setIsSwReady(true);
-      }
-      navigator.serviceWorker.ready
-        .then(() => setIsSwReady(true))
-        .catch(() => {});
-    }
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   const t = (k: string) => getTranslation(profile.language, k);
 
@@ -488,28 +461,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             )}
-
-            {/* Desktop Offline Ready / Offline Mode Status Pill */}
-            <span
-              className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border shrink-0 ${
-                isOffline
-                  ? 'bg-amber-50 text-amber-900 border-amber-300'
-                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-              }`}
-              title={isOffline ? 'Using cached offline Panchanga & ephemeris' : 'Service worker caching active for offline mode'}
-            >
-              {isOffline ? (
-                <>
-                  <WifiOff className="w-3 h-3 text-amber-700" />
-                  <span>Offline Mode</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  <span>{isSwReady ? 'Offline Ready' : 'Syncing Offline'}</span>
-                </>
-              )}
-            </span>
             </div>
 
             {/* Responsive More / Menu Dropdown beside Profile Avatar (for mobile & tablet) */}
@@ -542,28 +493,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     role="menu"
                     aria-label="Controls Menu"
                   >
-                    {/* Offline Ready / Offline Mode Status Banner inside Mobile Dropdown */}
-                    <div className="px-3 py-2 flex items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border w-full justify-center ${
-                          isOffline
-                            ? 'bg-amber-50 text-amber-900 border-amber-300'
-                            : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        }`}
-                      >
-                        {isOffline ? (
-                          <>
-                            <WifiOff className="w-3.5 h-3.5 text-amber-700" />
-                            <span>Offline Mode (Local Ephemeris)</span>
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>{isSwReady ? 'Offline Ready' : 'Caching App Shell...'}</span>
-                          </>
-                        )}
-                      </span>
-                    </div>
                     {/* Language Picker */}
                     <div className="px-3 py-2 space-y-1.5">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
