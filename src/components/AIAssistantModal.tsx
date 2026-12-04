@@ -117,6 +117,25 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     audioNarration.prefetch(speechReadyText, speechCode);
   }, [isOpen, response, language]);
 
+  const monthlyPanchangSummary = useMemo(() => {
+    if (!isOpen) return [];
+    const daysToCompute = /next month|upcoming months?|ಮುಂದಿನ ತಿಂಗಳು|अगले महीने|അടുത്ത മാസം|அடுத்த மாதம்|తర్వాతి నెల|अग्रिममास/.test(
+      query.toLowerCase()
+    )
+      ? 60
+      : 30;
+    return buildMonthlyPanchangSummary(
+      new Date(),
+      {
+        location: profile.location || 'Bengaluru Urban, Karnataka',
+        latitude: profile.latitude || 12.9716,
+        longitude: profile.longitude || 77.5946,
+        tzOffsetHours: profile.tzOffsetHours,
+      },
+      daysToCompute
+    );
+  }, [isOpen, profile.location, profile.latitude, profile.longitude, profile.tzOffsetHours, query]);
+
   if (!isOpen) return null;
 
   const t = (k: string) => getTranslation(language, k);
@@ -186,24 +205,6 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
   const activeLanguageName =
     LANGUAGE_OPTIONS.find((l) => l.code === language)?.name || 'English';
-
-  const monthlyPanchangSummary = useMemo(() => {
-    const daysToCompute = /next month|upcoming months?|ಮುಂದಿನ ತಿಂಗಳು|अगले महीने|അടുത്ത മാസം|அடுத்த மாதம்|తర్వాతి నెల|अग्रिममास/.test(
-      query.toLowerCase()
-    )
-      ? 60
-      : 30;
-    return buildMonthlyPanchangSummary(
-      new Date(),
-      {
-        location: profile.location || 'Bengaluru Urban, Karnataka',
-        latitude: profile.latitude || 12.9716,
-        longitude: profile.longitude || 77.5946,
-        tzOffsetHours: profile.tzOffsetHours,
-      },
-      daysToCompute
-    );
-  }, [profile.location, profile.latitude, profile.longitude, profile.tzOffsetHours, query]);
 
   const speakResponse = (resp: AssistantResponse) => {
     const rawSpeech = resp.voiceNarrationScript || `${resp.title}. ${resp.answer}`;
