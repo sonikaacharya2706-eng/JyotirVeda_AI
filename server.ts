@@ -2456,6 +2456,91 @@ app.get('/api/auth/google/callback', async (req, res) => {
   }
 });
 
+// JSON code exchange fallback if an OAuth redirect returns ?code=...&state=... directly to root
+app.post('/api/auth/google/exchange-code', async (req, res) => {
+  const cfg = getGoogleOAuthSettings(req);
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  const queryState = typeof req.body?.state === 'string' ? req.body.state.trim() : '';
+  const cookies = parseRequestCookies(req);
+  const cookieState = cookies[OAUTH_STATE_COOKIE];
+
+  if (!cfg.configured) {
+    res.status(503).json({ error: 'Google OAuth credentials are not configured on server.' });
+    return;
+  }
+
+  const parsedState = verifyTokenPayload<{ nonce: string; mode?: string }>(queryState);
+  if (!code || !parsedState || (cookieState && queryState !== cookieState)) {
+    res.status(400).json({ error: 'Invalid or expired OAuth state.' });
+    return;
+  }
+
+  res.append('Set-Cookie', buildCookieHeader(OAUTH_STATE_COOKIE, '', 0, cfg.isSecure));
+
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        code,
+        redirect_uri: cfg.redirectUri,
+        grant_type: 'authorization_code',
+      }).toString(),
+    });
+    if (!tokenRes.ok) {
+      res.status(401).json({ error: 'Google OAuth token exchange failed.' });
+      return;
+    }
+    const tokenJson = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenJson.access_token) {
+      res.status(401).json({ error: 'No access token returned by Google.' });
+      return;
+    }
+
+    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+    });
+    if (!userInfoRes.ok) {
+      res.status(401).json({ error: 'Failed to fetch verified Google profile.' });
+      return;
+    }
+
+    const userInfo = (await userInfoRes.json()) as {
+      sub?: string;
+      email?: string;
+      name?: string;
+      picture?: string;
+    };
+    if (!userInfo.email) {
+      res.status(401).json({ error: 'Google account did not return an email address.' });
+      return;
+    }
+
+    const sessionUser = {
+      uid: `google_${userInfo.sub || crypto.createHash('sha256').update(userInfo.email).digest('hex').slice(0, 16)}`,
+      email: userInfo.email,
+      name: userInfo.name || userInfo.email.split('@')[0] || 'Devotee',
+      avatarUrl: userInfo.picture || undefined,
+    };
+
+    const sessionToken = signTokenPayload({
+      ...sessionUser,
+      iat: Date.now(),
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    });
+    res.append(
+      'Set-Cookie',
+      buildCookieHeader(OAUTH_SESSION_COOKIE, sessionToken, 30 * 24 * 60 * 60, cfg.isSecure)
+    );
+    res.json({ authenticated: true, user: sessionUser });
+  } catch (err) {
+    console.error('[Google OAuth] exchange-code error:', err);
+    res.status(500).json({ error: 'Failed to exchange OAuth authorization code.' });
+  }
+});
+
 app.post('/api/auth/google/verify-id-token', async (req, res) => {
   const cfg = getGoogleOAuthSettings(req);
   const idToken = typeof req.body?.credential === 'string' ? req.body.credential.trim() : '';

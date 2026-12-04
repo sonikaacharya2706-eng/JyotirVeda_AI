@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { X, Check, ShieldCheck, Mail, UserPlus, LogIn, Laptop, Smartphone } from 'lucide-react';
+import { X, Check, ShieldCheck, LogIn } from 'lucide-react';
 import { UserProfile } from '../types/panchanga';
 import { SupportedLanguage } from '../utils/translations';
+import { signInWithGoogleRedirectFallback } from '../firebase';
 
 interface GoogleAccountChooserModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectAccount: (email: string, name: string) => Promise<void> | void;
+  onSelectAccount: (email: string, name: string, uid?: string, avatarUrl?: string) => Promise<void> | void;
   onContinueAsGuest?: () => void;
   existingProfiles?: UserProfile[];
   language?: SupportedLanguage;
@@ -20,53 +21,54 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
   existingProfiles = [],
   language = 'en',
 }) => {
-  const [showOtherInput, setShowOtherInput] = useState(false);
-  const [otherEmail, setOtherEmail] = useState('');
-  const [otherName, setOtherName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  // The primary device account on this particular machine
-  const devicePrimaryAccount = {
-    email: 'sonikaacharya2706@gmail.com',
-    name: 'Sonika Acharya',
-    initial: 'S',
-    badge: language === 'kn' ? 'ಈ ಸಾಧನದಲ್ಲಿ ಸಕ್ರಿಯವಾಗಿದೆ' : language === 'hi' ? 'इस डिवाइस पर सक्रिय' : 'Signed in on this device',
-    isDevicePrimary: true,
-  };
-
-  // Extract other known Google accounts from stored profiles if any
-  const otherAccounts = existingProfiles
-    .filter((p) => p.gmail && p.gmail.toLowerCase() !== devicePrimaryAccount.email.toLowerCase())
+  const savedAccounts = existingProfiles
+    .filter((p) => Boolean(p.gmail || p.email))
     .map((p) => ({
-      email: p.gmail as string,
+      email: (p.gmail || p.email) as string,
       name: p.name || 'Devotee',
+      uid: p.id,
+      avatarUrl: p.avatarUrl,
       initial: (p.name ? p.name[0] : 'D').toUpperCase(),
-      badge: language === 'kn' ? 'ಉಳಿಸಲಾದ ಖಾತೆ' : 'Saved Account',
-      isDevicePrimary: false,
     }));
 
-  const allAccounts = [devicePrimaryAccount, ...otherAccounts];
-
-  const handleAccountClick = async (email: string, name: string) => {
+  const handleSavedAccountClick = async (email: string, name: string, uid?: string, avatarUrl?: string) => {
     setSelectedEmail(email);
     setIsSubmitting(true);
     try {
-      await onSelectAccount(email, name);
+      await onSelectAccount(email, name, uid, avatarUrl);
+      onClose();
     } finally {
       setIsSubmitting(false);
-      onClose();
     }
   };
 
-  const handleCustomSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otherEmail.trim() || !otherEmail.includes('@')) return;
-    const namePart = otherEmail.split('@')[0].replace(/[._-]/g, ' ');
-    const derivedName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-    handleAccountClick(otherEmail.trim(), otherName.trim() || derivedName);
+  const handleFirebasePopupSignIn = async () => {
+    setIsSubmitting(true);
+    setAuthError(null);
+    try {
+      const fbUser = await signInWithGoogleRedirectFallback();
+      if (!fbUser) return;
+      await onSelectAccount(
+        fbUser.email || '',
+        fbUser.displayName || 'Devotee',
+        fbUser.uid,
+        fbUser.photoURL || undefined
+      );
+      onClose();
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setAuthError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -124,118 +126,61 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
           </button>
         </div>
 
-        {/* Account List */}
-        <div className="p-4 space-y-2 max-h-80 overflow-y-auto">
-          {allAccounts.map((acc) => {
+        {/* Account List & Firebase Popup Sign-In */}
+        <div className="p-4 space-y-2.5 max-h-80 overflow-y-auto">
+          {authError && (
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+              {authError}
+            </div>
+          )}
+
+          {savedAccounts.map((acc) => {
             const isChosen = selectedEmail === acc.email;
             return (
               <button
-                key={acc.email}
+                key={acc.uid || acc.email}
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => handleAccountClick(acc.email, acc.name)}
-                className={`w-full p-3.5 rounded-2xl text-left border transition-all flex items-center justify-between gap-3 cursor-pointer group ${
-                  acc.isDevicePrimary
-                    ? 'border-blue-300 bg-blue-50/50 hover:bg-blue-100/60 shadow-xs'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                } ${isChosen ? 'ring-2 ring-blue-500 bg-blue-100/60' : ''}`}
+                onClick={() => handleSavedAccountClick(acc.email, acc.name, acc.uid, acc.avatarUrl)}
+                className={`w-full p-3.5 rounded-2xl text-left border border-slate-200 bg-white hover:bg-slate-50 transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                  isChosen ? 'ring-2 ring-blue-500 bg-blue-100/60' : ''
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-10 h-10 rounded-full font-bold flex items-center justify-center text-sm shrink-0 shadow-2xs ${
-                      acc.isDevicePrimary
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-gradient-to-br from-amber-500 to-orange-600 text-white'
-                    }`}
-                  >
-                    {acc.initial}
+                  <div className="w-10 h-10 rounded-full font-bold flex items-center justify-center text-sm shrink-0 shadow-2xs bg-gradient-to-br from-amber-500 to-orange-600 text-white overflow-hidden">
+                    {acc.avatarUrl ? (
+                      <img src={acc.avatarUrl} alt={acc.name} className="w-full h-full object-cover" />
+                    ) : (
+                      acc.initial
+                    )}
                   </div>
-
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-slate-900 text-sm truncate">
-                        {acc.name}
-                      </span>
-                      {acc.isDevicePrimary && (
-                        <span className="p-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                          <Check className="w-3 h-3" />
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-slate-600 truncate font-mono">
-                      {acc.email}
-                    </div>
-                    <div className="text-[10px] text-blue-700 font-semibold flex items-center gap-1 mt-0.5">
-                      <Smartphone className="w-3 h-3 text-blue-600" />
-                      <span>{acc.badge}</span>
-                    </div>
+                    <div className="font-bold text-slate-900 text-sm truncate">{acc.name}</div>
+                    <div className="text-xs text-slate-600 truncate font-mono">{acc.email}</div>
                   </div>
                 </div>
-
-                <div className="shrink-0 text-blue-600 group-hover:translate-x-0.5 transition-transform text-xs font-bold">
-                  {language === 'kn' ? 'ಆಯ್ಕೆಮಾಡಿ →' : language === 'hi' ? 'चुनें →' : 'Continue →'}
-                </div>
+                {isChosen && <Check className="w-4 h-4 text-blue-600 shrink-0" />}
               </button>
             );
           })}
 
-          {/* Option to use another account */}
-          {!showOtherInput ? (
-            <button
-              type="button"
-              onClick={() => setShowOtherInput(true)}
-              className="w-full py-3 px-4 rounded-2xl border border-dashed border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100/80 text-slate-700 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4 text-slate-500" />
-              <span>
-                {language === 'kn'
-                  ? '+ ಇನ್ನೊಂದು Gmail ಖಾತೆಯನ್ನು ಬಳಸಿ'
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={handleFirebasePopupSignIn}
+            className="w-full p-3.5 rounded-2xl border-2 border-amber-400 bg-white hover:bg-amber-50 text-slate-900 text-xs font-bold flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <LogIn className="w-4 h-4 text-amber-700" />
+            <span>
+              {isSubmitting
+                ? 'Connecting to Google...'
+                : language === 'kn'
+                  ? 'Google ಮೂಲಕ ಸೈನ್ ಇನ್ ಮಾಡಿ'
                   : language === 'hi'
-                  ? '+ किसी अन्य खाते का उपयोग करें'
-                  : '+ Use another account'}
-              </span>
-            </button>
-          ) : (
-            <form onSubmit={handleCustomSubmit} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5 animate-in fade-in">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {language === 'kn' ? 'Gmail ವಿಳಾಸ:' : language === 'hi' ? 'Gmail पता:' : 'Gmail address:'}
-                </label>
-                <input
-                  type="email"
-                  value={otherEmail}
-                  onChange={(e) => setOtherEmail(e.target.value)}
-                  placeholder="yourname@gmail.com"
-                  autoFocus
-                  required
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-900 focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {language === 'kn' ? 'ಭಕ್ತರ ಹೆಸರು (ದೇವತಾ ನಾಮ):' : language === 'hi' ? 'भक्त का नाम:' : 'Devotee Name:'}
-                </label>
-                <input
-                  type="text"
-                  value={otherName}
-                  onChange={(e) => setOtherName(e.target.value)}
-                  placeholder={language === 'kn' ? 'ಉದಾ: ಸೋನಿಕಾ ಆಚಾರ್ಯ' : 'e.g. Sonika Acharya'}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-900 focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="pt-1 flex justify-end">
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
-                >
-                  {language === 'kn' ? 'ಮುಂದುವರಿ' : 'Continue'}
-                </button>
-              </div>
-            </form>
-          )}
+                    ? 'Google से साइन इन करें'
+                    : 'Continue with Google'}
+            </span>
+          </button>
         </div>
 
         {/* Security / Privacy notice */}

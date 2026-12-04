@@ -18,11 +18,7 @@ import {
   getLocalizedOccupationTitle,
 } from '../utils/translations';
 import { formatDateDDMMYYYY } from '../utils/panchangaEngine';
-import {
-  startGoogleOAuthSignIn,
-  fetchGoogleOAuthConfig,
-  GoogleOAuthConfig,
-} from '../utils/googleOAuth';
+import { fetchGoogleOAuthConfig, GoogleOAuthConfig } from '../utils/googleOAuth';
 import { signInWithGoogleRedirectFallback } from '../firebase';
 
 export { lookupLocationCoordinates } from '../utils/locationLookup';
@@ -84,56 +80,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleGoogleCloudOAuthSignIn = async () => {
+  const handleGoogleFirebaseSignIn = async () => {
     setIsSubmitting(true);
     setAuthError(null);
     setFeedbackMsg(null);
     try {
-      // Try Google Cloud OAuth 2.0 when configured on server; otherwise fall back to Firebase Google Sign-In
-      const result = oauthConfig?.configured ? await startGoogleOAuthSignIn() : { status: 'not_configured' as const };
-      if (result.status === 'success') {
-        if (onGoogleAuthSuccess) {
-          await onGoogleAuthSuccess(result.user);
-        }
-        setIsSubmitting(false);
-        onClose();
+      const fbUser = await signInWithGoogleRedirectFallback();
+      if (!fbUser) {
+        // Browser blocked popup and signInWithRedirect is redirecting
         return;
       }
-      if (result.status === 'redirecting') {
-        return;
+      if (onGoogleAuthSuccess) {
+        await onGoogleAuthSuccess({
+          uid: fbUser.uid,
+          email: fbUser.email || '',
+          name: fbUser.displayName || 'Devotee',
+          avatarUrl: fbUser.photoURL || undefined,
+        });
       }
-
-      // Firebase Google Sign-In (popup with automatic signInWithRedirect fallback)
-      try {
-        const fbUser = await signInWithGoogleRedirectFallback();
-        if (!fbUser) {
-          // Redirecting via Firebase Auth
-          return;
-        }
-        if (onGoogleAuthSuccess) {
-          await onGoogleAuthSuccess({
-            uid: fbUser.uid,
-            email: fbUser.email || '',
-            name: fbUser.displayName || 'Devotee',
-            avatarUrl: fbUser.photoURL || undefined,
-          });
-        }
-        setIsSubmitting(false);
-        onClose();
-        return;
-      } catch (fbErr) {
-        const msg = fbErr instanceof Error ? fbErr.message : 'Google Sign-In failed.';
-        if (result.status === 'not_configured') {
-          if ('config' in result && result.config) {
-            setOauthConfig(result.config);
-          }
-          setAuthError(msg);
-        } else {
-          setAuthError(result.status === 'error' ? result.message : msg);
-        }
-      }
+      onClose();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google OAuth sign-in failed.');
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setFeedbackMsg(null);
+      } else {
+        const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+        setAuthError(msg);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -191,11 +164,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="min-w-0">
               <h2 className="text-base sm:text-xl font-bold font-serif truncate">
                 {initialMode === 'add_account'
-                  ? `${t('addAccount')} · Google OAuth`
+                  ? `${t('addAccount')} · Google`
                   : `${t('signIn')} with Google`}
               </h2>
               <p className="text-[11px] sm:text-xs text-amber-100 truncate">
-                Google Cloud Console OAuth 2.0 Sign-In
+                Firebase Google Authentication
               </p>
             </div>
           </div>
@@ -318,7 +291,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <span>{t('googleAccount')}</span>
               </span>
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
-                OAuth 2.0 Verified
+                Firebase Auth Verified
               </span>
             </div>
 
@@ -357,7 +330,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="space-y-2.5 pt-1">
               <button
                 type="button"
-                onClick={handleGoogleCloudOAuthSignIn}
+                onClick={handleGoogleFirebaseSignIn}
                 disabled={isSubmitting}
                 className="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-white hover:bg-slate-50 border-2 border-amber-400 hover:border-amber-500 text-slate-900 font-bold text-sm shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
               >

@@ -27,7 +27,6 @@ import { generateDailyPanchanga, calculateJanmaAstrologyFromBirthDetails, getReg
 import { exportMonthlyPanchangToPDF } from './utils/pdfExport';
 import { detectUserGPSLocation } from './utils/gpsLocation';
 import {
-  startGoogleOAuthSignIn,
   fetchGoogleOAuthSession,
   signOutGoogleOAuth,
 } from './utils/googleOAuth';
@@ -117,6 +116,16 @@ const DEFAULT_PROFILE: UserProfile = {
 };
 
 export default function App() {
+  const isOAuthPopupWindow = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const hasOpener = Boolean(window.opener && window.opener !== window);
+    if (!hasOpener) return false;
+    return (
+      /[?&](?:code|state|auth_error|google_oauth)=/.test(window.location.search) ||
+      /#(?:.*&)?(?:access_token|id_token)=/.test(window.location.hash)
+    );
+  }, []);
+
   const [activeTab, setActiveTab] = useState<string>('calendar');
   const [isGuestMode, setIsGuestMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -468,36 +477,25 @@ export default function App() {
     }
   }, [loadAllProfiles]);
 
-  // Direct one-click Google Sign-In (Google Cloud OAuth when configured, otherwise Firebase Popup/Redirect)
+  // Direct one-click Google Sign-In using Firebase Auth signInWithPopup(auth, googleProvider)
+  // (automatically falls back to signInWithRedirect only when browser blocks popups)
   const handleOneClickGoogleSignIn = useCallback(async () => {
     try {
-      const result = await startGoogleOAuthSignIn();
-      if (result.status === 'success') {
-        await handleGoogleAuthSuccess(result.user);
+      const fbUser = await signInWithGoogleRedirectFallback();
+      if (fbUser) {
+        await handleGoogleAuthSuccess({
+          uid: fbUser.uid,
+          email: fbUser.email || '',
+          name: fbUser.displayName || 'Devotee',
+          avatarUrl: fbUser.photoURL || undefined,
+        });
+      }
+    } catch (fbErr) {
+      const code = (fbErr as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
       }
-      if (result.status === 'redirecting') {
-        return;
-      }
-
-      // Fall back directly to Firebase Google Sign-In (Popup with Redirect fallback)
-      try {
-        const fbUser = await signInWithGoogleRedirectFallback();
-        if (fbUser) {
-          await handleGoogleAuthSuccess({
-            uid: fbUser.uid,
-            email: fbUser.email || '',
-            name: fbUser.displayName || 'Devotee',
-            avatarUrl: fbUser.photoURL || undefined,
-          });
-        }
-        return;
-      } catch (fbErr) {
-        console.warn('Firebase Google Sign-In fallback failed:', fbErr);
-        handleOpenAuthModal('signin', 'Keep viewing Daily Panchanga only');
-      }
-    } catch (err) {
-      console.warn('Google OAuth Sign-In failed:', err);
+      console.warn('Firebase Google Sign-In failed:', fbErr);
       handleOpenAuthModal('signin', 'Keep viewing Daily Panchanga only');
     }
   }, [handleGoogleAuthSuccess, handleOpenAuthModal]);
@@ -584,17 +582,120 @@ export default function App() {
     initDb();
   }, [loadAllProfiles]);
 
-  // Subscribe to Firebase Auth (onAuthStateChanged + getRedirectResult) AND Google Cloud Console OAuth session
+  // Subscribe to Firebase Auth (onAuthStateChanged + getRedirectResult), handle OAuth popup callbacks cleanly, and sync opener messages
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let isMounted = true;
 
     const urlParams = new URLSearchParams(window.location.search);
     const oauthCallbackStatus = urlParams.get('google_oauth');
+    const oauthCode = urlParams.get('code');
+    const oauthState = urlParams.get('state');
     const authError = urlParams.get('auth_error');
+    const hashParams = new URLSearchParams(window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '');
+    const hashAccessToken = hashParams.get('access_token');
+    const hashIdToken = hashParams.get('id_token');
 
-    if (oauthCallbackStatus || authError) {
+    // Popup fallback guard: if OAuth redirect returned to /?state=... or #access_token=... inside a popup window,
+    // exchange token / resolve redirect result, postMessage to opener, and close popup without rendering the main app.
+    if (isOAuthPopupWindow && window.opener && window.opener !== window) {
+      const completePopupOAuthAndClose = async () => {
+        try {
+          if (oauthCode && oauthState) {
+            const exRes = await fetch('/api/auth/google/exchange-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ code: oauthCode, state: oauthState }),
+            });
+            if (exRes.ok) {
+              const data = (await exRes.json()) as {
+                user?: { uid?: string; email: string; name: string; avatarUrl?: string };
+              };
+              if (data?.user?.email) {
+                window.opener.postMessage(
+                  { type: 'JYOTIRVEDA_GOOGLE_OAUTH_SUCCESS', user: data.user },
+                  window.location.origin
+                );
+                return;
+              }
+            }
+          }
+
+          if (hashAccessToken || hashIdToken) {
+            if (hashAccessToken) {
+              const uRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                headers: { Authorization: `Bearer ${hashAccessToken}` },
+              });
+              if (uRes.ok) {
+                const u = (await uRes.json()) as {
+                  sub?: string;
+                  email?: string;
+                  name?: string;
+                  picture?: string;
+                };
+                if (u.email) {
+                  window.opener.postMessage(
+                    {
+                      type: 'JYOTIRVEDA_GOOGLE_OAUTH_SUCCESS',
+                      user: {
+                        uid: u.sub || `google_${Date.now()}`,
+                        email: u.email,
+                        name: u.name || u.email.split('@')[0] || 'Devotee',
+                        avatarUrl: u.picture || undefined,
+                      },
+                    },
+                    window.location.origin
+                  );
+                  return;
+                }
+              }
+            }
+            window.opener.postMessage(
+              {
+                type: 'JYOTIRVEDA_GOOGLE_OAUTH_TOKEN',
+                accessToken: hashAccessToken,
+                idToken: hashIdToken,
+              },
+              window.location.origin
+            );
+            return;
+          }
+
+          const popupFbUser = await readFirebaseRedirectUser();
+          if (popupFbUser) {
+            window.opener.postMessage(
+              {
+                type: 'JYOTIRVEDA_GOOGLE_OAUTH_SUCCESS',
+                user: {
+                  uid: popupFbUser.uid,
+                  email: popupFbUser.email || '',
+                  name: popupFbUser.displayName || 'Devotee',
+                  avatarUrl: popupFbUser.photoURL || undefined,
+                },
+              },
+              window.location.origin
+            );
+            return;
+          }
+        } catch (err) {
+          console.error('[OAuth Popup Callback] Failed:', err);
+        } finally {
+          window.close();
+        }
+      };
+
+      void completePopupOAuthAndClose();
+      return;
+    }
+
+    if (oauthCallbackStatus || oauthCode || oauthState || authError) {
       urlParams.delete('google_oauth');
+      urlParams.delete('code');
+      urlParams.delete('state');
+      urlParams.delete('scope');
+      urlParams.delete('authuser');
+      urlParams.delete('prompt');
       urlParams.delete('auth_error');
       const cleanedSearch = urlParams.toString();
       const newUrl = `${window.location.pathname}${cleanedSearch ? `?${cleanedSearch}` : ''}${window.location.hash}`;
@@ -610,8 +711,69 @@ export default function App() {
       return;
     }
 
+    const handlePopupPostMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || !isMounted) return;
+      const msg = event.data as {
+        type?: string;
+        user?: { uid?: string; email: string; name: string; avatarUrl?: string };
+        accessToken?: string;
+      };
+      if (msg?.type === 'JYOTIRVEDA_GOOGLE_OAUTH_SUCCESS' && msg.user?.email) {
+        await handleGoogleAuthSuccess(msg.user);
+      } else if (msg?.type === 'JYOTIRVEDA_GOOGLE_OAUTH_TOKEN' && msg.accessToken) {
+        try {
+          const uRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+            headers: { Authorization: `Bearer ${msg.accessToken}` },
+          });
+          if (uRes.ok) {
+            const u = (await uRes.json()) as {
+              sub?: string;
+              email?: string;
+              name?: string;
+              picture?: string;
+            };
+            if (u.email && isMounted) {
+              await handleGoogleAuthSuccess({
+                uid: u.sub || `google_${Date.now()}`,
+                email: u.email,
+                name: u.name || u.email.split('@')[0] || 'Devotee',
+                avatarUrl: u.picture || undefined,
+              });
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+
+    window.addEventListener('message', handlePopupPostMessage);
+
     const syncAllGoogleAuth = async () => {
-      // 1. Check Firebase Auth redirect result immediately on mount
+      // 1. Exchange root OAuth code if browser returned from full-page redirect with ?code=...&state=...
+      if (oauthCode && oauthState) {
+        try {
+          const exRes = await fetch('/api/auth/google/exchange-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ code: oauthCode, state: oauthState }),
+          });
+          if (exRes.ok && isMounted) {
+            const data = (await exRes.json()) as {
+              user?: { uid?: string; email: string; name: string; avatarUrl?: string };
+            };
+            if (data?.user?.email) {
+              await handleGoogleAuthSuccess(data.user);
+              return;
+            }
+          }
+        } catch {
+          /* fall through */
+        }
+      }
+
+      // 2. Check Firebase Auth redirect result immediately on mount
       const redirectUser = await readFirebaseRedirectUser();
       if (isMounted && redirectUser) {
         await handleGoogleAuthSuccess({
@@ -622,7 +784,7 @@ export default function App() {
         });
       }
 
-      // 2. Check Google Cloud Console OAuth 2.0 session
+      // 3. Check Google Cloud Console OAuth 2.0 session
       const guestStored = localStorage.getItem(GUEST_MODE_STORAGE_KEY) === 'true';
       if (guestStored && oauthCallbackStatus !== 'success') return;
       const oauthUser = await fetchGoogleOAuthSession();
@@ -633,7 +795,7 @@ export default function App() {
 
     void syncAllGoogleAuth();
 
-    // 3. Subscribe to Firebase Auth state changes so popup & redirect sign-ins immediately hydrate active user
+    // 4. Subscribe to Firebase Auth state changes so popup & redirect sign-ins immediately hydrate active user
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!isMounted || !firebaseUser) return;
       const current = profileRef.current;
@@ -654,9 +816,10 @@ export default function App() {
 
     return () => {
       isMounted = false;
+      window.removeEventListener('message', handlePopupPostMessage);
       unsubscribeAuth();
     };
-  }, [handleGoogleAuthSuccess]);
+  }, [handleGoogleAuthSuccess, isOAuthPopupWindow]);
 
   const saveProfileToRoom = useCallback(async (updated: UserProfile) => {
     const isStayingGuest = Boolean(updated.isGuestMode || updated.isLoggedIn === false);
@@ -950,6 +1113,20 @@ export default function App() {
     await roomDb.eventReminderDao.insert(roomDb.eventReminderDao.toEntity(fullReminder));
     roomDb.notifyListeners();
   };
+
+  if (isOAuthPopupWindow) {
+    return (
+      <div className="min-h-screen w-full bg-stone-50 dark:bg-[#141210] text-stone-900 dark:text-[#F5F2EB] flex items-center justify-center p-6">
+        <div className="max-w-sm w-full bg-white dark:bg-[#1E1B18] border border-amber-200 dark:border-[#3D3731] rounded-2xl p-6 text-center shadow-lg space-y-2">
+          <div className="w-8 h-8 mx-auto rounded-full border-2 border-amber-600 border-t-transparent animate-spin" />
+          <p className="font-serif text-base font-bold">Completing Google Sign-In...</p>
+          <p className="text-xs text-stone-500 dark:text-[#A8A095]">
+            Passing verified account details back to JyotirVeda AI and closing this window.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
