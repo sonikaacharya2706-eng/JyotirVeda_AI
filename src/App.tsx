@@ -23,9 +23,19 @@ import { SupportedLanguage, LANGUAGE_OPTIONS, getTranslation } from './utils/tra
 import { AppRoomDatabase } from './db/room/AppDatabase';
 import { audioNarration } from './utils/audioNarration';
 import { buildPanchangaSpokenText } from './utils/panchangaNarration';
-import { generateDailyPanchanga, calculateJanmaAstrologyFromBirthDetails, getRegionalTradition } from './utils/panchangaEngine';
+import {
+  generateDailyPanchanga,
+  generateDailyPanchangaForLivingLocation,
+  calculateJanmaAstrologyFromBirthDetails,
+  getRegionalTradition,
+} from './utils/panchangaEngine';
 import { exportMonthlyPanchangToPDF } from './utils/pdfExport';
-import { detectUserGPSLocation } from './utils/gpsLocation';
+import {
+  detectUserGPSLocation,
+  LivingLocation,
+  readStoredLivingLocation,
+  saveStoredLivingLocation,
+} from './utils/gpsLocation';
 import {
   fetchGoogleOAuthSession,
   signOutGoogleOAuth,
@@ -88,6 +98,30 @@ function clearStoredSignedInProfile(): void {
   }
 }
 
+const DEFAULT_LIVING_LOCATION: LivingLocation = {
+  location: 'Bengaluru Urban, Karnataka',
+  state: 'Karnataka',
+  district: 'Bengaluru Urban',
+  country: 'India',
+  latitude: 12.9716,
+  longitude: 77.5946,
+  tzOffsetHours: 5.5,
+  source: 'default',
+};
+
+function applyLivingLocation(p: UserProfile, loc: LivingLocation): UserProfile {
+  return {
+    ...p,
+    location: loc.location,
+    state: loc.state,
+    district: loc.district,
+    country: loc.country,
+    latitude: loc.latitude,
+    longitude: loc.longitude,
+    tzOffsetHours: loc.tzOffsetHours,
+  };
+}
+
 const DEFAULT_PROFILE: UserProfile = {
   id: 'active_profile',
   name: 'Devotee',
@@ -102,13 +136,14 @@ const DEFAULT_PROFILE: UserProfile = {
   location: 'Bengaluru Urban, Karnataka',
   latitude: 12.9716,
   longitude: 77.5946,
+  tzOffsetHours: 5.5,
   rashi: 'Vrishabha (Taurus)',
   nakshatra: 'Rohini',
   gotra: 'Kashyapa',
   familyDeity: 'Lord Venkateshwara',
-  birthDate: '1995-05-15',
-  birthTime: '06:30',
-  birthPlace: 'Bengaluru Urban, Karnataka',
+  birthDate: '',
+  birthTime: '',
+  birthPlace: '',
   language: 'en',
   isOnboarded: false,
   isElderMode: false,
@@ -127,25 +162,40 @@ export default function App() {
   }, []);
 
   const [activeTab, setActiveTab] = useState<string>('calendar');
+  const [currentLocation, setCurrentLocation] = useState<LivingLocation>(() => {
+    return readStoredLivingLocation() || DEFAULT_LIVING_LOCATION;
+  });
+  const currentLocationRef = React.useRef<LivingLocation>(currentLocation);
+  currentLocationRef.current = currentLocation;
+
   const [isGuestMode, setIsGuestMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     return localStorage.getItem(GUEST_MODE_STORAGE_KEY) !== 'false';
   });
   const [profile, setProfile] = useState<UserProfile>(() => {
+    const initialLiving = readStoredLivingLocation() || DEFAULT_LIVING_LOCATION;
     const storedSignedIn = readStoredSignedInProfile();
     if (storedSignedIn) {
-      return storedSignedIn;
+      return applyLivingLocation(storedSignedIn, initialLiving);
     }
-    return {
-      ...DEFAULT_PROFILE,
-      id: 'guest_devotee',
-      name: 'Guest Devotee',
-      isLoggedIn: false,
-      isGuestMode: true,
-    };
+    return applyLivingLocation(
+      {
+        ...DEFAULT_PROFILE,
+        id: 'guest_devotee',
+        name: 'Guest Devotee',
+        isLoggedIn: false,
+        isGuestMode: true,
+      },
+      initialLiving
+    );
   });
   const profileRef = React.useRef<UserProfile>(profile);
   profileRef.current = profile;
+
+  const livingProfile = useMemo(
+    () => applyLivingLocation(profile, currentLocation),
+    [profile, currentLocation]
+  );
   const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'add_account'>('signin');
@@ -188,10 +238,10 @@ export default function App() {
     });
   }, []);
 
-  // Today's Panchang memoized for AI assistant and quick views
+  // Today's Panchang memoized strictly from Current Living Location (never Place of Birth)
   const todayPanchang = useMemo(() => {
-    return generateDailyPanchanga(new Date(), profile.location, profile.latitude, profile.longitude);
-  }, [profile.location, profile.latitude, profile.longitude]);
+    return generateDailyPanchangaForLivingLocation(new Date(), currentLocation);
+  }, [currentLocation]);
 
   const loadAllProfiles = useCallback(async () => {
     try {
@@ -216,23 +266,28 @@ export default function App() {
     } catch {
       // Ignore if DB not yet initialized
     }
-    setProfile((prev) => ({
-      ...DEFAULT_PROFILE,
-      id: 'guest_devotee',
-      name: 'Guest Devotee',
-      isLoggedIn: false,
-      isGuestMode: true,
-      language: prev.language,
-      location: prev.location,
-      latitude: prev.latitude,
-      longitude: prev.longitude,
-    }));
+    setProfile((prev) =>
+      applyLivingLocation(
+        {
+          ...DEFAULT_PROFILE,
+          id: 'guest_devotee',
+          name: 'Guest Devotee',
+          isLoggedIn: false,
+          isGuestMode: true,
+          language: prev.language,
+        },
+        currentLocationRef.current
+      )
+    );
     setIsAuthModalOpen(false);
     setIsOnboardingOpen(false);
   }, []);
 
   const handleSelectProfile = useCallback(async (selected: UserProfile) => {
-    const updated = { ...selected, isLoggedIn: true, isGuestMode: false };
+    const updated = applyLivingLocation(
+      { ...selected, isLoggedIn: true, isGuestMode: false },
+      currentLocationRef.current
+    );
     setIsGuestMode(false);
     writeStoredSignedInProfile(updated);
     setProfile(updated);
@@ -248,7 +303,10 @@ export default function App() {
   }, [loadAllProfiles]);
 
   const handleCreateProfile = useCallback(async (newProfile: UserProfile) => {
-    const updated = { ...newProfile, isLoggedIn: true, isGuestMode: false };
+    const updated = applyLivingLocation(
+      { ...newProfile, isLoggedIn: true, isGuestMode: false },
+      currentLocationRef.current
+    );
     setIsGuestMode(false);
     writeStoredSignedInProfile(updated);
     setProfile(updated);
@@ -280,17 +338,19 @@ export default function App() {
       }
       setIsGuestMode(true);
       clearStoredSignedInProfile();
-      setProfile({
-        ...DEFAULT_PROFILE,
-        id: 'guest_devotee',
-        name: 'Guest Devotee',
-        isLoggedIn: false,
-        isGuestMode: true,
-        language: profile.language,
-        location: profile.location,
-        latitude: profile.latitude,
-        longitude: profile.longitude,
-      });
+      setProfile(
+        applyLivingLocation(
+          {
+            ...DEFAULT_PROFILE,
+            id: 'guest_devotee',
+            name: 'Guest Devotee',
+            isLoggedIn: false,
+            isGuestMode: true,
+            language: profile.language,
+          },
+          currentLocationRef.current
+        )
+      );
       await loadAllProfiles();
       roomDb.notifyListeners();
     } catch (err) {
@@ -380,7 +440,8 @@ export default function App() {
         mergedBase.birthDate.trim() &&
         mergedBase.birthTime &&
         mergedBase.birthTime.trim() &&
-        (mergedBase.birthPlace || mergedBase.location) &&
+        mergedBase.birthPlace &&
+        mergedBase.birthPlace.trim() &&
         mergedBase.isOnboarded
     );
 
@@ -396,9 +457,10 @@ export default function App() {
         const janma = calculateJanmaAstrologyFromBirthDetails({
           dob: mergedBase.birthDate!,
           tob: mergedBase.birthTime,
-          pobName: mergedBase.birthPlace || mergedBase.location,
-          lat: mergedBase.latitude,
-          lng: mergedBase.longitude,
+          pobName: mergedBase.birthPlace,
+          lat: mergedBase.birthLat,
+          lng: mergedBase.birthLng,
+          tzOffsetHours: mergedBase.birthTzOffset,
         });
         if (janma) {
           computedRashi = janma.rashi;
@@ -408,23 +470,26 @@ export default function App() {
         }
       }
 
-      const fullProfile: UserProfile = {
-        ...DEFAULT_PROFILE,
-        ...mergedBase,
-        id: payload.uid || mergedBase.id || `profile_gmail_${Date.now()}`,
-        name: payload.name || mergedBase.name || 'Devotee',
-        email: email || mergedBase.email,
-        gmail: email || mergedBase.gmail,
-        avatarUrl: payload.avatarUrl || mergedBase.avatarUrl,
-        googleConnected: true,
-        isLoggedIn: true,
-        isGuestMode: false,
-        isOnboarded: true,
-        rashi: computedRashi,
-        nakshatra: computedNakshatra,
-        pada: computedPada,
-        rulingPlanet: computedRulingPlanet,
-      };
+      const fullProfile: UserProfile = applyLivingLocation(
+        {
+          ...DEFAULT_PROFILE,
+          ...mergedBase,
+          id: payload.uid || mergedBase.id || `profile_gmail_${Date.now()}`,
+          name: payload.name || mergedBase.name || 'Devotee',
+          email: email || mergedBase.email,
+          gmail: email || mergedBase.gmail,
+          avatarUrl: payload.avatarUrl || mergedBase.avatarUrl,
+          googleConnected: true,
+          isLoggedIn: true,
+          isGuestMode: false,
+          isOnboarded: true,
+          rashi: computedRashi,
+          nakshatra: computedNakshatra,
+          pada: computedPada,
+          rulingPlanet: computedRulingPlanet,
+        },
+        currentLocationRef.current
+      );
 
       setProfile(fullProfile);
       writeStoredSignedInProfile(fullProfile);
@@ -439,29 +504,32 @@ export default function App() {
       setIsOnboardingOpen(false);
     } else {
       // Signed-in user does not yet have saved birth details -> open UserRoleSetupModal
-      const partialProfile: UserProfile = {
-        ...DEFAULT_PROFILE,
-        ...(mergedBase || {}),
-        id: payload.uid || mergedBase.id || `profile_gmail_${Date.now()}`,
-        name: payload.name || mergedBase.name || 'Devotee',
-        email: email || mergedBase.email,
-        gmail: email || mergedBase.gmail,
-        avatarUrl: payload.avatarUrl || mergedBase.avatarUrl,
-        googleConnected: true,
-        isLoggedIn: true,
-        isGuestMode: false,
-        isOnboarded: false,
-        birthDate: mergedBase.birthDate || '',
-        birthTime: mergedBase.birthTime || '',
-        birthPlace: mergedBase.birthPlace || '',
-        rashi: mergedBase.birthDate ? mergedBase.rashi : undefined,
-        nakshatra: mergedBase.birthDate ? mergedBase.nakshatra : undefined,
-        pada: mergedBase.birthDate ? mergedBase.pada : undefined,
-        language: profileRef.current.language,
-        location: mergedBase.location || profileRef.current.location,
-        latitude: mergedBase.latitude ?? profileRef.current.latitude,
-        longitude: mergedBase.longitude ?? profileRef.current.longitude,
-      };
+      const partialProfile: UserProfile = applyLivingLocation(
+        {
+          ...DEFAULT_PROFILE,
+          ...(mergedBase || {}),
+          id: payload.uid || mergedBase.id || `profile_gmail_${Date.now()}`,
+          name: payload.name || mergedBase.name || 'Devotee',
+          email: email || mergedBase.email,
+          gmail: email || mergedBase.gmail,
+          avatarUrl: payload.avatarUrl || mergedBase.avatarUrl,
+          googleConnected: true,
+          isLoggedIn: true,
+          isGuestMode: false,
+          isOnboarded: false,
+          birthDate: mergedBase.birthDate || '',
+          birthTime: mergedBase.birthTime || '',
+          birthPlace: mergedBase.birthPlace || '',
+          birthLat: mergedBase.birthLat,
+          birthLng: mergedBase.birthLng,
+          birthTzOffset: mergedBase.birthTzOffset,
+          rashi: mergedBase.birthDate ? mergedBase.rashi : undefined,
+          nakshatra: mergedBase.birthDate ? mergedBase.nakshatra : undefined,
+          pada: mergedBase.birthDate ? mergedBase.pada : undefined,
+          language: profileRef.current.language,
+        },
+        currentLocationRef.current
+      );
 
       setProfile(partialProfile);
       writeStoredSignedInProfile(partialProfile);
@@ -822,17 +890,18 @@ export default function App() {
   }, [handleGoogleAuthSuccess, isOAuthPopupWindow]);
 
   const saveProfileToRoom = useCallback(async (updated: UserProfile) => {
-    const isStayingGuest = Boolean(updated.isGuestMode || updated.isLoggedIn === false);
+    const withLiving = applyLivingLocation(updated, currentLocationRef.current);
+    const isStayingGuest = Boolean(withLiving.isGuestMode || withLiving.isLoggedIn === false);
     if (isStayingGuest) {
-      setProfile(updated);
+      setProfile(withLiving);
       return;
     }
 
     const saved: UserProfile = {
-      ...updated,
+      ...withLiving,
       isGuestMode: false,
       isLoggedIn: true,
-      isOnboarded: Boolean(updated.isOnboarded || updated.birthDate),
+      isOnboarded: Boolean(withLiving.isOnboarded || withLiving.birthDate),
     };
     setIsGuestMode(false);
     writeStoredSignedInProfile(saved);
@@ -850,6 +919,39 @@ export default function App() {
       console.error('Failed to save profile to Room DB / Firestore:', err);
     }
   }, [loadAllProfiles]);
+
+  // First-load GPS detection for Current Living Location when user has no stored living city yet
+  useEffect(() => {
+    if (typeof window === 'undefined' || isOAuthPopupWindow) return;
+    if (readStoredLivingLocation()) return;
+
+    let cancelled = false;
+    detectUserGPSLocation()
+      .then((gps) => {
+        if (cancelled) return;
+        const nextLoc: LivingLocation = {
+          location: gps.location,
+          state: gps.state,
+          district: gps.district,
+          country: gps.country,
+          latitude: gps.latitude,
+          longitude: gps.longitude,
+          tzOffsetHours: gps.tzOffsetHours,
+          source: 'gps',
+        };
+        saveStoredLivingLocation(nextLoc);
+        currentLocationRef.current = nextLoc;
+        setCurrentLocation(nextLoc);
+        setProfile((prev) => applyLivingLocation(prev, nextLoc));
+      })
+      .catch(() => {
+        // User denied permission or geolocation unavailable — keep default living city cleanly
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOAuthPopupWindow]);
 
   // Universally apply elder-mode and dark-mode across the document
   useEffect(() => {
@@ -955,15 +1057,20 @@ export default function App() {
     longitude: number;
     tzOffsetHours: number;
   }) => {
-    saveProfileToRoom({
-      ...profile,
+    const nextLiving: LivingLocation = {
       location: loc.location,
-      country: loc.country,
       state: loc.state,
       district: loc.district,
+      country: loc.country,
       latitude: loc.latitude,
       longitude: loc.longitude,
-    });
+      tzOffsetHours: loc.tzOffsetHours,
+      source: 'manual',
+    };
+    saveStoredLivingLocation(nextLiving);
+    currentLocationRef.current = nextLiving;
+    setCurrentLocation(nextLiving);
+    saveProfileToRoom(applyLivingLocation(profile, nextLiving));
   };
 
   // Automated GPS detection handler
@@ -1008,14 +1115,14 @@ export default function App() {
       const monthDays: PanchangaDay[] = [];
       for (let i = 1; i <= totalDays; i++) {
         const d = new Date(year, month, i);
-        monthDays.push(generateDailyPanchanga(d, profile.location, profile.latitude, profile.longitude));
+        monthDays.push(generateDailyPanchangaForLivingLocation(d, currentLocation));
       }
 
       const roomDb = AppRoomDatabase.getInstance();
       const reminderEntities = await roomDb.eventReminderDao.getAll();
       const reminders = reminderEntities.map((e) => roomDb.eventReminderDao.toDomain(e));
 
-      exportMonthlyPanchangToPDF(monthDays, year, month, profile, reminders);
+      exportMonthlyPanchangToPDF(monthDays, year, month, livingProfile, reminders);
     } catch (err) {
       console.error('PDF export failed:', err);
     }
@@ -1138,7 +1245,7 @@ export default function App() {
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        profile={profile}
+        profile={livingProfile}
         allProfiles={allProfiles}
         onSelectProfile={handleSelectProfile}
         onOpenAuthModal={handleOpenAuthModal}
@@ -1201,7 +1308,7 @@ export default function App() {
                         Sacred Festival Alert ({activeFestivalAlerts.length})
                       </span>
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white/10 text-amber-200 border border-white/15">
-                        {getRegionalTradition(profile.location, profile.state, profile.district).badgeLabel}
+                        {getRegionalTradition(currentLocation.location, currentLocation.state, currentLocation.district).badgeLabel}
                       </span>
                       <h3 className="text-sm font-serif font-bold text-white">
                         {activeFestivalAlerts[0].title}
@@ -1257,8 +1364,8 @@ export default function App() {
         {activeTab === 'calendar' && (
           <PanchangCalendar
             onSelectDate={(day) => setSelectedDay(day)}
-            userRole={profile.role}
-            profile={profile}
+            userRole={livingProfile.role}
+            profile={livingProfile}
             onOpenJournal={(dateStr, nakshatra, tithi) => {
               setJournalPrefill({ date: dateStr, nakshatra, tithi });
               setActiveTab('journal');
@@ -1280,11 +1387,11 @@ export default function App() {
         {/* Dedicated Shubha Muhurta Finder for Marriage, House Warming, Vehicle, etc. */}
         {activeTab === 'muhurta' && (
           <ShubhaMuhurtaFinder
-            userProfile={profile}
-            language={profile.language}
+            userProfile={livingProfile}
+            language={livingProfile.language}
             onSelectDate={(dateStr) => {
               const d = new Date(dateStr);
-              const dayPanchang = generateDailyPanchanga(d, profile.location, profile.latitude, profile.longitude);
+              const dayPanchang = generateDailyPanchangaForLivingLocation(d, currentLocation);
               setSelectedDay(dayPanchang);
             }}
             onAddReminder={handleAddReminderFromMuhurta}
@@ -1293,11 +1400,11 @@ export default function App() {
 
         {activeTab === 'reminders' && (
           <EventsManager
-            userRole={profile.role}
-            language={profile.language}
-            location={profile.location}
-            state={profile.state}
-            district={profile.district}
+            userRole={livingProfile.role}
+            language={livingProfile.language}
+            location={currentLocation.location}
+            state={currentLocation.state}
+            district={currentLocation.district}
             prefillDate={reminderPrefill?.date}
             prefillTithi={reminderPrefill?.tithi}
             onClearPrefill={() => setReminderPrefill(null)}
@@ -1336,8 +1443,8 @@ export default function App() {
         <DailyPanchangaModal
           day={selectedDay}
           onClose={() => setSelectedDay(null)}
-          userRole={profile.role}
-          profile={profile}
+          userRole={livingProfile.role}
+          profile={livingProfile}
           onAddReminder={handleAddReminderFromModal}
           onOpenJournal={handleOpenJournalFromModal}
           onOpenAdvisor={handleOpenAdvisorFromModal}
@@ -1355,20 +1462,22 @@ export default function App() {
           setIsSettingsOpen(false);
           setIsOnboardingOpen(false);
         }}
-        currentProfile={profile}
+        currentProfile={livingProfile}
         onSaveProfile={saveProfileToRoom}
         onContinueAsGuest={handleContinueAsGuest}
         isOnboarding={isOnboardingOpen}
         isEditing={isSettingsOpen && !isOnboardingOpen}
       />
 
-      {/* Popup 3: Location Selector Modal (India States, Districts, Towns, Worldwide, Custom & GPS) */}
+      {/* Popup 3: Location Selector Modal (Current Living Location: India States, Districts, Worldwide & GPS) */}
       <LocationSelectorModal
         isOpen={isLocationPickerOpen}
         onClose={() => setIsLocationPickerOpen(false)}
-        currentLocation={profile.location}
-        currentCountry={profile.country || 'India'}
-        language={profile.language}
+        currentLocation={currentLocation.location}
+        currentCountry={currentLocation.country || 'India'}
+        currentLat={currentLocation.latitude}
+        currentLng={currentLocation.longitude}
+        language={livingProfile.language}
         onSelectLocation={handleSelectLocation}
       />
 
@@ -1377,8 +1486,8 @@ export default function App() {
         <MuhurtaAdvisorModal
           day={advisorDay}
           onClose={() => setIsAdvisorOpen(false)}
-          userRole={profile.role}
-          profile={profile}
+          userRole={livingProfile.role}
+          profile={livingProfile}
         />
       )}
 
@@ -1386,17 +1495,17 @@ export default function App() {
       <AIAssistantModal
         isOpen={isAIAssistantOpen}
         onClose={() => setIsAIAssistantOpen(false)}
-        profile={profile}
+        profile={livingProfile}
         todayPanchang={todayPanchang}
-        language={profile.language}
+        language={livingProfile.language}
       />
 
       {/* Popup 6: Neighboring Temples & Upcoming Sacred Festivals Modal */}
       <NeighboringTemplesModal
         isOpen={isTemplesOpen}
         onClose={() => setIsTemplesOpen(false)}
-        profile={profile}
-        language={profile.language}
+        profile={livingProfile}
+        language={livingProfile.language}
         onAddEventToReminders={handleAddTempleEventToReminders}
       />
 

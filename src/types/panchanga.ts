@@ -70,9 +70,13 @@ export interface UserProfile {
   location: string;
   latitude: number;
   longitude: number;
+  tzOffsetHours?: number;
   birthDate?: string;
   birthTime?: string;
   birthPlace?: string;
+  birthLat?: number;
+  birthLng?: number;
+  birthTzOffset?: number;
   rashi?: string;
   nakshatra?: string;
   pada?: number;

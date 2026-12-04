@@ -1477,6 +1477,30 @@ export const VEDIC_RASHIS_ENGLISH_LIST = [
   'Meena (Pisces)',
 ];
 
+export interface LivingLocationInput {
+  location: string;
+  latitude: number;
+  longitude: number;
+  tzOffsetHours?: number;
+}
+
+/**
+ * Generates Today's / Calendar Panchanga anchored strictly to the user's current living location
+ * (never their place of birth).
+ */
+export function generateDailyPanchangaForLivingLocation(
+  date: Date,
+  living: LivingLocationInput
+): PanchangaDay {
+  return generateDailyPanchanga(
+    date,
+    living.location,
+    living.latitude,
+    living.longitude,
+    living.tzOffsetHours
+  );
+}
+
 // Generate an authentic, context-aware Panchanga record for any given date & location coordinates
 export function generateDailyPanchanga(
   date: Date,

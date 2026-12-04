@@ -6,6 +6,58 @@
 
 import { POPULAR_INDIA_LOCATIONS, WORLDWIDE_LOCATIONS, LocationItem } from './indiaLocations';
 
+export const LIVING_LOCATION_STORAGE_KEY = 'jyotirveda_living_location';
+
+export interface LivingLocation {
+  location: string;
+  state?: string;
+  district?: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  tzOffsetHours: number;
+  source?: 'gps' | 'manual' | 'default';
+}
+
+export function readStoredLivingLocation(): LivingLocation | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(LIVING_LOCATION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LivingLocation>;
+    if (
+      !parsed ||
+      typeof parsed.location !== 'string' ||
+      !parsed.location.trim() ||
+      typeof parsed.latitude !== 'number' ||
+      typeof parsed.longitude !== 'number'
+    ) {
+      return null;
+    }
+    return {
+      location: parsed.location.trim(),
+      state: parsed.state,
+      district: parsed.district,
+      country: parsed.country || 'India',
+      latitude: parsed.latitude,
+      longitude: parsed.longitude,
+      tzOffsetHours: typeof parsed.tzOffsetHours === 'number' ? parsed.tzOffsetHours : 5.5,
+      source: parsed.source || 'manual',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredLivingLocation(loc: LivingLocation): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(LIVING_LOCATION_STORAGE_KEY, JSON.stringify(loc));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
 export interface GPSLocationResult {
   latitude: number;
   longitude: number;
@@ -71,7 +123,7 @@ export function detectUserGPSLocation(): Promise<GPSLocationResult> {
     };
 
     navigator.geolocation.getCurrentPosition(
-      (position) => {
+      async (position) => {
         const lat = Number(position.coords.latitude.toFixed(4));
         const lng = Number(position.coords.longitude.toFixed(4));
         const { item: nearest, distanceKm } = findNearestLocation(lat, lng);
@@ -85,15 +137,61 @@ export function detectUserGPSLocation(): Promise<GPSLocationResult> {
           tzOffset = -(new Date().getTimezoneOffset() / 60);
         }
 
-        const locationName = `${nearest.name}${nearest.state ? `, ${nearest.state}` : ''}`;
+        let locationName = `${nearest.name}${nearest.state ? `, ${nearest.state}` : ''}`;
+        let district = nearest.district;
+        let state = nearest.state;
+        let country = nearest.country;
+
+        // Best-effort online reverse geocoding to refine town/city name when online
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          try {
+            const ctrl = new AbortController();
+            const timer = window.setTimeout(() => ctrl.abort(), 2200);
+            const revRes = await fetch(
+              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+                String(lat)
+              )}&lon=${encodeURIComponent(String(lng))}&zoom=10`,
+              {
+                signal: ctrl.signal,
+                headers: { Accept: 'application/json' },
+              }
+            );
+            window.clearTimeout(timer);
+            if (revRes.ok) {
+              const rev = (await revRes.json()) as {
+                address?: {
+                  city?: string;
+                  town?: string;
+                  village?: string;
+                  county?: string;
+                  state_district?: string;
+                  state?: string;
+                  country?: string;
+                };
+              };
+              const addr = rev?.address;
+              if (addr) {
+                const cityOrTown = addr.city || addr.town || addr.village || addr.state_district;
+                if (cityOrTown) {
+                  state = addr.state || state;
+                  district = addr.state_district || addr.county || district;
+                  country = addr.country || country;
+                  locationName = state ? `${cityOrTown}, ${state}` : cityOrTown;
+                }
+              }
+            }
+          } catch {
+            // Silently keep nearest matched city on offline / timeout
+          }
+        }
 
         resolve({
           latitude: lat,
           longitude: lng,
           location: locationName,
-          district: nearest.district,
-          state: nearest.state,
-          country: nearest.country,
+          district,
+          state,
+          country,
           tzOffsetHours: tzOffset,
           distanceKm,
           isAccurateGPS: true,

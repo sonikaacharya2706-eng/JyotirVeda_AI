@@ -209,10 +209,10 @@ export const LocationSelectorModal: React.FC<LocationSelectorModalProps> = ({
             </div>
             <div>
               <h2 className="font-serif text-lg font-bold">
-                {t('selectLocationTitle')}
+                Current Living Location
               </h2>
               <p className="text-[11px] text-amber-100/90">
-                {t('selectLocationSubtitle')}
+                Drives daily Panchang sunrise/sunset, Rahu Kalam, Regional Vrats &amp; Neighboring Temples
               </p>
             </div>
           </div>

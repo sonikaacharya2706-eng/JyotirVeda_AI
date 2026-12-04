@@ -49,9 +49,9 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
       location: 'Bengaluru Urban, Karnataka',
       latitude: 12.9716,
       longitude: 77.5946,
-      birthDate: '1995-05-15',
-      birthTime: '06:30',
-      birthPlace: 'Bengaluru Urban, Karnataka',
+      birthDate: '',
+      birthTime: '',
+      birthPlace: '',
       language: 'en',
       isOnboarded: false,
       createdAt: new Date().toISOString(),
@@ -67,14 +67,22 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
 
   const liveJanmaPreview = useMemo(() => {
     const dob = profile.birthDate || '1995-05-15';
-    const pob = profile.birthPlace || profile.location || 'Bengaluru Urban, Karnataka';
-    const coords = lookupLocationCoordinates(pob);
+    const pob = profile.birthPlace || '';
+    const coords = pob
+      ? lookupLocationCoordinates(pob)
+      : {
+          lat: profile.birthLat ?? 12.9716,
+          lng: profile.birthLng ?? 77.5946,
+          tzOffsetHours: profile.birthTzOffset ?? 5.5,
+          locationName: '',
+        };
     const janma = calculateJanmaAstrologyFromBirthDetails({
       dob,
       tob: profile.birthTime,
-      pobName: pob,
+      pobName: pob || undefined,
       lat: coords.lat,
       lng: coords.lng,
+      tzOffsetHours: coords.tzOffsetHours,
     });
     return {
       rashi: janma?.rashi || profile.rashi || 'Vrishabha (Taurus)',
@@ -84,7 +92,7 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
       resolvedTime: janma?.resolvedBirthTime || profile.birthTime || '06:00',
       coords,
     };
-  }, [profile.birthDate, profile.birthTime, profile.birthPlace, profile.location, profile.rashi, profile.nakshatra, profile.pada, profile.rulingPlanet]);
+  }, [profile.birthDate, profile.birthTime, profile.birthPlace, profile.birthLat, profile.birthLng, profile.birthTzOffset, profile.rashi, profile.nakshatra, profile.pada, profile.rulingPlanet]);
 
   if (!isOpen) return null;
 
@@ -95,7 +103,7 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
     setIsSubmitting(true);
 
     const birthDate = profile.birthDate || '1995-05-15';
-    const birthPlace = (profile.birthPlace || profile.location || 'Bengaluru Urban, Karnataka').trim();
+    const birthPlace = (profile.birthPlace || '').trim() || 'Bengaluru Urban, Karnataka';
     const coords = lookupLocationCoordinates(birthPlace);
     const resolvedTime = liveJanmaPreview.resolvedTime;
 
@@ -111,6 +119,9 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
         body: JSON.stringify({
           birthDate,
           birthTime: resolvedTime,
+          birthPlace,
+          latitude: coords.lat,
+          longitude: coords.lng,
           tzOffsetHours: coords.tzOffsetHours,
         }),
       });
@@ -124,14 +135,15 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
       // Fallback to local calculation already in liveJanmaPreview
     }
 
+    // Store Place of Birth separately so saving it NEVER overwrites active living location
     onSaveProfile({
       ...profile,
       birthDate,
       birthTime: resolvedTime,
       birthPlace,
-      location: coords.locationName || birthPlace,
-      latitude: coords.lat,
-      longitude: coords.lng,
+      birthLat: coords.lat,
+      birthLng: coords.lng,
+      birthTzOffset: coords.tzOffsetHours,
       rashi,
       nakshatra,
       pada,
@@ -213,10 +225,13 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
               <span>{t('placeOfBirth')} *</span>
             </label>
             <IndianLocationAutocomplete
-              value={profile.birthPlace || profile.location || ''}
+              value={profile.birthPlace || ''}
               onChange={(val) => setProfile((prev) => ({ ...prev, birthPlace: val }))}
               language={profile.language}
             />
+            <p className="mt-1.5 text-[11px] text-stone-500 leading-snug">
+              Used solely to compute your Janma Rashi &amp; Nakshatra—your daily Panchang uses your current living location.
+            </p>
           </div>
 
           {/* Computed Janma Rashi, Nakshatra & Pada Preview */}
