@@ -5,6 +5,8 @@
  * sentence-chunked parallel streaming, and natural SpeechSynthesis fallback.
  */
 
+import { getClientTimeContext } from './timeOfDayGreeting';
+
 export const VOICE_SAMPLE_ASSETS: Record<'sa' | 'ml' | 'kn' | 'te' | 'hi' | 'ta' | 'en', string> = {
   sa: '/assets/voice-samples/sent_10_87b7c87d.wav',
   ml: '/assets/voice-samples/mlf_01130_00265871390_e5ba1e1d.wav',
@@ -459,12 +461,15 @@ class AudioNarrationService {
       if (persisted) return persisted;
 
       try {
+        const { timeOfDay, localTimeStr } = getClientTimeContext();
         const res = await fetch('/api/gemini/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: chunk,
             language: shortLang,
+            timeOfDay,
+            localTimeStr,
           }),
           signal: controller.signal,
         });
@@ -767,10 +772,11 @@ class AudioNarrationService {
         await ctx.resume();
       }
 
+      const { timeOfDay, localTimeStr } = getClientTimeContext();
       const res = await fetch('/api/gemini/tts-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, language: shortLang }),
+        body: JSON.stringify({ text, language: shortLang, timeOfDay, localTimeStr }),
         signal: controller.signal,
       });
 

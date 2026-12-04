@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { PanchangaDay, UserRole, UserProfile, EventReminder } from '../types/panchanga';
 import { exportMonthlyPanchangToPDF } from '../utils/pdfExport';
+import { getClientTimeContext } from '../utils/timeOfDayGreeting';
 import { AppRoomDatabase } from '../db/room/AppDatabase';
 import {
   isPushAlertsEnabled,
@@ -280,6 +281,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
 
     // Optionally enrich the written Sankalpa/Puja transcript card in the background without blocking audio
     if (!audioScript) {
+      const { timeOfDay, localTimeStr } = getClientTimeContext();
       fetch('/api/gemini/audio-bulletin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -287,6 +289,8 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
           panchangData: enrichedDay,
           role: profile.occupation || userRole,
           language: lang,
+          timeOfDay,
+          localTimeStr,
         }),
       })
         .then((res) =>

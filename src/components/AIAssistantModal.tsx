@@ -26,6 +26,7 @@ import {
   buildTranscriptionPrompt,
 } from '../utils/aiVoicePersona';
 import { generateDailyPanchanga } from '../utils/panchangaEngine';
+import { getClientTimeContext, getLocalizedTimeOfDayGreeting } from '../utils/timeOfDayGreeting';
 
 interface AIAssistantModalProps {
   isOpen: boolean;
@@ -273,6 +274,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       const birthStar = profile.nakshatra || 'Rohini';
       const birthRashi = profile.rashi || '';
       const ql = q.toLowerCase();
+      const timeCtx = getClientTimeContext();
+      const offlineGreeting = getLocalizedTimeOfDayGreeting(language);
 
       if (/tara|bala|star|ನಕ್ಷತ್ರ|नक्षत्र|நட்சத்திர|తారా/.test(ql)) {
         const answerEn = `Computed locally for your birth star ${birthStar}${birthRashi ? ` (${birthRashi})` : ''}: Today features ${tithiLabel} with ${nakLabel} nakshatra and ${yogaLabel} yoga at ${profile.location || 'your location'}. Best auspicious window is Abhijit Muhurta (${abhijit}); avoid Rahu Kalam (${rahu}).`;
@@ -291,8 +294,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           ],
           voiceNarrationScript:
             language === 'kn'
-              ? `ಹರಿಃ ಓಂ. ಇಂದು ${nakLabel} ನಕ್ಷತ್ರ ಮತ್ತು ${tithiLabel}. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`
-              : `Hari Om. Computed offline for ${birthStar}: Today is ${tithiLabel} with ${nakLabel} nakshatra. Abhijit Muhurta is ${abhijit}.`,
+              ? `${offlineGreeting}. ಹರಿಃ ಓಂ. ಇಂದು ${nakLabel} ನಕ್ಷತ್ರ ಮತ್ತು ${tithiLabel}. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`
+              : `${offlineGreeting}. Computed offline for ${birthStar}: Today is ${tithiLabel} with ${nakLabel} nakshatra. Abhijit Muhurta is ${abhijit}.`,
           suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
         };
       }
@@ -310,7 +313,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
             `Rahu Kalam Avoidance: ${rahu}`,
             `Disha Shoola: ${p?.dishaShoola || 'Check local directional rule'}`,
           ],
-          voiceNarrationScript: `Hari Om. Today has ${tithiLabel} and ${nakLabel} nakshatra. The primary auspicious timing is ${abhijit}, while Rahu Kalam is ${rahu}.`,
+          voiceNarrationScript: `${offlineGreeting}. Today has ${tithiLabel} and ${nakLabel} nakshatra. The primary auspicious timing is ${abhijit}, while Rahu Kalam is ${rahu}.`,
           suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
         };
       }
@@ -326,7 +329,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
             `ರಾಹುಕಾಲ ತಪ್ಪಿಸಿ: ${rahu}`,
             'ಕುಲದೇವರಿಗೆ ಭಕ್ತಿಯಿಂದ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ',
           ],
-          voiceNarrationScript: `ಹರಿಃ ಓಂ. ಇಂದು ${tithiLabel} ಮತ್ತು ${nakLabel} ನಕ್ಷತ್ರ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`,
+          voiceNarrationScript: `${offlineGreeting}. ಇಂದು ${tithiLabel} ಮತ್ತು ${nakLabel} ನಕ್ಷತ್ರ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`,
           suggestedQuestions: ['ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?'],
         };
       }
@@ -341,9 +344,11 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           `Avoid New Starts: Rahu Kalam (${rahu})`,
           p?.specialEvents?.[0]
             ? `Today's Observance: ${p.specialEvents[0].title}`
-            : 'Offer morning prayers and light a ghee lamp',
+            : timeCtx.timeOfDay === 'night'
+              ? 'Take a quiet moment for evening/night gratitude prayers'
+              : 'Offer prayers and light a ghee lamp calmly',
         ],
-        voiceNarrationScript: `Hari Om. Today is ${tithiLabel} with ${nakLabel} nakshatra. Abhijit Muhurta is ${abhijit} and Rahu Kalam is ${rahu}.`,
+        voiceNarrationScript: `${offlineGreeting}. Today is ${tithiLabel} with ${nakLabel} nakshatra. Abhijit Muhurta is ${abhijit} and Rahu Kalam is ${rahu}.`,
         suggestedQuestions: ['What is my Tara Bala today?'],
       };
     };
@@ -408,6 +413,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       const roomDb = AppRoomDatabase.getInstance();
       const learnedSummary = await roomDb.userOpinionDao.getLearnedPreferenceSummary();
 
+      const { timeOfDay, localTimeStr } = getClientTimeContext();
       const res = await fetch('/api/gemini/agentic-rag-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -418,6 +424,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           udupiExtras,
           userLearnedPreferences: learnedSummary,
           language,
+          timeOfDay,
+          localTimeStr,
           systemInstruction,
         }),
       });

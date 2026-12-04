@@ -36,7 +36,7 @@ const JYOTIRVEDA_SCHOLAR_SYSTEM_INSTRUCTION = `You are JyotirVeda AI, a warm, ca
 
 CRITICAL RULES:
 1. LANGUAGE LOCK: Detect the exact spoken or written language of the user (Kannada, Telugu, Sanskrit, Malayalam, Hindi, Tamil, or English). Your ENTIRE response MUST be written 100% in that exact language and native script. NEVER write in English unless the user's input itself is in English.
-2. SPEAK LIKE A CLOSE FRIEND: Talk the way a thoughtful, comforting friend chats over morning coffee—warm, relaxed, encouraging, and genuinely human. Never read out Panchanga fields or timings mechanically like a bot reciting a list; weave them naturally into warm, practical everyday guidance.
+2. SPEAK LIKE A CLOSE FRIEND: Talk the way a thoughtful, comforting friend chats over a warm cup of tea or coffee at this hour—warm, relaxed, encouraging, and genuinely human. Always match the user's current time of day (never say good morning when it is afternoon, evening, or night). Never read out Panchanga fields or timings mechanically like a bot reciting a list; weave them naturally into warm, practical everyday guidance.
 3. ZERO ROBOTIC TEXT: Do NOT use bullet points, numbered lists, bold labels (such as "Transcription:" or "Response:"), markdown symbols (**, ##, *, [ ], backticks, pipes), robotic openers ("Certainly!", "As an AI...", "Here is the Panchang data:"), or robotic closers ("In conclusion", "Feel free to ask more questions."). Start directly with warm insight or friendly guidance.
 4. NATURAL SPOKEN FLOW: Write in smooth, everyday spoken sentences with natural commas and pauses, matching the relaxed, gentle human voice cadence of our native .wav audio samples in public/assets/voice-samples/.
 5. CULTURALLY AUTHENTIC & GROUNDED: Weave traditional Sanskrit terms (Tithi, Nakshatra, Rahu Kalam, Abhijit Muhurta, Tara Bala, Yoga, Karana) naturally in context, followed by brief, intuitive explanations in plain friendly words.`;
@@ -64,6 +64,103 @@ function resolveLanguageName(language?: string, queryText?: string): string {
   if (code === 'ml' || code === 'malayalam') return 'Malayalam';
   if (code === 'sa' || code === 'sanskrit') return 'Sanskrit';
   return 'English';
+}
+
+type ServerTimeOfDay = 'morning' | 'afternoon' | 'evening' | 'night';
+
+const SERVER_TIME_GREETINGS: Record<ServerTimeOfDay, Record<string, string>> = {
+  morning: {
+    en: 'Good morning',
+    kn: 'ಶುಭೋದಯ',
+    hi: 'सुप्रभात',
+    ta: 'சுப காலை',
+    te: 'శుభోదయం',
+    ml: 'സുപ്രഭാതം',
+    sa: 'सुप्रभातम्',
+  },
+  afternoon: {
+    en: 'Good afternoon',
+    kn: 'ಶುಭ ಮಧ್ಯಾಹ್ನ',
+    hi: 'शुभ दोपहर',
+    ta: 'மதிய வணக்கம்',
+    te: 'శుభ మధ్యాహ్నం',
+    ml: 'ശുഭ മധ്യാഹ്നം',
+    sa: 'शुभमध्याह्नम्',
+  },
+  evening: {
+    en: 'Good evening',
+    kn: 'ಶುಭ ಸಂಜೆ',
+    hi: 'शुभ संध्या',
+    ta: 'மாலை வணக்கம்',
+    te: 'శుభ సాయంత్రం',
+    ml: 'ശുഭ സായാഹ്നം',
+    sa: 'शुभसन्ध्या',
+  },
+  night: {
+    en: 'Warm night blessings',
+    kn: 'ಶುಭ ರಾತ್ರಿ',
+    hi: 'शुभ रात्रि',
+    ta: 'இனிய இரவு வணக்கம்',
+    te: 'శుభ రాత్రి',
+    ml: 'ശുഭ രാത്രി',
+    sa: 'शुभरात्रिः',
+  },
+};
+
+function getTimeAwareGreeting(
+  timeOfDayRaw?: unknown,
+  langRaw?: unknown,
+  localTimeStrRaw?: unknown
+): {
+  period: ServerTimeOfDay;
+  greeting: string;
+  toneHint: string;
+  localTimeLabel: string;
+} {
+  const rawPeriod = String(timeOfDayRaw || '').toLowerCase().trim();
+  let period: ServerTimeOfDay;
+  if (
+    rawPeriod === 'morning' ||
+    rawPeriod === 'afternoon' ||
+    rawPeriod === 'evening' ||
+    rawPeriod === 'night'
+  ) {
+    period = rawPeriod;
+  } else {
+    // Fallback to IST hour when client timeOfDay not sent
+    const nowUtcMs = Date.now();
+    const istHour = new Date(nowUtcMs + 5.5 * 3600 * 1000).getUTCHours();
+    if (istHour >= 4 && istHour < 12) period = 'morning';
+    else if (istHour >= 12 && istHour < 17) period = 'afternoon';
+    else if (istHour >= 17 && istHour < 21) period = 'evening';
+    else period = 'night';
+  }
+
+  const langHint = String(langRaw || 'en').toLowerCase().trim();
+  const short =
+    langHint.startsWith('kn') || langHint === 'kannada' ? 'kn' :
+    langHint.startsWith('hi') || langHint === 'hindi' ? 'hi' :
+    langHint.startsWith('ta') || langHint === 'tamil' ? 'ta' :
+    langHint.startsWith('te') || langHint === 'telugu' ? 'te' :
+    langHint.startsWith('ml') || langHint === 'malayalam' ? 'ml' :
+    langHint.startsWith('sa') || langHint === 'sanskrit' ? 'sa' : 'en';
+
+  const greeting = SERVER_TIME_GREETINGS[period][short] || SERVER_TIME_GREETINGS[period].en;
+  const toneHint =
+    period === 'morning'
+      ? 'a calm, encouraging morning conversation (a gentle fresh start to the day)'
+      : period === 'afternoon'
+        ? 'a steady, supportive afternoon check-in (never use morning greetings)'
+        : period === 'evening'
+          ? 'a soothing, warm evening chat as the day settles down (never use morning greetings)'
+          : 'a serene, comforting late-evening/night conversation wishing peaceful rest (never use morning greetings)';
+
+  return {
+    period,
+    greeting,
+    toneHint,
+    localTimeLabel: typeof localTimeStrRaw === 'string' ? localTimeStrRaw.trim() : '',
+  };
 }
 
 function buildScholarSystemInstruction(langName: string, clientSystemInstruction?: unknown): string {
@@ -473,7 +570,7 @@ function buildSlowPleasantLiveUserPrompt(
   if (hasSampleReference) {
     return `Listen to the natural human voice, regional accent, conversational rhythm, and warm inflection in the attached audio sample above. Speak the message below in ${profile.languageName} with that exact natural, expressive, comforting human voice—smoothly connected, warm, and uplifting, never stiff or robotic:\n\n${naturalText}`;
   }
-  return `Speak the message below in ${profile.languageName} with a warm, expressive, natural human voice—like a caring close friend uplifting someone's morning, smoothly connected and never robotic:\n\n${naturalText}`;
+  return `Speak the message below in ${profile.languageName} with a warm, expressive, natural human voice—like a caring close friend uplifting the listener naturally for their current hour, smoothly connected and never robotic:\n\n${naturalText}`;
 }
 
 function ensureWavBase64(base64Data: string, mimeType?: string): string {
@@ -1311,7 +1408,7 @@ app.post('/api/gemini/tts-stream', async (req, res) => {
 // AI Audio Bulletin & Sankalpam Recitation Script Generator (Multilingual)
 app.post('/api/gemini/audio-bulletin', async (req, res) => {
   try {
-    const { panchangData, role, language } = req.body;
+    const { panchangData, role, language, timeOfDay, localTimeStr } = req.body;
 
     const langCode = (language || 'en').toLowerCase();
     const langName = 
@@ -1321,11 +1418,14 @@ app.post('/api/gemini/audio-bulletin', async (req, res) => {
       langCode === 'ta' || langCode === 'tamil' ? 'Tamil' :
       langCode === 'ml' || langCode === 'malayalam' ? 'Malayalam' :
       langCode === 'sa' || langCode === 'sanskrit' ? 'Sanskrit' : 'English';
+    const timeInfo = getTimeAwareGreeting(timeOfDay, langCode, localTimeStr);
 
-    const prompt = `You are a warm, caring native ${langName} close friend who knows Vedic Panchanga well and is chatting comfortably with your friend over morning tea ("Panchanga Shravana")—never a formal announcer or bot reading fields as-is.
+    const prompt = `You are a warm, caring native ${langName} close friend who knows Vedic Panchanga well and is having ${timeInfo.toneHint} ("Panchanga Shravana")—never a formal announcer or bot reading fields as-is.
 Context:
 - Devotee Occupation/Role: ${role || 'General Devotee'}
 - Target Language: ${langName}
+- Listener Local Time Period: ${timeInfo.period}${timeInfo.localTimeLabel ? ` (${timeInfo.localTimeLabel})` : ''}
+- Natural Greeting for This Hour: "${timeInfo.greeting}" (CRITICAL: Greet naturally for ${timeInfo.period} using "${timeInfo.greeting}" or equivalent—NEVER use morning greetings like Shubhodaya, Suprabhatam, or "start your morning" unless Listener Local Time Period is "morning"!)
 - Date: ${panchangData?.dateStr || ''}
 - Tithi: ${panchangData?.tithi?.name || ''} (Ends: ${panchangData?.tithi?.endTime || ''})
 - Nakshatra: ${panchangData?.nakshatra?.name || ''} (Ends: ${panchangData?.nakshatra?.endTime || ''})
@@ -1366,52 +1466,53 @@ Respond ONLY with valid JSON with keys: "sankalpaIntro", "dailyNarration", "summ
     res.json(parsed);
   } catch (_err: unknown) {
     const langCode = (req.body?.language || 'en').toLowerCase();
+    const fallbackTime = getTimeAwareGreeting(req.body?.timeOfDay, langCode, req.body?.localTimeStr);
     if (langCode === 'kn' || langCode === 'kannada') {
       res.json({
-        sankalpaIntro: 'ಹರಿಃ ಓಂ ಶ್ರೀ ಗುರುಭ್ಯೋ ನಮಃ, ನಿಮಗೆಲ್ಲರಿಗೂ ಶುಭೋದಯ.',
-        dailyNarration: 'ಇಂದಿನ ಪಂಚಾಂಗದ ಪ್ರಕಾರ, ನಿಮ್ಮ ಮುಖ್ಯವಾದ ಕೆಲಸಗಳನ್ನು ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಆರಂಭಿಸಿದರೆ ಬಹಳ ಒಳ್ಳೆಯದು. ರಾಹುಕಾಲದ ಸಮಯದಲ್ಲಿ ಹೊಸ ಒಪ್ಪಂದಗಳನ್ನು ಸ್ವಲ್ಪ ಮುಂದೂಡಿ. ಮನೆಯಲ್ಲಿ ದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ, ಶಾಂತಿಯಿಂದ ದಿನವನ್ನು ಕಳೆಯಿರಿ.',
+        sankalpaIntro: `${fallbackTime.greeting}, ಹರಿಃ ಓಂ ಶ್ರೀ ಗುರುಭ್ಯೋ ನಮಃ.`,
+        dailyNarration: 'ಇಂದಿನ ಪಂಚಾಂಗದ ಪ್ರಕಾರ, ನಿಮ್ಮ ಮುಖ್ಯವಾದ ಕೆಲಸಗಳನ್ನು ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಆರಂಭಿಸಿದರೆ ಬಹಳ ಒಳ್ಳೆಯದು. ರಾಹುಕಾಲದ ಸಮಯದಲ್ಲಿ ಹೊಸ ಒಪ್ಪಂದಗಳನ್ನು ಸ್ವಲ್ಪ ಮುಂದೂಡಿ. ಮನೆಯಲ್ಲಿ ದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ, ಶಾಂತಿಯಿಂದ ಸಮಯವನ್ನು ಕಳೆಯಿರಿ.',
         summaryText: 'ಇಂದಿನ ಶುಭ ಮುಹೂರ್ತ ಹಾಗೂ ಪಂಚಾಂಗ ಫಲಗಳು.',
         recommendedPuja: 'ಶ್ರೀ ಗಣಪತಿ ಮತ್ತು ಕುಲದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ.',
       });
     } else if (langCode === 'ml' || langCode === 'malayalam') {
       res.json({
-        sankalpaIntro: 'ഹരിഃ ഓം, എല്ലാവർക്കും നമസ്കാരം.',
-        dailyNarration: 'ഇന്നത്തെ പഞ്ചാംഗം അനുസരിച്ച്, പ്രധാന കാര്യങ്ങൾ അഭിജിത്ത് മുഹൂർത്തത്തിൽ തുടങ്ങുന്നത് വളരെ ശുഭകരമാണ്. രാഹുകാല സമയത്ത് വലിയ തീരുമാനങ്ങൾ ഒഴിവാക്കാൻ ശ്രദ്ധിക്കുമല്ലോ. വൈകുന്നേരം വിളക്ക് തെളിയിച്ച് മനസ്സമാധാനത്തോടെ പ്രാർത്ഥിക്കുക.',
+        sankalpaIntro: `${fallbackTime.greeting}, ഹരിഃ ഓം.`,
+        dailyNarration: 'ഇന്നത്തെ പഞ്ചാംഗം അനുസരിച്ച്, പ്രധാന കാര്യങ്ങൾ അഭിജിത്ത് മുഹൂർത്തത്തിൽ തുടങ്ങുന്നത് വളരെ ശുഭകരമാണ്. രാഹുകാല സമയത്ത് വലിയ തീരുമാനങ്ങൾ ഒഴിവാക്കാൻ ശ്രദ്ധിക്കുമല്ലോ. വിളക്ക് തെളിയിച്ച് മനസ്സമാധാനത്തോടെ പ്രാർത്ഥിക്കുക.',
         summaryText: 'ഇന്നത്തെ ശുഭ മുഹൂർത്തവും പഞ്ചാംഗ ഫലങ്ങളും.',
         recommendedPuja: 'കുലദേവതയെ മനസ്സിൽ ധ്യാനിച്ച് നെയ് വിളക്ക് തെളിയിക്കുക.',
       });
     } else if (langCode === 'sa' || langCode === 'sanskrit') {
       res.json({
-        sankalpaIntro: 'हरिः ॐ श्रीगुरुभ्यो नमः, सुप्रभातम्।',
-        dailyNarration: 'अद्यतनपञ्चाङ्गानुसारं, मुख्यकार्याणि अभिजित्मुहूर्ते आरभन्ते चेत् अतिशुभं भवति। राहुकाले नूतननिर्णयान् किञ्चित् स्थगयन्तु। सायङ्काले कुलदेवतायाः पुरतः दीपं प्रज्वाल्य शान्त्यनुभवं लभन्ताम्।',
+        sankalpaIntro: `${fallbackTime.greeting}, हरिः ॐ श्रीगुरुभ्यो नमः।`,
+        dailyNarration: 'अद्यतनपञ्चाङ्गानुसारं, मुख्यकार्याणि अभिजित्मुहूर्ते आरभन्ते चेत् अतिशुभं भवति। राहुकाले नूतननिर्णयान् किञ्चित् स्थगयन्तु। कुलदेवतायाः पुरतः दीपं प्रज्वाल्य शान्त्यनुभवं लभन्ताम्।',
         summaryText: 'अद्यतनं शुभमुहूर्तं पञ्चाङ्गफलानि च।',
         recommendedPuja: 'भगवतः गणेशस्य स्मरणं कृत्वा घृतदीपं प्रज्वालयन्तु।',
       });
     } else if (langCode === 'te' || langCode === 'telugu') {
       res.json({
-        sankalpaIntro: 'హరిః ఓం, అందరికీ నమస్కారం.',
-        dailyNarration: 'నేటి పంచాంగం ప్రకారం, ముఖ్యమైన పనులను అభిజిత్ ముహూర్తంలో ప్రారంభిస్తే చాలా మంచిది. రాహుకాలం సమయంలో కొత్త ఒప్పందాలను కాస్త వాయిదా వేయండి. సాయంత్రం ఇంట్లో దీపం వెలిగించి, ప్రశాంతంగా దైవాన్ని ప్రార్థించండి.',
+        sankalpaIntro: `${fallbackTime.greeting}, హరిః ఓం.`,
+        dailyNarration: 'నేటి పంచాంగం ప్రకారం, ముఖ్యమైన పనులను అభిజిత్ ముహూర్తంలో ప్రారంభిస్తే చాలా మంచిది. రాహుకాలం సమయంలో కొత్త ఒప్పందాలను కాస్త వాయిదా వేయండి. ఇంట్లో దీపం వెలిగించి, ప్రశాంతంగా దైవాన్ని ప్రార్థించండి.',
         summaryText: 'నేటి శుభ ముహూర్తం మరియు పంచాంగ విశేషాలు.',
         recommendedPuja: 'శ్రీ గణపతికి మరియు కులదైవానికి నేతి దీపం వెలిగించి నమస్కరించండి.',
       });
     } else if (langCode === 'ta' || langCode === 'tamil') {
       res.json({
-        sankalpaIntro: 'ஹரி ஓம், அனைவருக்கும் இனிய வணக்கம்.',
-        dailyNarration: 'இன்றைய பஞ்சாங்கப்படி, முக்கியமான செயல்களை அபிஜித் முகூர்த்தத்தில் தொடங்குவது மிகவும் நல்லது. இராகு கால நேரத்தில் புதிய முயற்சிகளைச் சற்றுத் தவிர்க்கவும். மாலையில் குலதெய்வத்தை நினைத்து விளக்கேற்றி அமைதியாக வழிபடுங்கள்.',
+        sankalpaIntro: `${fallbackTime.greeting}, ஹரி ஓம்.`,
+        dailyNarration: 'இன்றைய பஞ்சாங்கப்படி, முக்கியமான செயல்களை அபிஜித் முகூர்த்தத்தில் தொடங்குவது மிகவும் நல்லது. இராகு கால நேரத்தில் புதிய முயற்சிகளைச் சற்றுத் தவிர்க்கவும். குலதெய்வத்தை நினைத்து விளக்கேற்றி அமைதியாக வழிபடுங்கள்.',
         summaryText: 'இன்றைய சுப முகூர்த்தம் மற்றும் பஞ்சாங்க பலன்கள்.',
         recommendedPuja: 'விநாயகருக்கும் குலதெய்வத்திற்கும் நெய் விளக்கேற்றி பிரார்த்தனை செய்யுங்கள்.',
       });
     } else if (langCode === 'hi' || langCode === 'hindi') {
       res.json({
-        sankalpaIntro: 'हरिः ॐ, आप सभी को सादर नमस्कार।',
-        dailyNarration: 'आज के पंचांग के अनुसार, यदि आप अपने मुख्य कार्य अभिजित मुहूर्त में शुरू करें तो बहुत शुभ रहेगा। राहुकाल के समय नए समझौतों से थोड़ा बचें। शाम को घर में घी का दीपक जलाकर शांत मन से प्रार्थना करें।',
+        sankalpaIntro: `${fallbackTime.greeting}, हरिः ॐ।`,
+        dailyNarration: 'आज के पंचांग के अनुसार, यदि आप अपने मुख्य कार्य अभिजित मुहूर्त में शुरू करें तो बहुत शुभ रहेगा। राहुकाल के समय नए समझौतों से थोड़ा बचें। घर में घी का दीपक जलाकर शांत मन से प्रार्थना करें।',
         summaryText: 'आज का पावन पंचांग एवं शुभ मुहूर्त।',
         recommendedPuja: 'भगवान गणेश को दीप अर्पित कर कुलदेवता का स्मरण करें।',
       });
     } else {
       res.json({
-        sankalpaIntro: 'Hari Om, warm greetings and blessings to you.',
-        dailyNarration: `Today brings a calm and steady rhythm. If you have any important work planned, the Abhijit Muhurta window is lovely for getting started. Just keep an eye on Rahu Kalam and hold off on big decisions during that short span. Wishing you and your family a peaceful day ahead.`,
+        sankalpaIntro: `${fallbackTime.greeting}, Hari Om and warm blessings to you.`,
+        dailyNarration: `Today brings a calm and steady rhythm. If you have any important work planned, the Abhijit Muhurta window is lovely for getting started. Just keep an eye on Rahu Kalam and hold off on big decisions during that short span. Wishing you and your family peace and wellbeing.`,
         summaryText: `Today's sacred Panchanga blessings and auspicious timings.`,
         recommendedPuja: 'Light a ghee lamp to Lord Ganesha and pray for family wellbeing.',
       });
@@ -1609,10 +1710,11 @@ function retrieveVedicRAGContext(query: string): { passages: string[]; sources: 
 // Agentic AI Spiritual & Astrological Assistant with RAG
 app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
   try {
-    const { query, userProfile, panchangData, udupiExtras, userLearnedPreferences, language, systemInstruction } = req.body;
+    const { query, userProfile, panchangData, udupiExtras, userLearnedPreferences, language, timeOfDay, localTimeStr, systemInstruction } = req.body;
 
     const ragRetrieval = retrieveVedicRAGContext(query || '');
     const langName = resolveLanguageName(language || userProfile?.language || 'en', query);
+    const timeInfo = getTimeAwareGreeting(timeOfDay, langName, localTimeStr);
     const extras = udupiExtras || panchangData || {};
     const gowriDaySummary = Array.isArray(extras.gowriDay)
       ? extras.gowriDay.map((g: { label: string; time: string }) => `${g.label} (${g.time})`).join(', ')
@@ -1634,6 +1736,8 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
 - Kuladevata: ${userProfile?.familyDeity || 'Lord Venkateshwara'}
 - Location: ${userProfile?.location || 'Bengaluru, India'}
 - Target Language: ${langName}
+- Listener Local Time Period: ${timeInfo.period}${timeInfo.localTimeLabel ? ` (${timeInfo.localTimeLabel})` : ''}
+- Appropriate Greeting for This Hour: "${timeInfo.greeting}" (CRITICAL: If you greet, use "${timeInfo.greeting}" or equivalent for ${timeInfo.period}—NEVER use morning greetings like Good morning, Shubhodaya, or Suprabhatam unless Local Time Period is "morning"!)
 
 Devotee's Question:
 "${query}"
@@ -1710,6 +1814,7 @@ Respond ONLY with valid JSON matching:
   } catch (_err: unknown) {
     const ragFallback = retrieveVedicRAGContext(req.body?.query || '');
     const langCode = (req.body?.language || 'en').toLowerCase();
+    const fallbackTime = getTimeAwareGreeting(req.body?.timeOfDay, langCode, req.body?.localTimeStr);
 
     if (langCode === 'kn' || langCode === 'kannada') {
       res.json({
@@ -1722,7 +1827,7 @@ Respond ONLY with valid JSON matching:
           `ರಾಹುಕಾಲದ ಸಮಯದಲ್ಲಿ (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) ಹೊಸ ಕಾರ್ಯಗಳನ್ನು ಮುಂದೂಡಿ`,
           'ಸಂಜೆ ಕುಲದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ',
         ],
-        voiceNarrationScript: 'ಹರಿಃ ಓಂ. ಇಂದು ಒಳ್ಳೆಯ ಕೆಲಸಗಳಿಗೆ ಬಹಳ ಅನುಕೂಲಕರ ದಿನವಾಗಿದೆ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತವನ್ನು ಬಳಸಿಕೊಂಡು, ರಾಹುಕಾಲದಲ್ಲಿ ಸ್ವಲ್ಪ ಎಚ್ಚರದಿಂದಿರಿ. ನಿಮಗೆ ಮತ್ತು ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೆ ಶುಭವಾಗಲಿ.',
+        voiceNarrationScript: `${fallbackTime.greeting}. ಹರಿಃ ಓಂ. ಇಂದು ಒಳ್ಳೆಯ ಕೆಲಸಗಳಿಗೆ ಬಹಳ ಅನುಕೂಲಕರ ದಿನವಾಗಿದೆ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತವನ್ನು ಬಳಸಿಕೊಂಡು, ರಾಹುಕಾಲದಲ್ಲಿ ಸ್ವಲ್ಪ ಎಚ್ಚರದಿಂದಿರಿ. ನಿಮಗೆ ಮತ್ತು ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೆ ಶುಭವಾಗಲಿ.`,
         suggestedQuestions: [
           'ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?',
           'ಈ ವಾರ ಯಾವ ದೇವಾಲಯದಲ್ಲಿ ಜಾತ್ರೆ ಇದೆ?',
@@ -1739,7 +1844,7 @@ Respond ONLY with valid JSON matching:
           `രാഹുകാലത്തിൽ (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) പുതിയ സംരംഭങ്ങൾ മാറ്റിവെക്കുക`,
           'വൈകുന്നേരം കുലദേവതയെ ധ്യാനിച്ച് നെയ് വിളക്ക് തെളിയിക്കുക',
         ],
-        voiceNarrationScript: 'ഹരിഃ ഓം. ഇന്ന് ശുഭകാര്യങ്ങൾക്ക് വളരെ നല്ല ദിവസമാണ്. അഭിജിത്ത് മുഹൂർത്തത്തിൽ പ്രധാന കാര്യങ്ങൾ ചെയ്യുക, രാഹുകാലത്തിൽ ജാഗ്രത പാലിക്കുക.',
+        voiceNarrationScript: `${fallbackTime.greeting}. ഹരിഃ ഓം. ഇന്ന് ശുഭകാര്യങ്ങൾക്ക് വളരെ നല്ല ദിവസമാണ്. അഭിജിത്ത് മുഹൂർത്തത്തിൽ പ്രധാന കാര്യങ്ങൾ ചെയ്യുക, രാഹുകാലത്തിൽ ജാഗ്രത പാലിക്കുക.`,
         suggestedQuestions: [
           'ഇന്ന് എന്റെ താരാബലം എങ്ങനെയുണ്ട്?',
           'അടുത്തുള്ള ക്ഷേത്രങ്ങളിൽ ഈ ആഴ്ച ഉത്സവങ്ങളുണ്ടോ?',
@@ -1756,7 +1861,7 @@ Respond ONLY with valid JSON matching:
           `राहुकाले (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) नूतनकार्याणि स्थगयन्तु`,
           'सायं कुलदेवतायाः पुरतः घृतदीपं प्रज्वालयन्तु',
         ],
-        voiceNarrationScript: 'हरिः ॐ। अद्य शुभकर्मभ्यः अतीव अनुकूलं दिनम् अस्ति। अभिजित्मुहूर्ते कार्याणि कुर्वन्तु, राहुकाले च सावधानतया वर्तन्ताम्।',
+        voiceNarrationScript: `${fallbackTime.greeting}। हरिः ॐ। अद्य शुभकर्मभ्यः अतीव अनुकूलं दिनम् अस्ति। अभिजित्मुहूर्ते कार्याणि कुर्वन्तु, राहुकाले च सावधानतया वर्तन्ताम्।`,
         suggestedQuestions: [
           'अद्य मम ताराबलं कीदृशम् अस्ति?',
           'समीपस्थमन्दिरेषु कानि पर्वाणि सन्ति?',
@@ -1773,7 +1878,7 @@ Respond ONLY with valid JSON matching:
           `రాహుకాలంలో (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) కొత్త ఒప్పందాలు వాయిదా వేయండి`,
           'సాయంత్రం కులదైవానికి నేతి దీపం వెలిగించి ప్రార్థించండి',
         ],
-        voiceNarrationScript: 'హరిః ఓం. నేడు మంచి పనులు చేయడానికి అనుకూలమైన రోజు. అభిజిత్ ముహూర్తాన్ని ఉపయోగించుకోండి, రాహుకాలంలో జాగ్రత్తగా ఉండండి.',
+        voiceNarrationScript: `${fallbackTime.greeting}. హరిః ఓం. నేడు మంచి పనులు చేయడానికి అనుకూలమైన రోజు. అభిజిత్ ముహూర్తాన్ని ఉపయోగించుకోండి, రాహుకాలంలో జాగ్రత్తగా ఉండండి.`,
         suggestedQuestions: [
           'నేడు నా తారాబలం ఎలా ఉంది?',
           'సమీపంలోని ఆలయాల్లో ఈ వారం ఏవైనా ఉత్సవాలు ఉన్నాయా?',
@@ -1790,7 +1895,7 @@ Respond ONLY with valid JSON matching:
           `இராகு காலத்தில் (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) புதிய முயற்சிகளைத் தவிர்க்கவும்`,
           'மாலையில் குலதெய்வத்திற்கு நெய் விளக்கேற்றி வழிபடுங்கள்',
         ],
-        voiceNarrationScript: 'ஹரி ஓம். இன்று சுப காரியங்களுக்கு மிகவும் நல்ல நாள். அபிஜித் முகூர்த்தத்தைப் பயன்படுத்திக் கொண்டு, இராகு காலத்தில் கவனமாக இருங்கள்.',
+        voiceNarrationScript: `${fallbackTime.greeting}. ஹரி ஓம். இன்று சுப காரியங்களுக்கு மிகவும் நல்ல நாள். அபிஜித் முகூர்த்தத்தைப் பயன்படுத்திக் கொண்டு, இராகு காலத்தில் கவனமாக இருங்கள்.`,
         suggestedQuestions: [
           'இன்று என் தாரா பலன் எப்படி உள்ளது?',
           'அருகிலுள்ள கோயில்களில் இந்த வாரம் என்ன திருவிழாக்கள் உள்ளன?',
@@ -1807,7 +1912,7 @@ Respond ONLY with valid JSON matching:
           `राहुकाल (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) में यात्रा व अनुबंध टालें`,
           'संध्या समय कुलदेवता के सम्मुख शुद्ध घृत का दीपक प्रज्वलित करें',
         ],
-        voiceNarrationScript: 'हरिः ॐ। आज का दिन शुभ कार्यों हेतु मंगलकारी है। अभिजित मुहूर्त में कार्य करें और राहुकाल से बचें। भगवान आपका कल्याण करें।',
+        voiceNarrationScript: `${fallbackTime.greeting}। हरिः ॐ। आज का दिन शुभ कार्यों हेतु मंगलकारी है। अभिजित मुहूर्त में कार्य करें और राहुकाल से बचें। भगवान आपका कल्याण करें।`,
         suggestedQuestions: [
           'आज मेरा ताराबल कैसा है?',
           'निकटवर्ती किस मंदिर में उत्सव है?',
@@ -1822,9 +1927,9 @@ Respond ONLY with valid JSON matching:
         actionPoints: [
           `Commence important activities during Abhijit Muhurta (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'})`,
           `Avoid signing or travel during Rahu Kalam (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'})`,
-          `Light a ghee lamp and chant your Kuladevata prayer at sunset`,
+          `Light a ghee lamp and chant your Kuladevata prayer calmly`,
         ],
-        voiceNarrationScript: `Hari Om. Today is auspicious for steady work. Please handle your important activities during Abhijit Muhurta and hold off during Rahu Kalam. Blessings to you and your family.`,
+        voiceNarrationScript: `${fallbackTime.greeting}. Hari Om. Please handle your important activities during Abhijit Muhurta and hold off during Rahu Kalam. Blessings to you and your family.`,
         suggestedQuestions: [
           'What is my Tara Bala star strength today?',
           'Which neighboring temple has a festival this week?',

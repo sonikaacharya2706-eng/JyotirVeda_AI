@@ -23,6 +23,7 @@ import {
   fetchGoogleOAuthConfig,
   GoogleOAuthConfig,
 } from '../utils/googleOAuth';
+import { signInWithGoogleRedirectFallback } from '../firebase';
 
 export { lookupLocationCoordinates } from '../utils/locationLookup';
 
@@ -88,7 +89,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setAuthError(null);
     setFeedbackMsg(null);
     try {
-      const result = await startGoogleOAuthSignIn();
+      // Try Google Cloud OAuth 2.0 when configured on server; otherwise fall back to Firebase Google Sign-In
+      const result = oauthConfig?.configured ? await startGoogleOAuthSignIn() : { status: 'not_configured' as const };
       if (result.status === 'success') {
         if (onGoogleAuthSuccess) {
           await onGoogleAuthSuccess(result.user);
@@ -100,13 +102,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (result.status === 'redirecting') {
         return;
       }
-      if (result.status === 'not_configured') {
-        setOauthConfig(result.config);
-        setAuthError(
-          'Google Cloud Console OAuth credentials (GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET) are not configured on the server yet.'
-        );
-      } else if (result.status === 'error') {
-        setAuthError(result.message);
+
+      // Firebase Google Sign-In (popup with automatic signInWithRedirect fallback)
+      try {
+        const fbUser = await signInWithGoogleRedirectFallback();
+        if (!fbUser) {
+          // Redirecting via Firebase Auth
+          return;
+        }
+        if (onGoogleAuthSuccess) {
+          await onGoogleAuthSuccess({
+            uid: fbUser.uid,
+            email: fbUser.email || '',
+            name: fbUser.displayName || 'Devotee',
+            avatarUrl: fbUser.photoURL || undefined,
+          });
+        }
+        setIsSubmitting(false);
+        onClose();
+        return;
+      } catch (fbErr) {
+        const msg = fbErr instanceof Error ? fbErr.message : 'Google Sign-In failed.';
+        if (result.status === 'not_configured') {
+          if ('config' in result && result.config) {
+            setOauthConfig(result.config);
+          }
+          setAuthError(msg);
+        } else {
+          setAuthError(result.status === 'error' ? result.message : msg);
+        }
       }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Google OAuth sign-in failed.');

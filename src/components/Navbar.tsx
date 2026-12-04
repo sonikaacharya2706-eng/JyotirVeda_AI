@@ -37,6 +37,8 @@ import {
   getLocalizedOccupationTitle,
   getLocalizedLocation,
   getLocalizedUserName,
+  getLocalizedRashiName,
+  getLocalizedNakshatraName,
 } from '../utils/translations';
 
 interface NavbarProps {
@@ -672,7 +674,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {profile.avatarUrl ? (
                     <img
                       src={profile.avatarUrl}
-                      alt={profile.name}
+                      alt={profile.name || 'Devotee'}
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover rounded-full"
                     />
                   ) : (
@@ -680,12 +683,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
 
                   {/* Active Signed-in green indicator dot */}
-                  {profile.isLoggedIn !== false && (
+                  {!profile.isGuestMode && profile.isLoggedIn !== false && (
                     <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full" />
                   )}
                 </div>
                 <span className="text-[10px] sm:text-[11px] font-semibold text-slate-800 group-hover:text-amber-900 tracking-tight mt-0.5 max-w-[75px] truncate text-center leading-none">
-                  {profile.isLoggedIn === false ? t('guest') : getLocalizedUserName(profile.name ? profile.name.split(' ')[0] : 'Devotee', profile.language)}
+                  {profile.isGuestMode || profile.isLoggedIn === false
+                    ? t('guest')
+                    : (profile.name ? profile.name.split(' ')[0] : 'Devotee')}
                 </span>
               </button>
 
@@ -713,26 +718,51 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {/* Active Devotee Summary Header */}
                     <div className="px-4 pb-3">
                       <div className="flex items-start gap-3">
-                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white font-bold text-base flex items-center justify-center shadow-xs shrink-0 ring-2 ring-amber-300">
-                          {profile.name ? profile.name[0].toUpperCase() : 'D'}
+                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white font-bold text-base flex items-center justify-center shadow-xs shrink-0 ring-2 ring-amber-300 overflow-hidden">
+                          {profile.avatarUrl ? (
+                            <img
+                              src={profile.avatarUrl}
+                              alt={profile.name || 'Devotee'}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span>{profile.name ? profile.name[0].toUpperCase() : 'D'}</span>
+                          )}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1">
                             <h3 className="font-bold text-slate-900 text-sm truncate">
-                              {profile.isLoggedIn === false ? t('guestMode') : getLocalizedUserName(profile.name, profile.language)}
+                              {profile.isGuestMode || profile.isLoggedIn === false
+                                ? t('guestMode')
+                                : (profile.name || 'Devotee')}
                             </h3>
                             <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full ${
-                              profile.isLoggedIn !== false
+                              !profile.isGuestMode && profile.isLoggedIn !== false
                                 ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                                 : 'bg-stone-100 text-stone-600'
                             }`}>
-                              {profile.isLoggedIn !== false ? t('signedIn') : t('guest')}
+                              {!profile.isGuestMode && profile.isLoggedIn !== false ? t('signedIn') : t('guest')}
                             </span>
                           </div>
 
-                          <div className="text-xs text-amber-900 font-medium truncate mt-0.5">
-                            {getLocalizedOccupationTitle(profile.occupation, profile.language)}
-                          </div>
+                          {!profile.isGuestMode && profile.isLoggedIn !== false && (profile.rashi || profile.nakshatra) ? (
+                            <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-extrabold max-w-full truncate">
+                              <Sparkles className="w-3 h-3 text-amber-700 shrink-0" />
+                              <span className="truncate">
+                                {[
+                                  profile.rashi ? getLocalizedRashiName(profile.rashi, profile.language) : null,
+                                  profile.nakshatra ? getLocalizedNakshatraName(profile.nakshatra, profile.language) : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' • ')}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="text-xs text-amber-900 font-medium truncate mt-0.5">
+                              {getLocalizedOccupationTitle(profile.occupation, profile.language)}
+                            </div>
+                          )}
 
                           <div className="text-[11px] text-stone-500 truncate mt-0.5">
                             {profile.gmail ? `${profile.gmail} · ` : (profile.gotra ? `${profile.gotra} · ` : '')}{getLocalizedLocation(profile.location, profile.language)}
@@ -831,7 +861,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <span>{t('switchAccount')} / {t('signIn')}</span>
                       </button>
 
-                      {/* Profile Heritage Settings */}
+                      {/* Edit Birth Details */}
                       <button
                         onClick={() => {
                           setShowProfileDropdown(false);
@@ -840,11 +870,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                         className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-stone-50 transition-colors flex items-center gap-2.5"
                       >
                         <Settings className="w-4 h-4 text-stone-600" />
-                        <span>{t('profileSettings')}</span>
+                        <span>{!profile.isGuestMode && profile.isLoggedIn !== false ? 'Edit Birth Details' : t('profileSettings')}</span>
                       </button>
 
                       {/* Remove Account Option (for currently active account) */}
-                      {profile.isLoggedIn !== false && onDeleteProfile && (
+                      {!profile.isGuestMode && profile.isLoggedIn !== false && onDeleteProfile && (
                         <button
                           onClick={() => {
                             setShowProfileDropdown(false);
@@ -857,8 +887,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </button>
                       )}
 
-                      {/* Logout / Sign Out button (only if signed in) */}
-                      {profile.isLoggedIn !== false ? (
+                      {/* Sign Out button (only if signed in) */}
+                      {!profile.isGuestMode && profile.isLoggedIn !== false ? (
                         <button
                           onClick={() => {
                             setShowProfileDropdown(false);
@@ -867,7 +897,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-rose-700 hover:bg-rose-50 transition-colors flex items-center gap-2.5"
                         >
                           <LogOut className="w-4 h-4 text-rose-600" />
-                          <span>{t('signOut')} ({t('logout')})</span>
+                          <span>Sign Out</span>
                         </button>
                       ) : (
                         <button

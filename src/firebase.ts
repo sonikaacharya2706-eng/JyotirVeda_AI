@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
   User,
@@ -123,7 +125,7 @@ export async function testFirestoreConnection(): Promise<boolean> {
 // Trigger connection check on boot
 void testFirestoreConnection();
 
-// Firebase Auth sign-in with Google popup
+// Firebase Auth sign-in with Google popup (+ redirect fallback if popup is blocked)
 export async function signInWithGoogle(): Promise<User> {
   try {
     const result = await signInWithPopup(auth, googleProvider);
@@ -133,6 +135,36 @@ export async function signInWithGoogle(): Promise<User> {
     throw err;
   }
 }
+
+export async function signInWithGoogleRedirectFallback(): Promise<User | null> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function readFirebaseRedirectUser(): Promise<User | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    return result?.user || null;
+  } catch (err) {
+    console.warn('Firebase redirect result check failed:', err);
+    return null;
+  }
+}
+
+export { onAuthStateChanged, getRedirectResult };
+export type { User as FirebaseUser };
 
 export function isFirebasePopupUnavailable(err: unknown): boolean {
   const code = (err as { code?: string })?.code || '';

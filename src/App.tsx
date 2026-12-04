@@ -32,6 +32,17 @@ import {
   signOutGoogleOAuth,
 } from './utils/googleOAuth';
 import {
+  auth,
+  readFirebaseRedirectUser,
+  onAuthStateChanged,
+  signInWithGoogleRedirectFallback,
+  signOutFromFirebase,
+} from './firebase';
+import {
+  syncUserProfileToFirestore,
+  fetchUserProfileFromFirestore,
+} from './utils/firestoreSync';
+import {
   registerServiceWorker,
   syncAndEvaluateFestivalReminders,
   requestFestivalNotificationPermission,
@@ -41,7 +52,42 @@ import {
 import { Sparkles, BellRing, Bell, Check, X, Calendar, CalendarCheck, Compass } from 'lucide-react';
 
 const GUEST_MODE_STORAGE_KEY = 'jyotirveda_guest_mode';
+const SIGNED_IN_PROFILE_STORAGE_KEY = 'jyotirveda_signed_in_profile';
 const DARK_MODE_STORAGE_KEY = 'jyotirveda_dark_mode';
+
+function readStoredSignedInProfile(): UserProfile | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    if (localStorage.getItem(GUEST_MODE_STORAGE_KEY) !== 'false') return null;
+    const raw = localStorage.getItem(SIGNED_IN_PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    if (!parsed || !parsed.id || parsed.isGuestMode || parsed.isLoggedIn === false) return null;
+    return { ...parsed, isLoggedIn: true, isGuestMode: false };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSignedInProfile(profile: UserProfile): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'false');
+    localStorage.setItem(SIGNED_IN_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    /* ignore storage quota */
+  }
+}
+
+function clearStoredSignedInProfile(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'true');
+    localStorage.removeItem(SIGNED_IN_PROFILE_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 const DEFAULT_PROFILE: UserProfile = {
   id: 'active_profile',
@@ -76,13 +122,21 @@ export default function App() {
     if (typeof window === 'undefined') return true;
     return localStorage.getItem(GUEST_MODE_STORAGE_KEY) !== 'false';
   });
-  const [profile, setProfile] = useState<UserProfile>({
-    ...DEFAULT_PROFILE,
-    id: 'guest_devotee',
-    name: 'Guest Devotee',
-    isLoggedIn: false,
-    isGuestMode: true,
+  const [profile, setProfile] = useState<UserProfile>(() => {
+    const storedSignedIn = readStoredSignedInProfile();
+    if (storedSignedIn) {
+      return storedSignedIn;
+    }
+    return {
+      ...DEFAULT_PROFILE,
+      id: 'guest_devotee',
+      name: 'Guest Devotee',
+      isLoggedIn: false,
+      isGuestMode: true,
+    };
   });
+  const profileRef = React.useRef<UserProfile>(profile);
+  profileRef.current = profile;
   const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'add_account'>('signin');
@@ -145,9 +199,8 @@ export default function App() {
 
   const handleContinueAsGuest = useCallback(() => {
     setIsGuestMode(true);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'true');
-    }
+    clearStoredSignedInProfile();
+    void signOutFromFirebase().catch(() => {});
     try {
       const roomDb = AppRoomDatabase.getInstance();
       roomDb.userProfileDao.setActiveProfileId('__guest__');
@@ -172,9 +225,7 @@ export default function App() {
   const handleSelectProfile = useCallback(async (selected: UserProfile) => {
     const updated = { ...selected, isLoggedIn: true, isGuestMode: false };
     setIsGuestMode(false);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'false');
-    }
+    writeStoredSignedInProfile(updated);
     setProfile(updated);
     try {
       const roomDb = AppRoomDatabase.getInstance();
@@ -190,14 +241,15 @@ export default function App() {
   const handleCreateProfile = useCallback(async (newProfile: UserProfile) => {
     const updated = { ...newProfile, isLoggedIn: true, isGuestMode: false };
     setIsGuestMode(false);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'false');
-    }
+    writeStoredSignedInProfile(updated);
     setProfile(updated);
     try {
       const roomDb = AppRoomDatabase.getInstance();
       roomDb.userProfileDao.setActiveProfileId(updated.id);
       await roomDb.userProfileDao.saveProfile(roomDb.userProfileDao.toEntity(updated));
+      if (auth.currentUser) {
+        void syncUserProfileToFirestore(updated, auth.currentUser.uid);
+      }
       await loadAllProfiles();
       roomDb.notifyListeners();
     } catch (err) {
@@ -208,6 +260,7 @@ export default function App() {
   const handleSignOut = useCallback(async () => {
     try {
       await signOutGoogleOAuth();
+      await signOutFromFirebase().catch(() => {});
       const roomDb = AppRoomDatabase.getInstance();
       roomDb.userProfileDao.setActiveProfileId('__guest__');
       if (profile.id) {
@@ -217,9 +270,7 @@ export default function App() {
         }
       }
       setIsGuestMode(true);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'true');
-      }
+      clearStoredSignedInProfile();
       setProfile({
         ...DEFAULT_PROFILE,
         id: 'guest_devotee',
@@ -270,14 +321,14 @@ export default function App() {
     setIsAuthModalOpen(true);
   }, []);
 
-  // Unified post-Google-Sign-In flow: check userProfileDao & Firestore for birth details
+  // Unified post-Google-Sign-In flow: check userProfileDao, localStorage & Firestore for birth details
   const handleGoogleAuthSuccess = useCallback(async (payload: {
     email: string;
     name: string;
     uid?: string;
     avatarUrl?: string;
   }) => {
-    const email = payload.email.trim();
+    const email = (payload.email || '').trim();
     const roomDb = AppRoomDatabase.getInstance();
     const localEntities = await roomDb.userProfileDao.getAllProfiles();
     const localProfiles = localEntities.map((e) => roomDb.userProfileDao.toDomain(e));
@@ -289,22 +340,42 @@ export default function App() {
         (email && p.email && p.email.toLowerCase() === email.toLowerCase())
     );
 
+    const storedSnapshot = readStoredSignedInProfile();
+    const storedMatch =
+      storedSnapshot &&
+      ((payload.uid && storedSnapshot.id === payload.uid) ||
+        (email &&
+          ((storedSnapshot.gmail && storedSnapshot.gmail.toLowerCase() === email.toLowerCase()) ||
+            (storedSnapshot.email && storedSnapshot.email.toLowerCase() === email.toLowerCase()))))
+        ? storedSnapshot
+        : null;
+
+    let remoteMatch: Partial<UserProfile> | null = null;
+    const activeFbUid = auth.currentUser?.uid || payload.uid;
+    if (activeFbUid && auth.currentUser?.uid === activeFbUid) {
+      try {
+        remoteMatch = await fetchUserProfileFromFirestore(activeFbUid);
+      } catch {
+        // Offline / Firestore unavailable — local match suffices
+      }
+    }
+
     const mergedBase: Partial<UserProfile> = {
+      ...(remoteMatch || {}),
       ...(localMatch || {}),
+      ...(storedMatch || {}),
     };
 
     const hasBirthDetails = Boolean(
       mergedBase.birthDate &&
         mergedBase.birthDate.trim() &&
+        mergedBase.birthTime &&
+        mergedBase.birthTime.trim() &&
         (mergedBase.birthPlace || mergedBase.location) &&
-        mergedBase.role &&
-        localMatch?.isOnboarded
+        mergedBase.isOnboarded
     );
 
     setIsGuestMode(false);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'false');
-    }
 
     if (hasBirthDetails) {
       let computedRashi = mergedBase.rashi;
@@ -331,8 +402,8 @@ export default function App() {
       const fullProfile: UserProfile = {
         ...DEFAULT_PROFILE,
         ...mergedBase,
-        id: localMatch?.id || payload.uid || `profile_gmail_${Date.now()}`,
-        name: mergedBase.name || payload.name || 'Devotee',
+        id: payload.uid || mergedBase.id || `profile_gmail_${Date.now()}`,
+        name: payload.name || mergedBase.name || 'Devotee',
         email: email || mergedBase.email,
         gmail: email || mergedBase.gmail,
         avatarUrl: payload.avatarUrl || mergedBase.avatarUrl,
@@ -347,8 +418,12 @@ export default function App() {
       };
 
       setProfile(fullProfile);
+      writeStoredSignedInProfile(fullProfile);
       roomDb.userProfileDao.setActiveProfileId(fullProfile.id);
       await roomDb.userProfileDao.saveProfile(roomDb.userProfileDao.toEntity(fullProfile));
+      if (auth.currentUser) {
+        void syncUserProfileToFirestore(fullProfile, auth.currentUser.uid);
+      }
       await loadAllProfiles();
       roomDb.notifyListeners();
       setIsAuthModalOpen(false);
@@ -357,44 +432,69 @@ export default function App() {
       // Signed-in user does not yet have saved birth details -> open UserRoleSetupModal
       const partialProfile: UserProfile = {
         ...DEFAULT_PROFILE,
-        id: localMatch?.id || payload.uid || `profile_gmail_${Date.now()}`,
-        name: payload.name || localMatch?.name || 'Devotee',
-        email: email || localMatch?.email,
-        gmail: email || localMatch?.gmail,
-        avatarUrl: payload.avatarUrl || localMatch?.avatarUrl,
+        ...(mergedBase || {}),
+        id: payload.uid || mergedBase.id || `profile_gmail_${Date.now()}`,
+        name: payload.name || mergedBase.name || 'Devotee',
+        email: email || mergedBase.email,
+        gmail: email || mergedBase.gmail,
+        avatarUrl: payload.avatarUrl || mergedBase.avatarUrl,
         googleConnected: true,
         isLoggedIn: true,
         isGuestMode: false,
         isOnboarded: false,
-        birthDate: localMatch?.birthDate || '',
-        birthTime: localMatch?.birthTime || '',
-        birthPlace: localMatch?.birthPlace || '',
-        language: profile.language,
-        location: profile.location,
-        latitude: profile.latitude,
-        longitude: profile.longitude,
+        birthDate: mergedBase.birthDate || '',
+        birthTime: mergedBase.birthTime || '',
+        birthPlace: mergedBase.birthPlace || '',
+        rashi: mergedBase.birthDate ? mergedBase.rashi : undefined,
+        nakshatra: mergedBase.birthDate ? mergedBase.nakshatra : undefined,
+        pada: mergedBase.birthDate ? mergedBase.pada : undefined,
+        language: profileRef.current.language,
+        location: mergedBase.location || profileRef.current.location,
+        latitude: mergedBase.latitude ?? profileRef.current.latitude,
+        longitude: mergedBase.longitude ?? profileRef.current.longitude,
       };
 
       setProfile(partialProfile);
+      writeStoredSignedInProfile(partialProfile);
       roomDb.userProfileDao.setActiveProfileId(partialProfile.id);
       await roomDb.userProfileDao.saveProfile(roomDb.userProfileDao.toEntity(partialProfile));
+      if (auth.currentUser) {
+        void syncUserProfileToFirestore(partialProfile, auth.currentUser.uid);
+      }
       await loadAllProfiles();
       roomDb.notifyListeners();
       setIsAuthModalOpen(false);
       setIsOnboardingOpen(true);
     }
-  }, [loadAllProfiles, profile.language, profile.location, profile.latitude, profile.longitude]);
+  }, [loadAllProfiles]);
 
-  // Direct one-click Google Cloud Console OAuth 2.0 Sign-In
+  // Direct one-click Google Sign-In (Google Cloud OAuth when configured, otherwise Firebase Popup/Redirect)
   const handleOneClickGoogleSignIn = useCallback(async () => {
     try {
       const result = await startGoogleOAuthSignIn();
       if (result.status === 'success') {
         await handleGoogleAuthSuccess(result.user);
-      } else if (result.status === 'not_configured') {
+        return;
+      }
+      if (result.status === 'redirecting') {
+        return;
+      }
+
+      // Fall back directly to Firebase Google Sign-In (Popup with Redirect fallback)
+      try {
+        const fbUser = await signInWithGoogleRedirectFallback();
+        if (fbUser) {
+          await handleGoogleAuthSuccess({
+            uid: fbUser.uid,
+            email: fbUser.email || '',
+            name: fbUser.displayName || 'Devotee',
+            avatarUrl: fbUser.photoURL || undefined,
+          });
+        }
+        return;
+      } catch (fbErr) {
+        console.warn('Firebase Google Sign-In fallback failed:', fbErr);
         handleOpenAuthModal('signin', 'Keep viewing Daily Panchanga only');
-      } else if (result.status === 'error') {
-        setAudioToastMessage(result.message);
       }
     } catch (err) {
       console.warn('Google OAuth Sign-In failed:', err);
@@ -430,20 +530,32 @@ export default function App() {
             longitude: prev.longitude,
           }));
         } else {
+          const storedSignedIn = readStoredSignedInProfile();
           const savedEntity = await roomDb.userProfileDao.getActiveProfile();
-          if (savedEntity && savedEntity.isOnboarded && savedEntity.isLoggedIn !== false) {
+          if (savedEntity && savedEntity.isLoggedIn !== false) {
             const loadedProfile = roomDb.userProfileDao.toDomain(savedEntity);
+            const activeProfile: UserProfile = {
+              ...loadedProfile,
+              ...(storedSignedIn || {}),
+              isLoggedIn: true,
+              isGuestMode: false,
+            };
             setIsGuestMode(false);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'false');
+            writeStoredSignedInProfile(activeProfile);
+            setProfile(activeProfile);
+            if (!activeProfile.isOnboarded || !activeProfile.birthDate) {
+              setIsOnboardingOpen(true);
             }
-            setProfile({ ...loadedProfile, isGuestMode: false });
+          } else if (storedSignedIn) {
+            setIsGuestMode(false);
+            setProfile(storedSignedIn);
+            if (!storedSignedIn.isOnboarded || !storedSignedIn.birthDate) {
+              setIsOnboardingOpen(true);
+            }
           } else {
             // Default to non-blocking Guest Mode (no login wall on startup)
             setIsGuestMode(true);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'true');
-            }
+            clearStoredSignedInProfile();
             setProfile((prev) => ({
               ...DEFAULT_PROFILE,
               id: 'guest_devotee',
@@ -472,9 +584,11 @@ export default function App() {
     initDb();
   }, [loadAllProfiles]);
 
-  // Hydrate Google Cloud Console OAuth 2.0 session on startup & OAuth callback redirect
+  // Subscribe to Firebase Auth (onAuthStateChanged + getRedirectResult) AND Google Cloud Console OAuth session
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let isMounted = true;
+
     const urlParams = new URLSearchParams(window.location.search);
     const oauthCallbackStatus = urlParams.get('google_oauth');
     const authError = urlParams.get('auth_error');
@@ -496,33 +610,81 @@ export default function App() {
       return;
     }
 
-    const syncOAuthSession = async () => {
+    const syncAllGoogleAuth = async () => {
+      // 1. Check Firebase Auth redirect result immediately on mount
+      const redirectUser = await readFirebaseRedirectUser();
+      if (isMounted && redirectUser) {
+        await handleGoogleAuthSuccess({
+          uid: redirectUser.uid,
+          email: redirectUser.email || '',
+          name: redirectUser.displayName || 'Devotee',
+          avatarUrl: redirectUser.photoURL || undefined,
+        });
+      }
+
+      // 2. Check Google Cloud Console OAuth 2.0 session
       const guestStored = localStorage.getItem(GUEST_MODE_STORAGE_KEY) === 'true';
       if (guestStored && oauthCallbackStatus !== 'success') return;
       const oauthUser = await fetchGoogleOAuthSession();
-      if (oauthUser) {
+      if (isMounted && oauthUser) {
         await handleGoogleAuthSuccess(oauthUser);
       }
     };
 
-    void syncOAuthSession();
+    void syncAllGoogleAuth();
+
+    // 3. Subscribe to Firebase Auth state changes so popup & redirect sign-ins immediately hydrate active user
+    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!isMounted || !firebaseUser) return;
+      const current = profileRef.current;
+      const alreadyActive =
+        !current.isGuestMode &&
+        current.isLoggedIn !== false &&
+        current.id === firebaseUser.uid &&
+        current.googleConnected === true;
+      if (alreadyActive) return;
+
+      await handleGoogleAuthSuccess({
+        uid: firebaseUser.uid,
+        email: firebaseUser.email || '',
+        name: firebaseUser.displayName || 'Devotee',
+        avatarUrl: firebaseUser.photoURL || undefined,
+      });
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribeAuth();
+    };
   }, [handleGoogleAuthSuccess]);
 
   const saveProfileToRoom = useCallback(async (updated: UserProfile) => {
-    const saved = { ...updated, isGuestMode: false, isLoggedIn: true };
-    setIsGuestMode(false);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'false');
+    const isStayingGuest = Boolean(updated.isGuestMode || updated.isLoggedIn === false);
+    if (isStayingGuest) {
+      setProfile(updated);
+      return;
     }
+
+    const saved: UserProfile = {
+      ...updated,
+      isGuestMode: false,
+      isLoggedIn: true,
+      isOnboarded: Boolean(updated.isOnboarded || updated.birthDate),
+    };
+    setIsGuestMode(false);
+    writeStoredSignedInProfile(saved);
     setProfile(saved);
     try {
       const roomDb = AppRoomDatabase.getInstance();
       roomDb.userProfileDao.setActiveProfileId(saved.id);
       await roomDb.userProfileDao.saveProfile(roomDb.userProfileDao.toEntity(saved));
+      if (auth.currentUser) {
+        await syncUserProfileToFirestore(saved, auth.currentUser.uid);
+      }
       await loadAllProfiles();
       roomDb.notifyListeners();
     } catch (err) {
-      console.error('Failed to save profile to Room DB:', err);
+      console.error('Failed to save profile to Room DB / Firestore:', err);
     }
   }, [loadAllProfiles]);
 
