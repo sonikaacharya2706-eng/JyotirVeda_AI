@@ -1749,7 +1749,9 @@ function formatMonthlySummaryForPrompt(rawList: unknown): string {
       const events = Array.isArray(item.specialEvents) && item.specialEvents.length > 0
         ? ` | Events: ${item.specialEvents.join(', ')}`
         : '';
-      return `${item.date} (${item.vara}): ${item.tithi} (ends ${item.tithiEndTime}), Nakshatra: ${item.nakshatra} (ends ${item.nakshatraEndTime}), Yoga: ${item.yoga}, Karana: ${item.karana}, Sunrise: ${item.sunrise}, Abhijit: ${item.abhijitMuhurta}, RahuKalam: ${item.rahuKalam}, AgniVasa: ${item.agniVasa}${yogas ? `, SpecialYoga: ${yogas}` : ''}${events}`;
+      const moonStr = item.moonSign ? `, MoonSign: ${item.moonSign}` : '';
+      const gulikaStr = item.gulikaKalam ? `, Gulika: ${item.gulikaKalam}` : '';
+      return `${item.date} (${item.vara}): ${item.tithi} (ends ${item.tithiEndTime}), Nakshatra: ${item.nakshatra} (ends ${item.nakshatraEndTime})${moonStr}, Yoga: ${item.yoga}, Karana: ${item.karana}, Sunrise: ${item.sunrise}, Abhijit: ${item.abhijitMuhurta}, RahuKalam: ${item.rahuKalam}${gulikaStr}, AgniVasa: ${item.agniVasa}${yogas ? `, SpecialYoga: ${yogas}` : ''}${events}`;
     })
     .join('\n');
 }

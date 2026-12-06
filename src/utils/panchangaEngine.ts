@@ -3096,6 +3096,66 @@ export function generateLocalPanchangaAnswer(params: {
     };
   }
 
+  if (language === 'hi') {
+    return {
+      verdict: 'पंचांग शुद्धि मार्गदर्शन',
+      title: `${scan?.ritualLabel || 'शुभ मुहूर्त'} (${todayDate})`,
+      answer: `${cityLabel} के पंचांग (${todayDate}, ${tithiLabel}, ${nakLabel}) के अनुसार आपकी स्थिति: ${personalStatusSummary}। इस माह की उत्तम तिथियाँ: ${dateListEn || todayDate}। अभिजित मुहूर्त (${abhijit}) शुभ है और राहुकाल (${rahu}) टालें।`,
+      citations: ['मुहूर्त चिंतामणि', 'निर्णय सिंधु', 'दृग्गणित पंचांग'],
+      actionPoints,
+      voiceNarrationScript: `${timeGreeting}। ${cityShort} पंचांग के अनुसार आज ${todayDate} को आपकी स्थिति ${personalStatusSummary} है। इस माह की श्रेष्ठ तिथियाँ ${conciseSpeechDates || todayDate} हैं। राहुकाल टालें और शुभ समय में कार्य करें।`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (language === 'te') {
+    return {
+      verdict: 'పంచాంగ శుద్ధి మార్గదర్శి',
+      title: `${scan?.ritualLabel || 'శుభ ముహూర్తం'} (${todayDate})`,
+      answer: `${cityLabel} పంచాంగం ప్రకారం (${todayDate}, ${tithiLabel}, ${nakLabel}), మీ వ్యక్తిగత స్థితి: ${personalStatusSummary}. ఈ నెలలో ఉత్తమ తేదీలు: ${dateListEn || todayDate}. అభిజిత్ ముహూర్తం (${abhijit}) శుభప్రదం, రాహుకాలం (${rahu}) నివారించండి.`,
+      citations: ['ముహూర్త చింతామణి', 'దృగ్గిణిత పంచాంగం'],
+      actionPoints,
+      voiceNarrationScript: `${timeGreeting}. ${cityShort} పంచాంగం ప్రకారం నేడు ${todayDate} మీ స్థితి ${personalStatusSummary}. ఈ నెలలో మంచి తేదీలు ${conciseSpeechDates || todayDate}. రాహుకాలం వదిలి శుభ సమయంలో ప్రారంభించండి.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (language === 'ta') {
+    return {
+      verdict: 'பஞ்சாங்க சுத்தி வழிகாட்டி',
+      title: `${scan?.ritualLabel || 'சுப முகூர்த்தம்'} (${todayDate})`,
+      answer: `${cityLabel} பஞ்சாங்கப்படி (${todayDate}, ${tithiLabel}, ${nakLabel}), உங்கள் தனிப்பட்ட நிலை: ${personalStatusSummary}. இந்த மாத சிறந்த நாட்கள்: ${dateListEn || todayDate}. அபிஜித் முகூர்த்தம் (${abhijit}) சிறந்தது; இராகு காலம் (${rahu}) தவிர்க்கவும்.`,
+      citations: ['முகூர்த்த சிந்தாமணி', 'திரிக் கணித பஞ்சாங்கம்'],
+      actionPoints,
+      voiceNarrationScript: `${timeGreeting}. ${cityShort} பஞ்சாங்கப்படி இன்று ${todayDate} உங்கள் நிலை ${personalStatusSummary}. இந்த மாத நல்ல நாட்கள் ${conciseSpeechDates || todayDate}. இராகு காலத்தைத் தவிர்த்து சுப நேரத்தில் தொடங்கவும்.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (language === 'ml') {
+    return {
+      verdict: 'പഞ്ചാംഗ ശുദ്ധി മാർഗ്ഗനിർദ്ദേശം',
+      title: `${scan?.ritualLabel || 'ശുഭ മുഹൂർത്തം'} (${todayDate})`,
+      answer: `${cityLabel} പഞ്ചാംഗം അനുസരിച്ച് (${todayDate}, ${tithiLabel}, ${nakLabel}), നിങ്ങളുടെ വ്യക്തിഗത നില: ${personalStatusSummary}. ഈ മാസത്തെ നല്ല തീയതികൾ: ${dateListEn || todayDate}. അഭിജിത്ത് മുഹൂർത്തം (${abhijit}) ഉത്തമം; രാഹുകാലം (${rahu}) ഒഴിവാക്കുക.`,
+      citations: ['മുഹൂർത്ത ചിന്താമണി', 'ദൃഗ്ഗണിത പഞ്ചാംഗം'],
+      actionPoints,
+      voiceNarrationScript: `${timeGreeting}. ${cityShort} പഞ്ചാംഗപ്രകാരം ഇന്ന് ${todayDate} നിങ്ങളുടെ നില ${personalStatusSummary}. ഈ മാസത്തെ നല്ല ദിനങ്ങൾ ${conciseSpeechDates || todayDate}. രാഹുകാലം ഒഴിവാക്കി ശുഭ മുഹൂർത്തത്തിൽ തുടങ്ങുക.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (language === 'sa') {
+    return {
+      verdict: 'पञ्चाङ्गशुद्धिमार्गदर्शनम्',
+      title: `${scan?.ritualLabel || 'शुभमुहूर्तः'} (${todayDate})`,
+      answer: `${cityLabel} पञ्चाङ्गानुसारम् (${todayDate}, ${tithiLabel}, ${nakLabel}) भवतः स्थितिः: ${personalStatusSummary}। अस्मिन् मासे उत्तमानि दिनानि: ${dateListEn || todayDate}। अभिजित्मुहूर्तः (${abhijit}) शुभः, राहुकालं (${rahu}) वर्जयतु।`,
+      citations: ['मुहूर्तचिन्तामणिः', 'निर्णयसिन्धुः'],
+      actionPoints,
+      voiceNarrationScript: `${timeGreeting}। ${cityShort} पञ्चाङ्गानुसारम् अद्य ${todayDate} भवतः स्थितिः ${personalStatusSummary} वर्तते। अस्मिन् मासे शुभदिनानि ${conciseSpeechDates || todayDate} सन्ति। राहुकालं त्यक्त्वा शुभवेलायाम् आरभन्ताम्।`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
   return {
     verdict: 'Universal Panchanga Guidance',
     title: `${scan?.ritualLabel || 'Panchanga & Muhurta Guidance'} · ${cityShort}`,
