@@ -342,7 +342,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
         `JYOTIRVEDA VEDIC PANCHANGA (UDUPI SRI KRISHNA PANCHANGA)`,
         `Date: ${formatDateDDMMYYYY(enrichedDay.dateStr)}`,
         `Location: ${enrichedDay.location}`,
-        `Tithi: ${enrichedDay.tithi.name} (${enrichedDay.tithi.paksha} Paksha) | Ends: ${enrichedDay.tithi.endTime}`,
+        `Tithi: ${enrichedDay.tithi.name} | Ends: ${enrichedDay.tithi.endTime}`,
         `Nakshatra: ${enrichedDay.nakshatra.name} (Pada ${enrichedDay.nakshatra.pada}) | Ends: ${enrichedDay.nakshatra.endTime}`,
         `Yoga: ${enrichedDay.yoga.name} | Karana: ${enrichedDay.karana.name}`,
         `Vara: ${enrichedDay.vara} | Dravida Solar Day: ${enrichedDay.dravidaSolarDay ?? ''}`,

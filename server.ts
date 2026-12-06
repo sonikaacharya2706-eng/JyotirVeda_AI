@@ -17,16 +17,33 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '15mb' }));
 
+function formatTithiWithPakshaServer(tithiRaw?: unknown, pakshaRaw?: unknown): string {
+  const cleanName = String(tithiRaw || '')
+    .trim()
+    .replace(/^(Shukla|Krishna)\s+(Shukla|Krishna)\b/i, '$1');
+  const cleanPaksha = String(pakshaRaw || '').trim();
+  if (!cleanName) return cleanPaksha ? `${cleanPaksha} Paksha` : '';
+  if (!cleanPaksha) return cleanName;
+  if (/^(shukla|krishna)\b/i.test(cleanName) || /\b(purnima|amavasya)\b/i.test(cleanName)) {
+    return cleanName;
+  }
+  return `${cleanPaksha} ${cleanName}`;
+}
+
 function getGeminiApiKey(): string {
   return (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
 }
 
 let _aiClient: GoogleGenAI | null = null;
+let _aiClientKey = '';
 function getAi(): GoogleGenAI {
-  if (!_aiClient) {
-    _aiClient = new GoogleGenAI({
-      apiKey: getGeminiApiKey(),
-    });
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    console.error('[AI Guru Gemini Error]: GEMINI_API_KEY is missing in environment.');
+  }
+  if (!_aiClient || _aiClientKey !== apiKey) {
+    _aiClientKey = apiKey;
+    _aiClient = new GoogleGenAI({ apiKey });
   }
   return _aiClient;
 }
@@ -201,20 +218,41 @@ Rules:
 Hint: Interface language is ${langName}, but always transcribe in the exact language and native script actually spoken.`;
 }
 
-// Resilient AI generator: uses gemini-2.5-flash with fallback to gemini-2.5-flash-lite
+// Resilient AI generator: uses gemini-2.5-flash with fallback to gemini-2.0-flash and 15s timeout
 async function generateWithModelFallback(params: {
   contents: any;
   config?: any;
 }) {
-  const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    const missingErr = new Error('GEMINI_API_KEY environment variable is not configured.');
+    console.error('[AI Guru Gemini Error]:', missingErr);
+    throw missingErr;
+  }
+
+  const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
   let lastErr: unknown = null;
   for (const model of candidateModels) {
     try {
-      return await getAi().models.generateContent({
-        ...params,
-        model,
+      let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        timeoutHandle = setTimeout(() => {
+          reject(new Error(`Gemini model ${model} timed out after 15000ms`));
+        }, 15000);
       });
+      try {
+        return await Promise.race([
+          getAi().models.generateContent({
+            ...params,
+            model,
+          }),
+          timeoutPromise,
+        ]);
+      } finally {
+        if (timeoutHandle !== null) clearTimeout(timeoutHandle);
+      }
     } catch (err) {
+      console.error(`[AI Guru Gemini Error] (${model}):`, err);
       lastErr = err;
     }
   }
@@ -1704,6 +1742,12 @@ const VEDIC_RAG_CORPUS = [
     source: 'Dharma Sindhu, Ashtanga Hridaya & Muhurta Dipika',
     topics: ['contract', 'signing', 'invest', 'gold', 'financial', 'stock', 'property', 'medical', 'surgery', 'operation', 'hospital', 'health', 'choghadiya', 'gowri'],
     content: 'Contracts, Financial Investments & Property: Prefer Shukla Paksha Dwitiya/Tritiya/Panchami/Dashami/Ekadashi, Pushya/Rohini/Hasta/Swati/Anuradha/Revati, Labha/Amrit/Shubh Choghadiya, and Sampat/Sadhaka Tara. Elective Medical/Surgical Timing: Favor Ashwini (ruled by Ashwini Kumaras), Rohini, Mrigashira, Punarvasu, Pushya, Hasta, Anuradha, Shravana, Revati, avoiding Naidhana Tara, Chandrashtama (8th Moon), Rikta Tithis, and Rahu Kalam—CRITICAL NOTE: Never delay emergency or urgent doctor-advised medical care for astrological timings.'
+  },
+  {
+    id: 'weekday_deity_temple_pujas',
+    source: 'Vara Vrata Mahatmya, Skanda Purana & Temple Agama',
+    topics: ['saturday', 'shani', 'shanivara', 'monday', 'somavara', 'shiva', 'tuesday', 'mangalavara', 'hanuman', 'durga', 'wednesday', 'budhavara', 'thursday', 'guruvara', 'sai', 'friday', 'shukravara', 'lakshmi', 'sunday', 'ravivara', 'surya', 'temple'],
+    content: 'Weekday Temple Pooja Timings (Vara Upasana): Saturday (Shanivara - Shani Bhagavan): Morning 06:30 AM - 08:30 AM or Evening Pradosha / Sandhya Kaala 06:00 PM - 08:00 PM lighting a sesame oil (Til Taila) lamp and offering black sesame; strictly avoid Saturday Rahu Kalam 09:00 AM - 10:30 AM (Shravana, Rohini, Anuradha, Pushya Saturdays or Shani Pradosham are especially auspicious). Monday (Somavara - Shiva Abhisheka): 06:00 AM - 08:00 AM or Evening 06:00 PM - 07:30 PM (avoid Rahu 07:30 AM - 09:00 AM). Tuesday (Mangalavara - Hanuman/Durga): 06:30 AM - 08:30 AM or Evening 06:00 PM - 08:00 PM (avoid Rahu 03:00 PM - 04:30 PM). Wednesday (Budhavara - Ganesha/Vishnu): 06:30 AM - 08:30 AM or Evening 06:00 PM - 07:30 PM (avoid Rahu 12:00 PM - 01:30 PM). Thursday (Guruvara - Guru/Sai/Dattatreya): 06:30 AM - 08:30 AM or Evening 06:00 PM - 08:00 PM (avoid Rahu 01:30 PM - 03:00 PM). Friday (Shukravara - Lakshmi/Devi): 06:30 AM - 08:30 AM or Evening 05:30 PM - 07:30 PM (avoid Rahu 10:30 AM - 12:00 PM). Sunday (Ravivara - Surya): Sunrise 06:15 AM - 07:45 AM (avoid Rahu 04:30 PM - 06:00 PM).'
   }
 ];
 
@@ -1749,9 +1793,10 @@ function formatMonthlySummaryForPrompt(rawList: unknown): string {
       const events = Array.isArray(item.specialEvents) && item.specialEvents.length > 0
         ? ` | Events: ${item.specialEvents.join(', ')}`
         : '';
+      const cleanTithi = formatTithiWithPakshaServer(item.tithi, item.paksha);
       const moonStr = item.moonSign ? `, MoonSign: ${item.moonSign}` : '';
       const gulikaStr = item.gulikaKalam ? `, Gulika: ${item.gulikaKalam}` : '';
-      return `${item.date} (${item.vara}): ${item.tithi} (ends ${item.tithiEndTime}), Nakshatra: ${item.nakshatra} (ends ${item.nakshatraEndTime})${moonStr}, Yoga: ${item.yoga}, Karana: ${item.karana}, Sunrise: ${item.sunrise}, Abhijit: ${item.abhijitMuhurta}, RahuKalam: ${item.rahuKalam}${gulikaStr}, AgniVasa: ${item.agniVasa}${yogas ? `, SpecialYoga: ${yogas}` : ''}${events}`;
+      return `${item.date} (${item.vara}): ${cleanTithi} (ends ${item.tithiEndTime}), Nakshatra: ${item.nakshatra} (ends ${item.nakshatraEndTime})${moonStr}, Yoga: ${item.yoga}, Karana: ${item.karana}, Sunrise: ${item.sunrise}, Abhijit: ${item.abhijitMuhurta}, RahuKalam: ${item.rahuKalam}${gulikaStr}, AgniVasa: ${item.agniVasa}${yogas ? `, SpecialYoga: ${yogas}` : ''}${events}`;
     })
     .join('\n');
 }
@@ -1933,7 +1978,7 @@ ${cleanQuery ? `"${cleanQuery}"` : '[Spoken audio attached — listen directly t
 === TODAY'S COMPLETE ASTRONOMICAL PANCHANGA (${activeCity}) ===
 - Date: ${panchangData?.dateStr || 'Today'} | Vara: ${panchangData?.vara || ''}
 - Sunrise: ${panchangData?.sunrise || ''} | Sunset: ${panchangData?.sunset || ''}
-- Tithi: ${panchangData?.tithi?.name || ''} (${panchangData?.tithi?.paksha || ''}) Ends: ${panchangData?.tithi?.endTime || ''}
+- Tithi: ${formatTithiWithPakshaServer(panchangData?.tithi?.name, panchangData?.tithi?.paksha)} Ends: ${panchangData?.tithi?.endTime || ''}
 - Nakshatra: ${panchangData?.nakshatra?.name || ''} (Pada ${panchangData?.nakshatra?.pada || ''}) Ends: ${panchangData?.nakshatra?.endTime || ''} | Moon Sign: ${panchangData?.moonSign || ''}
 - Yoga: ${panchangData?.yoga?.name || ''} | Karana: ${panchangData?.karana?.name || ''} | Dravida Solar Day: ${extras.dravidaSolarDay ?? 'N/A'}
 - Abhijit Muhurta: ${panchangData?.abhijitMuhurta || panchangData?.shubhaTimings?.abhijit || ''}
@@ -2049,6 +2094,7 @@ Respond ONLY with valid JSON matching:
     }
     res.json(parsed);
   } catch (err: unknown) {
+    console.error('[AI Guru Gemini Error]:', err);
     const exactMessage = err instanceof Error ? err.message : 'Unable to consult AI Guru right now.';
     const reqBody = req.body || {};
     console.error('[AI Guru] Request failed:', {
@@ -2056,6 +2102,7 @@ Respond ONLY with valid JSON matching:
       hasAudio: Boolean(reqBody.audioBase64),
       audioMimeType: reqBody.audioMimeType,
       audioBase64Length: typeof reqBody.audioBase64 === 'string' ? reqBody.audioBase64.length : 0,
+      hasGeminiKey: Boolean(getGeminiApiKey()),
       err,
     });
     res.status(502).json({
