@@ -18,7 +18,11 @@ import {
 } from 'lucide-react';
 import { UserProfile, PanchangaDay } from '../types/panchanga';
 import { SupportedLanguage, LANGUAGE_OPTIONS, getTranslation } from '../utils/translations';
-import { audioNarration } from '../utils/audioNarration';
+import {
+  audioNarration,
+  playUnifiedNarration,
+  stopUnifiedNarration,
+} from '../utils/audioNarration';
 import { AppRoomDatabase } from '../db/room/AppDatabase';
 import { parseJsonResponse } from '../utils/safeApiJson';
 import { buildJyotirVedaSystemInstruction } from '../utils/aiVoicePersona';
@@ -122,21 +126,10 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     setIsRecordingVoice(false);
   };
 
-  const resolveSpeechCodeForText = (text: string): string => {
-    if (/[\u0C80-\u0CFF]/.test(text)) return 'kn-IN';
-    if (/[\u0C00-\u0C7F]/.test(text)) return 'te-IN';
-    if (/[\u0D00-\u0D7F]/.test(text)) return 'ml-IN';
-    if (/[\u0B80-\u0BFF]/.test(text)) return 'ta-IN';
-    if (/[\u0900-\u097F]/.test(text)) {
-      return language === 'sa' ? 'sa-IN' : 'hi-IN';
-    }
-    return LANGUAGE_OPTIONS.find((l) => l.code === language)?.speechCode || 'en-IN';
-  };
-
   useEffect(() => {
     if (!isOpen) {
       stopDictationResources();
-      audioNarration.stop();
+      stopUnifiedNarration();
       setIsPlayingAudio(false);
     }
     return () => {
@@ -146,10 +139,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || !response) return;
-    const rawSpeech = response.voiceNarrationScript || `${response.title}. ${response.answer}`;
-    const speechReadyText = audioNarration.formatForSpeech(rawSpeech);
-    const speechCode = resolveSpeechCodeForText(speechReadyText);
-    audioNarration.prefetch(speechReadyText, speechCode);
+    // Prefetch intentionally disabled to preserve free-tier TTS quota
   }, [isOpen, response, language]);
 
   const monthlyPanchangSummary = useMemo(() => {
@@ -243,11 +233,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
   const speakResponse = (resp: AssistantResponse) => {
     const rawSpeech = resp.voiceNarrationScript || `${resp.title}. ${resp.answer}`;
-    const speechReadyText = audioNarration.formatForSpeech(rawSpeech);
     setIsPlayingAudio(true);
-    const speechCode = resolveSpeechCodeForText(speechReadyText);
-    audioNarration.speak(speechReadyText, {
-      lang: speechCode,
+    playUnifiedNarration(rawSpeech, language, {
       onEnd: () => setIsPlayingAudio(false),
       onError: () => setIsPlayingAudio(false),
     });
@@ -773,7 +760,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
   const handleToggleAudio = () => {
     if (isPlayingAudio) {
-      audioNarration.stop();
+      stopUnifiedNarration();
       setIsPlayingAudio(false);
     } else if (response) {
       speakResponse(response);
@@ -839,7 +826,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           <button
             onClick={() => {
               stopDictationResources();
-              audioNarration.stop();
+              stopUnifiedNarration();
               onClose();
             }}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"

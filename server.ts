@@ -1289,7 +1289,8 @@ app.post('/api/gemini/tts', async (req, res) => {
     }
 
     const shortCode = String(language || 'en').toLowerCase().slice(0, 2);
-    const profile = VOICE_PERSONA_PROFILES[shortCode] || VOICE_PERSONA_PROFILES.en;
+    const baseProfile = VOICE_PERSONA_PROFILES[shortCode] || VOICE_PERSONA_PROFILES.en;
+    const profile = { ...baseProfile, voiceName: 'Aoede' as const };
     const liteText = prepareNaturalSpokenText(text, false);
 
     const cacheKey = `${TTS_CACHE_VERSION}::${shortCode}::${liteText}`;

@@ -21,7 +21,11 @@ import { TranslationCorpusModal } from './components/TranslationCorpusModal';
 import { UserProfile, PanchangaDay, EventReminder } from './types/panchanga';
 import { SupportedLanguage, LANGUAGE_OPTIONS, getTranslation } from './utils/translations';
 import { AppRoomDatabase } from './db/room/AppDatabase';
-import { audioNarration } from './utils/audioNarration';
+import {
+  audioNarration,
+  playUnifiedNarration,
+  stopUnifiedNarration,
+} from './utils/audioNarration';
 import { buildPanchangaSpokenText } from './utils/panchangaNarration';
 import {
   generateDailyPanchanga,
@@ -1300,7 +1304,7 @@ export default function App() {
   const handlePlayTodayAudio = (day: PanchangaDay) => {
     audioNarration.unlock();
     if (isTodayAudioPlaying || isTodayAudioLoading) {
-      audioNarration.stop();
+      stopUnifiedNarration();
       setIsTodayAudioPlaying(false);
       setIsTodayAudioLoading(false);
       return;
@@ -1308,13 +1312,10 @@ export default function App() {
 
     const lang = profile.language || 'en';
     const textToSpeak = buildPanchangaSpokenText(day, lang);
-    const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
 
     setIsTodayAudioPlaying(true);
     setIsTodayAudioLoading(true);
-    audioNarration.speak(textToSpeak, {
-      lang: speechCode,
-      withTanpura: false,
+    playUnifiedNarration(textToSpeak, lang, {
       onLoadingChange: (loading) => setIsTodayAudioLoading(loading),
       onEnd: () => {
         setIsTodayAudioLoading(false);

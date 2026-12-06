@@ -32,7 +32,10 @@ import {
   generatePersonalizedAdvice,
   PersonalizedAdviceItem,
 } from '../utils/personalizedRecommendations';
-import { audioNarration } from '../utils/audioNarration';
+import {
+  playUnifiedNarration,
+  stopUnifiedNarration,
+} from '../utils/audioNarration';
 import { AppRoomDatabase } from '../db/room/AppDatabase';
 
 interface PersonalizedRecommendationsViewProps {
@@ -76,10 +79,10 @@ export const PersonalizedRecommendationsView: React.FC<PersonalizedRecommendatio
 
   const handleToggleAudio = (item: PersonalizedAdviceItem) => {
     if (playingItemId === item.id) {
-      audioNarration.stop();
+      stopUnifiedNarration();
       setPlayingItemId(null);
     } else {
-      audioNarration.stop();
+      stopUnifiedNarration();
       setPlayingItemId(item.id);
 
       const titleToSpeak = getLocalizedAdviceTitle(item, language).replace(/[()]/g, ', ');
@@ -93,11 +96,8 @@ export const PersonalizedRecommendationsView: React.FC<PersonalizedRecommendatio
         language === 'sa' ? 'प्रसन्नमनसा अग्रे गच्छ, शुभं भवतु।' :
         'Stay calm and confident today—you have got this.';
       const text = `${titleToSpeak}. ${descToSpeak} ${warmClosing}`;
-      const speechCode =
-        LANGUAGE_OPTIONS.find((l) => l.code === language)?.speechCode || 'en-IN';
 
-      audioNarration.speak(text, {
-        lang: speechCode,
+      playUnifiedNarration(text, language, {
         onEnd: () => setPlayingItemId(null),
         onError: () => setPlayingItemId(null),
       });
@@ -238,11 +238,6 @@ export const PersonalizedRecommendationsView: React.FC<PersonalizedRecommendatio
                 {/* Audio Button */}
                 <button
                   onClick={() => handleToggleAudio(item)}
-                  onPointerEnter={() => {
-                    const text = `${getLocalizedAdviceTitle(item, language)}. ${getLocalizedAdviceDescription(item, language)}`;
-                    const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === language)?.speechCode || 'en-IN';
-                    audioNarration.prefetch(text, speechCode);
-                  }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
                     isPlaying
                       ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'

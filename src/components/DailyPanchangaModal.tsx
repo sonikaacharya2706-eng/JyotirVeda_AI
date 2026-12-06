@@ -65,9 +65,12 @@ import {
   getLocalizedChoghadiyaName,
   getLocalizedChoghadiyaNature,
 } from '../utils/translations';
-import { audioNarration } from '../utils/audioNarration';
-import { buildPanchangaNarrationScript, buildPanchangaSpokenText } from '../utils/panchangaNarration';
-import { parseJsonResponse } from '../utils/safeApiJson';
+import {
+  audioNarration,
+  playUnifiedNarration,
+  stopUnifiedNarration,
+} from '../utils/audioNarration';
+import { buildPanchangaNarrationScript } from '../utils/panchangaNarration';
 import { generateDailyPanchanga, formatDateDDMMYYYY } from '../utils/panchangaEngine';
 import { FEATURE_FLAGS } from '../config/featureFlags';
 
@@ -113,18 +116,13 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
 
   useEffect(() => {
     setAudioScript(null);
-    audioNarration.stop();
+    stopUnifiedNarration();
     setIsPlayingAudio(false);
-
-    if (day) {
-      const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
-      audioNarration.prefetch(buildPanchangaSpokenText(day, lang), speechCode);
-    }
   }, [day?.dateStr, lang]);
 
   useEffect(() => {
     return () => {
-      audioNarration.stop();
+      stopUnifiedNarration();
       setIsPlayingAudio(false);
     };
   }, []);
@@ -247,7 +245,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
     audioNarration.unlock();
 
     if (isPlayingAudio || loadingAudio) {
-      audioNarration.stop();
+      stopUnifiedNarration();
       setIsPlayingAudio(false);
       setLoadingAudio(false);
       return;
@@ -259,15 +257,11 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
     }
 
     const textToSpeak = `${immediateScript.sankalpaIntro || ''} ${immediateScript.dailyNarration || ''}`.trim();
-    const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === lang)?.speechCode || 'en-IN';
 
     setLoadingAudio(true);
     setIsPlayingAudio(true);
 
-    // Start speaking immediately inside the user click gesture (zero waiting for LLM bulletin)
-    audioNarration.speak(textToSpeak, {
-      lang: speechCode,
-      withTanpura: false,
+    playUnifiedNarration(textToSpeak, lang, {
       onLoadingChange: (loading) => setLoadingAudio(loading),
       onEnd: () => {
         setLoadingAudio(false);
@@ -278,39 +272,6 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
         setIsPlayingAudio(false);
       },
     });
-
-    // Optionally enrich the written Sankalpa/Puja transcript card in the background without blocking audio
-    if (!audioScript) {
-      const { timeOfDay, localTimeStr } = getClientTimeContext();
-      fetch('/api/gemini/audio-bulletin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          panchangData: enrichedDay,
-          role: profile.occupation || userRole,
-          language: lang,
-          timeOfDay,
-          localTimeStr,
-        }),
-      })
-        .then((res) =>
-          parseJsonResponse<{
-            sankalpaIntro?: string;
-            dailyNarration?: string;
-            summaryText?: string;
-            kannadaSummary?: string;
-            recommendedPuja?: string;
-          }>(res)
-        )
-        .then((parsed) => {
-          if (parsed && (parsed.dailyNarration || parsed.sankalpaIntro)) {
-            setAudioScript(parsed);
-          }
-        })
-        .catch(() => {
-          /* keep immediate localized script */
-        });
-    }
   };
 
   const handleExportDayPDF = () => {

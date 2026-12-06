@@ -34,7 +34,10 @@ import {
   getLocalizedTempleDescription,
   getLocalizedTempleEventSignificance,
 } from '../utils/translations';
-import { audioNarration } from '../utils/audioNarration';
+import {
+  playUnifiedNarration,
+  stopUnifiedNarration,
+} from '../utils/audioNarration';
 import { AppRoomDatabase } from '../db/room/AppDatabase';
 import { FEATURE_FLAGS } from '../config/featureFlags';
 
@@ -219,28 +222,12 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
 
   const handlePlayAudio = (id: string, text: string) => {
     if (playingAudioId === id) {
-      audioNarration.stop();
+      stopUnifiedNarration();
       setPlayingAudioId(null);
     } else {
-      audioNarration.stop();
+      stopUnifiedNarration();
       setPlayingAudioId(id);
-      const speechCode =
-        language === 'kn'
-          ? 'kn-IN'
-          : language === 'hi'
-          ? 'hi-IN'
-          : language === 'te'
-          ? 'te-IN'
-          : language === 'ta'
-          ? 'ta-IN'
-          : language === 'ml'
-          ? 'ml-IN'
-          : language === 'sa'
-          ? 'sa-IN'
-          : 'en-IN';
-
-      audioNarration.speak(text, {
-        lang: speechCode,
+      playUnifiedNarration(text, language, {
         onEnd: () => setPlayingAudioId(null),
         onError: () => setPlayingAudioId(null),
       });
@@ -323,7 +310,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
 
           <button
             onClick={() => {
-              audioNarration.stop();
+              stopUnifiedNarration();
               onClose();
             }}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
@@ -553,11 +540,6 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
                         <button
                           type="button"
                           onClick={() => handlePlayAudio(event.id, audioDesc)}
-                          onPointerEnter={() => {
-                            const speechCode =
-                              language === 'kn' ? 'kn-IN' : language === 'hi' ? 'hi-IN' : language === 'te' ? 'te-IN' : language === 'ta' ? 'ta-IN' : language === 'ml' ? 'ml-IN' : language === 'sa' ? 'sa-IN' : 'en-IN';
-                            audioNarration.prefetch(audioDesc, speechCode);
-                          }}
                           className={`p-2 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
                             isAudioActive
                               ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
@@ -964,7 +946,7 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
           <button
             type="button"
             onClick={() => {
-              audioNarration.stop();
+              stopUnifiedNarration();
               onClose();
             }}
             className="px-4 py-1.5 rounded-xl text-xs font-bold text-slate-800 hover:bg-stone-200 transition-colors cursor-pointer"

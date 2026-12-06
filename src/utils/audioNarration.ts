@@ -1,25 +1,19 @@
 /**
  * Audio Narration Engine for Vedic Panchanga
- * Instant-start multilingual human-like Gemini 3.8 Neural TTS (/api/gemini/tts)
- * with synchronous Web Audio API gesture unlocking, background prefetching,
- * sentence-chunked parallel streaming, and natural SpeechSynthesis fallback.
+ * Unified single-pipeline Gemini Neural TTS (/api/gemini/tts) with Aoede voice,
+ * synchronous Web Audio API gesture unlocking, and WAV/PCM playback across all 7 languages.
  */
 
 import { getClientTimeContext } from './timeOfDayGreeting';
 
-export const VOICE_SAMPLE_ASSETS: Record<'sa' | 'ml' | 'kn' | 'te' | 'hi' | 'ta' | 'en', string> = {
-  sa: '/assets/voice-samples/sent_10_87b7c87d.wav',
-  ml: '/assets/voice-samples/mlf_01130_00265871390_e5ba1e1d.wav',
-  kn: '/assets/voice-samples/knf_09696_02117259523_51556912.wav',
-  te: '/assets/voice-samples/tef_09935_01765757183_a17010c5.wav',
-  hi: '/assets/voice-samples/sent_10_87b7c87d.wav',
-  ta: '/assets/voice-samples/mlf_01130_00265871390_e5ba1e1d.wav',
-  en: '/assets/voice-samples/knf_09696_02117259523_51556912.wav',
-};
+export interface UnifiedNarrationCallbacks {
+  onStart?: () => void;
+  onLoadingChange?: (isLoading: boolean) => void;
+  onEnd?: () => void;
+  onError?: () => void;
+}
 
 interface SpeakOptions {
-  rate?: number;
-  pitch?: number;
   lang?: string; // 'kn-IN', 'ml-IN', 'sa-IN', 'te-IN', 'hi-IN', 'ta-IN', 'en-IN'
   withTanpura?: boolean;
   withOmSound?: boolean; // Gentle, very mild Om resonance during narration (default: true)
@@ -49,8 +43,6 @@ class AudioNarrationService {
   } | null = null;
   private isOmActive = false;
   private currentSourceNode: AudioBufferSourceNode | null = null;
-  private activeStreamNodes: AudioBufferSourceNode[] = [];
-  private activeStreamAbort: AbortController | null = null;
   private currentAudioEl: HTMLAudioElement | null = null;
   private ttsWavCache: Map<string, TtsAudioPayload> = new Map();
   private inFlightTts: Map<string, Promise<TtsAudioPayload | null>> = new Map();
@@ -434,7 +426,7 @@ class AudioNarrationService {
   private fetchChunkTts(
     chunk: string,
     shortLang: string,
-    timeoutMs = 4000
+    timeoutMs = 15000
   ): Promise<TtsAudioPayload | null> {
     const key = this.getCacheKey(shortLang, chunk);
     const cached = this.ttsWavCache.get(key);
@@ -468,6 +460,7 @@ class AudioNarrationService {
           body: JSON.stringify({
             text: chunk,
             language: shortLang,
+            voiceName: 'Aoede',
             timeOfDay,
             localTimeStr,
           }),
@@ -531,49 +524,6 @@ class AudioNarrationService {
     } else if (options.withOmSound !== false) {
       this.startGentleOmSound(0.06);
     }
-  }
-
-  /**
-   * Plays an uploaded native human sample clip for a given short language code ('sa' | 'ml' | 'kn' | 'te')
-   */
-  public playReferenceSample(
-    langCode: string,
-    callbacks: { onStart?: () => void; onEnd?: () => void; onError?: () => void } = {}
-  ): boolean {
-    const shortCode = langCode.toLowerCase().slice(0, 2) as keyof typeof VOICE_SAMPLE_ASSETS;
-    const assetUrl = VOICE_SAMPLE_ASSETS[shortCode];
-    if (!assetUrl) return false;
-
-    this.unlock();
-    this.stop();
-    const token = ++this.playbackToken;
-    const audio = new Audio(assetUrl);
-    this.currentAudioEl = audio;
-    this.isSpeaking = true;
-    callbacks.onStart?.();
-
-    audio.onended = () => {
-      if (this.playbackToken !== token) return;
-      this.currentAudioEl = null;
-      this.isSpeaking = false;
-      callbacks.onEnd?.();
-    };
-
-    audio.onerror = () => {
-      if (this.playbackToken !== token) return;
-      this.currentAudioEl = null;
-      this.isSpeaking = false;
-      callbacks.onError?.();
-    };
-
-    audio.play().catch(() => {
-      if (this.playbackToken !== token) return;
-      this.currentAudioEl = null;
-      this.isSpeaking = false;
-      callbacks.onError?.();
-    });
-
-    return true;
   }
 
   /**
@@ -750,254 +700,8 @@ class AudioNarrationService {
   }
 
   /**
-   * Streams 24kHz Int16 LE PCM chunks progressively from /api/gemini/tts-stream and schedules
-   * gapless Web Audio API playback in ~1-2s with native 1.0 pitch — never timing out on long narrations.
-   */
-  private async streamLiveHumanAudio(
-    text: string,
-    shortLang: string,
-    options: SpeakOptions,
-    token: number
-  ): Promise<boolean> {
-    if (this.playbackToken !== token) return false;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-    const ctx = this.ensureAudioContext();
-    if (!ctx) return false;
-
-    const controller = new AbortController();
-    this.activeStreamAbort = controller;
-
-    try {
-      if (ctx.state === 'suspended') {
-        await ctx.resume();
-      }
-
-      const { timeOfDay, localTimeStr } = getClientTimeContext();
-      const res = await fetch('/api/gemini/tts-stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, language: shortLang, timeOfDay, localTimeStr }),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        console.error('[AudioNarration] Gemini live TTS request failed', {
-          status: res.status,
-          response: await res.text(),
-        });
-        return false;
-      }
-      if (!res.body) {
-        console.error('[AudioNarration] Gemini live TTS response has no body');
-        return false;
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let lineBuffer = '';
-      let nextStartTime = 0;
-      let started = false;
-      let receivedAnyAudio = false;
-      let streamError: string | null = null;
-      let lastScheduledNode: AudioBufferSourceNode | null = null;
-      const rawPcmPieces: Uint8Array[] = [];
-
-      const schedulePcm24kChunk = (base64Pcm: string, sampleRate = 24000) => {
-        if (this.playbackToken !== token) return;
-        const binary = atob(base64Pcm);
-        const byteLen = binary.length - (binary.length % 2);
-        if (byteLen <= 0) return;
-
-        const bytes = new Uint8Array(byteLen);
-        for (let i = 0; i < byteLen; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        rawPcmPieces.push(bytes);
-
-        const sampleCount = byteLen / 2;
-        const floatSamples = new Float32Array(sampleCount);
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const fadeLen = !started ? Math.min(360, sampleCount) : 0; // Gentle 15ms soft fade-in on entry
-        for (let i = 0; i < sampleCount; i++) {
-          let sample = view.getInt16(i * 2, true) / 32768;
-          if (fadeLen > 0 && i < fadeLen) {
-            sample *= i / fadeLen;
-          }
-          floatSamples[i] = sample;
-        }
-
-        const audioBuffer = ctx.createBuffer(1, sampleCount, sampleRate);
-        audioBuffer.copyToChannel(floatSamples, 0);
-
-        const source = ctx.createBufferSource();
-        source.buffer = audioBuffer;
-        source.playbackRate.value = 1.0;
-        source.connect(ctx.destination);
-
-        const now = ctx.currentTime;
-        if (nextStartTime < now + 0.03) {
-          nextStartTime = now + 0.04;
-        }
-        source.start(nextStartTime);
-        nextStartTime += audioBuffer.duration;
-
-        this.activeStreamNodes.push(source);
-        lastScheduledNode = source;
-        receivedAnyAudio = true;
-
-        source.onended = () => {
-          const idx = this.activeStreamNodes.indexOf(source);
-          if (idx >= 0) this.activeStreamNodes.splice(idx, 1);
-        };
-
-        if (!started) {
-          started = true;
-          this.isSpeaking = true;
-          this.startAmbienceForNarration(options);
-          options.onStart?.();
-        }
-      };
-
-      let directAudioPayload = null as TtsAudioPayload | null;
-
-      const processLine = (line: string) => {
-        const trimmed = line.trim();
-        if (!trimmed) return;
-        try {
-          const parsed = JSON.parse(trimmed) as {
-            pcm24k?: string;
-            audioBase64?: string;
-            mimeType?: string;
-            sampleRate?: number;
-            error?: string;
-            done?: boolean;
-          };
-          if (parsed.pcm24k) {
-            schedulePcm24kChunk(parsed.pcm24k, parsed.sampleRate || 24000);
-          } else if (parsed.audioBase64) {
-            directAudioPayload = {
-              audioBase64: parsed.audioBase64,
-              mimeType: parsed.mimeType || 'audio/mpeg',
-            };
-          }
-          if (parsed.error) {
-            streamError = parsed.error;
-          }
-        } catch {
-          /* ignore partial/malformed chunk */
-        }
-      };
-
-      while (true) {
-        if (this.playbackToken !== token) return false;
-        const { done, value } = await reader.read();
-        if (done) break;
-        lineBuffer += decoder.decode(value, { stream: true });
-        const lines = lineBuffer.split('\n');
-        lineBuffer = lines.pop() || '';
-        for (const line of lines) {
-          processLine(line);
-        }
-      }
-      if (lineBuffer.trim()) {
-        processLine(lineBuffer);
-      }
-
-      if (directAudioPayload && !receivedAnyAudio && this.playbackToken === token) {
-        const cacheKey = this.getCacheKey(shortLang, text);
-        this.ttsWavCache.set(cacheKey, directAudioPayload);
-        return await this.playWavBase64Promise(
-          directAudioPayload.audioBase64,
-          options,
-          token,
-          true,
-          directAudioPayload.mimeType
-        );
-      }
-
-      if (!receivedAnyAudio || this.playbackToken !== token) {
-        if (streamError) {
-          console.error('[AudioNarration] Gemini live TTS produced no audio:', streamError);
-        } else if (!receivedAnyAudio) {
-          console.error('[AudioNarration] Gemini live TTS stream ended without audio or an error');
-        }
-        return false;
-      }
-
-      // Cache completed WAV in browser memory so replaying the same narration starts in 0ms
-      try {
-        const totalPcmBytes = rawPcmPieces.reduce((acc, p) => acc + p.length, 0);
-        if (totalPcmBytes > 0 && totalPcmBytes < 4 * 1024 * 1024) {
-          const wavBytes = new Uint8Array(44 + totalPcmBytes);
-          const dv = new DataView(wavBytes.buffer);
-          const writeAscii = (offset: number, str: string) => {
-            for (let i = 0; i < str.length; i++) wavBytes[offset + i] = str.charCodeAt(i);
-          };
-          writeAscii(0, 'RIFF');
-          dv.setUint32(4, 36 + totalPcmBytes, true);
-          writeAscii(8, 'WAVE');
-          writeAscii(12, 'fmt ');
-          dv.setUint32(16, 16, true);
-          dv.setUint16(20, 1, true);
-          dv.setUint16(22, 1, true);
-          dv.setUint32(24, 24000, true);
-          dv.setUint32(28, 48000, true);
-          dv.setUint16(32, 2, true);
-          dv.setUint16(34, 16, true);
-          writeAscii(36, 'data');
-          dv.setUint32(40, totalPcmBytes, true);
-          let writeOffset = 44;
-          for (const piece of rawPcmPieces) {
-            wavBytes.set(piece, writeOffset);
-            writeOffset += piece.length;
-          }
-          let binStr = '';
-          const step = 0x8000;
-          for (let i = 0; i < wavBytes.length; i += step) {
-            binStr += String.fromCharCode(...wavBytes.subarray(i, i + step));
-          }
-          const wavB64 = btoa(binStr);
-          const cacheKey = this.getCacheKey(shortLang, text);
-          if (this.ttsWavCache.size >= 40) {
-            const oldestKey = this.ttsWavCache.keys().next().value;
-            if (oldestKey) this.ttsWavCache.delete(oldestKey);
-          }
-          this.ttsWavCache.set(cacheKey, { audioBase64: wavB64, mimeType: 'audio/wav' });
-        }
-      } catch {
-        /* ignore local cache encoding issues */
-      }
-
-      // Wait until the final scheduled buffer finishes playing naturally
-      const remainingMs = Math.max(0, Math.round((nextStartTime - ctx.currentTime) * 1000));
-      if (lastScheduledNode && remainingMs > 20) {
-        await new Promise<void>((resolve) => {
-          const fallbackTimer = setTimeout(resolve, remainingMs + 150);
-          const prevOnEnded = lastScheduledNode!.onended;
-          lastScheduledNode!.onended = (ev) => {
-            clearTimeout(fallbackTimer);
-            prevOnEnded?.call(lastScheduledNode!, ev);
-            resolve();
-          };
-        });
-      }
-
-      return this.playbackToken === token;
-    } catch (err: unknown) {
-      if (!controller.signal.aborted) {
-        console.error('[AudioNarration] Gemini live TTS stream failed', err);
-      }
-      return false;
-    } finally {
-      if (this.activeStreamAbort === controller) {
-        this.activeStreamAbort = null;
-      }
-    }
-  }
-
-  /**
-   * Speaks text immediately using cached WAV or progressive live-streamed warm human audio
-   * conditioned on the attached .wav reference samples, avoiding robotic browser voice fallback.
+   * Speaks text exclusively via the unified /api/gemini/tts (Aoede) pipeline
+   * and Web Audio API WAV/PCM playback—ensuring identical voice everywhere in the app.
    */
   public speak(text: string, options: SpeakOptions = {}): void {
     // Synchronously unlock Web Audio inside the click gesture before any async step
@@ -1021,9 +725,9 @@ class AudioNarrationService {
     const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
     options.onLoadingChange?.(!isFirstCached && isOnline);
 
-    // Fetch opening chunk (<= 120 chars, 4s timeout) immediately & pipeline rest if online
-    const chunkFetches: Promise<TtsAudioPayload | null>[] = chunks.map((chunk, idx) =>
-      this.fetchChunkTts(chunk, shortLang, idx === 0 ? 4000 : 12000)
+    // Fetch all chunks through /api/gemini/tts (Aoede) with a generous 15s timeout
+    const chunkFetches: Promise<TtsAudioPayload | null>[] = chunks.map((chunk) =>
+      this.fetchChunkTts(chunk, shortLang, 15000)
     );
 
     const runQueue = async () => {
@@ -1048,7 +752,6 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Primary path: parallel pre-started Gemini TTS / Edge Neural TTS (/api/gemini/tts)
         const ttsPayload = await chunkFetches[i];
         if (this.playbackToken !== token) return;
 
@@ -1065,28 +768,6 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Stop loading indicator immediately once network TTS fails/times out or offline
-        if (i === 0) {
-          options.onLoadingChange?.(false);
-        }
-
-        // Secondary path: Progressive live 24kHz PCM streaming (/api/gemini/tts-stream) if online
-        const streamed = await this.streamLiveHumanAudio(chunk, shortLang, options, token);
-        if (this.playbackToken !== token) return;
-        if (streamed) continue;
-
-        // Offline fallback: check installed local Web Speech API voice for that language
-        const spokenOffline = await this.playOfflineSpeechSynthesis(
-          chunk,
-          targetLang,
-          options,
-          token,
-          i === 0
-        );
-        if (this.playbackToken !== token) return;
-        if (spokenOffline) continue;
-
-        // No cached audio and no installed local voice for this language offline
         if (this.playbackToken === token) {
           options.onLoadingChange?.(false);
           this.isSpeaking = false;
@@ -1094,7 +775,7 @@ class AudioNarrationService {
             this.stopTanpuraDrone();
           }
           this.stopGentleOmSound();
-          if (typeof window !== 'undefined') {
+          if (typeof window !== 'undefined' && navigator.onLine === false) {
             window.dispatchEvent(
               new CustomEvent('jyotirveda:audio-toast', {
                 detail: {
@@ -1123,136 +804,8 @@ class AudioNarrationService {
     void runQueue();
   }
 
-  private async playOfflineSpeechSynthesis(
-    chunk: string,
-    targetLang: string,
-    options: SpeakOptions,
-    token: number,
-    isFirstChunk: boolean
-  ): Promise<boolean> {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      return false;
-    }
-
-    const resolveVoices = async (): Promise<SpeechSynthesisVoice[]> => {
-      const initial = window.speechSynthesis.getVoices();
-      if (initial && initial.length > 0) return initial;
-      return new Promise<SpeechSynthesisVoice[]>((resolve) => {
-        let done = false;
-        const timer = window.setTimeout(() => {
-          if (!done) {
-            done = true;
-            resolve(window.speechSynthesis.getVoices() || []);
-          }
-        }, 120);
-        window.speechSynthesis.onvoiceschanged = () => {
-          if (!done) {
-            done = true;
-            window.clearTimeout(timer);
-            resolve(window.speechSynthesis.getVoices() || []);
-          }
-        };
-      });
-    };
-
-    const voices = await resolveVoices();
-    if (this.playbackToken !== token) return false;
-
-    const targetLower = (targetLang || 'en-IN').toLowerCase();
-    const short = targetLower.slice(0, 2);
-    const matchedVoice =
-      voices.find((v) => v.lang.toLowerCase() === targetLower) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-in`)) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-`)) ||
-      voices.find((v) => v.lang.toLowerCase() === short) ||
-      (short === 'sa' ? voices.find((v) => v.lang.toLowerCase().startsWith('hi')) : undefined);
-
-    if (!matchedVoice) {
-      return false;
-    }
-
-    return new Promise<boolean>((resolve) => {
-      try {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(chunk);
-        utterance.voice = matchedVoice;
-        utterance.lang = matchedVoice.lang || targetLang || 'en-IN';
-        utterance.rate = options.rate ?? 0.95;
-        utterance.pitch = options.pitch ?? 1.02;
-
-        let settled = false;
-        const finish = (ok: boolean) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(safetyTimer);
-          resolve(ok);
-        };
-
-        const safetyTimer = window.setTimeout(() => {
-          finish(true);
-        }, Math.max(4000, chunk.length * 95));
-
-        utterance.onstart = () => {
-          if (this.playbackToken !== token) {
-            window.speechSynthesis.cancel();
-            finish(false);
-            return;
-          }
-          this.isSpeaking = true;
-          if (isFirstChunk) {
-            options.onLoadingChange?.(false);
-            this.startAmbienceForNarration(options);
-            options.onStart?.();
-          }
-        };
-
-        utterance.onend = () => finish(this.playbackToken === token);
-        utterance.onerror = () => finish(false);
-
-        if (isFirstChunk) {
-          options.onLoadingChange?.(false);
-          this.startAmbienceForNarration(options);
-          options.onStart?.();
-        }
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        resolve(false);
-      }
-    });
-  }
-
   public stop(): void {
     this.playbackToken += 1;
-
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        /* ignore */
-      }
-    }
-
-    if (this.activeStreamAbort) {
-      try {
-        this.activeStreamAbort.abort();
-      } catch {
-        /* ignore */
-      }
-      this.activeStreamAbort = null;
-    }
-
-    if (this.activeStreamNodes.length > 0) {
-      for (const node of this.activeStreamNodes) {
-        try {
-          node.onended = null;
-          node.stop();
-          node.disconnect();
-        } catch {
-          /* ignore */
-        }
-      }
-      this.activeStreamNodes = [];
-    }
 
     if (this.currentSourceNode) {
       try {
@@ -1290,3 +843,53 @@ class AudioNarrationService {
 }
 
 export const audioNarration = new AudioNarrationService();
+
+const SHORT_LANG_TO_BCP47: Record<string, string> = {
+  kn: 'kn-IN',
+  te: 'te-IN',
+  ml: 'ml-IN',
+  ta: 'ta-IN',
+  hi: 'hi-IN',
+  sa: 'sa-IN',
+  en: 'en-IN',
+};
+
+function resolveUnifiedSpeechCode(text: string, language: string): string {
+  if (/[\u0C80-\u0CFF]/.test(text)) return 'kn-IN';
+  if (/[\u0C00-\u0C7F]/.test(text)) return 'te-IN';
+  if (/[\u0D00-\u0D7F]/.test(text)) return 'ml-IN';
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'ta-IN';
+  if (/[\u0900-\u097F]/.test(text)) {
+    const hint = String(language || '').toLowerCase();
+    return hint.startsWith('sa') ? 'sa-IN' : 'hi-IN';
+  }
+  const short = String(language || 'en').slice(0, 2).toLowerCase();
+  return SHORT_LANG_TO_BCP47[short] || 'en-IN';
+}
+
+export function stopUnifiedNarration(): void {
+  audioNarration.stop();
+}
+
+/**
+ * Single shared narration pipeline used by EVERY audio button in the app
+ * (AI Guru "Listen Narration", Today's Panchang Audio button, DailyPanchangaModal, etc.).
+ * Always hits /api/gemini/tts with the Aoede voice and identical WAV/PCM playback.
+ */
+export function playUnifiedNarration(
+  text: string,
+  language: string,
+  callbacks?: UnifiedNarrationCallbacks
+): void {
+  audioNarration.unlock();
+  const speechReadyText = audioNarration.formatForSpeech(text);
+  const resolvedLang = resolveUnifiedSpeechCode(speechReadyText, language);
+  audioNarration.speak(speechReadyText, {
+    lang: resolvedLang,
+    withTanpura: false,
+    onStart: callbacks?.onStart,
+    onLoadingChange: callbacks?.onLoadingChange,
+    onEnd: callbacks?.onEnd,
+    onError: callbacks?.onError,
+  });
+}

@@ -937,7 +937,8 @@ app.post("/api/gemini/tts", async (req, res) => {
       return res.status(400).json({ error: "text is required" });
     }
     const shortCode = String(language || "en").toLowerCase().slice(0, 2);
-    const profile = VOICE_PERSONA_PROFILES[shortCode] || VOICE_PERSONA_PROFILES.en;
+    const baseProfile = VOICE_PERSONA_PROFILES[shortCode] || VOICE_PERSONA_PROFILES.en;
+    const profile = { ...baseProfile, voiceName: "Aoede" };
     const liteText = prepareNaturalSpokenText(text, false);
     const cacheKey = `${TTS_CACHE_VERSION}::${shortCode}::${liteText}`;
     const cachedHit = ttsServerCache.get(cacheKey);
