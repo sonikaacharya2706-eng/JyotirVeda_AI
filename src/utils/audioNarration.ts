@@ -324,13 +324,13 @@ class AudioNarrationService {
   }
 
   /**
-   * Splits the opening phrase/sentence (<= 120 chars) so the first /api/gemini/tts chunk
-   * returns in ~300-500 ms while subsequent chunks fetch in parallel in the background.
+   * Keeps normal narrations (<= 700 chars) in ONE single /api/gemini/tts (Aoede) request
+   * with zero mid-speech transitions, only splitting very long text on sentence boundaries.
    */
   private splitIntoSpeechChunks(text: string): string[] {
     const cleaned = this.cleanForSpeech(text);
     if (!cleaned) return [];
-    if (cleaned.length <= 120) return [cleaned];
+    if (cleaned.length <= 700) return [cleaned];
 
     const sentences = cleaned
       .split(/(?<=[.!?।॥])\s+/)
@@ -338,38 +338,8 @@ class AudioNarrationService {
       .filter(Boolean);
 
     const chunks: string[] = [];
-    let firstSentence = sentences[0] || cleaned;
-    let remainingStartIdx = 1;
-
-    if (firstSentence.length > 120) {
-      // Break long opening sentence on a comma/semicolon/space before 120 chars
-      const subSlice = firstSentence.slice(0, 120);
-      const breakAt = Math.max(
-        subSlice.lastIndexOf(','),
-        subSlice.lastIndexOf(';'),
-        subSlice.lastIndexOf(':')
-      );
-      const splitIdx = breakAt >= 36 ? breakAt + 1 : subSlice.lastIndexOf(' ');
-      if (splitIdx >= 24) {
-        chunks.push(firstSentence.slice(0, splitIdx).trim());
-        const leftover = firstSentence.slice(splitIdx).trim();
-        if (leftover) {
-          sentences[0] = leftover;
-          remainingStartIdx = 0;
-        }
-      } else {
-        chunks.push(firstSentence.slice(0, 120).trim());
-        sentences[0] = firstSentence.slice(120).trim();
-        remainingStartIdx = 0;
-      }
-    } else {
-      chunks.push(firstSentence);
-    }
-
     let buffer = '';
-    for (let i = remainingStartIdx; i < sentences.length; i++) {
-      const part = sentences[i];
-      if (!part) continue;
+    for (const part of sentences) {
       const candidate = buffer ? `${buffer} ${part}` : part;
       if (candidate.length <= 650 || !buffer) {
         buffer = candidate;
@@ -384,7 +354,7 @@ class AudioNarrationService {
   }
 
   private getCacheKey(shortLang: string, chunk: string): string {
-    return `${shortLang}::${chunk}`;
+    return `v11::${shortLang}::${chunk}`;
   }
 
   private async getPersistedTtsAudio(key: string): Promise<TtsAudioPayload | null> {
@@ -700,11 +670,12 @@ class AudioNarrationService {
   }
 
   /**
-   * Speaks text exclusively via the unified /api/gemini/tts (Aoede) pipeline
-   * and Web Audio API WAV/PCM playback—ensuring identical voice everywhere in the app.
+   * Speaks text exclusively via the unified /api/gemini/tts (Aoede) pipeline.
+   * Never runs window.speechSynthesis in parallel or on chunk 2+; falls back to
+   * window.speechSynthesis strictly when offline OR if chunk 0 /api/gemini/tts explicitly fails.
    */
   public speak(text: string, options: SpeakOptions = {}): void {
-    // Synchronously unlock Web Audio inside the click gesture before any async step
+    // Synchronously unlock Web Audio and stop any previous audio or SpeechSynthesis inside click gesture
     this.unlock();
     this.stop();
 
@@ -724,11 +695,6 @@ class AudioNarrationService {
     const isFirstCached = this.ttsWavCache.has(firstKey);
     const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
     options.onLoadingChange?.(!isFirstCached && isOnline);
-
-    // Fetch all chunks through /api/gemini/tts (Aoede) with a generous 15s timeout
-    const chunkFetches: Promise<TtsAudioPayload | null>[] = chunks.map((chunk) =>
-      this.fetchChunkTts(chunk, shortLang, 15000)
-    );
 
     const runQueue = async () => {
       for (let i = 0; i < chunks.length; i++) {
@@ -752,11 +718,19 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        const ttsPayload = await chunkFetches[i];
+        // Only fetch if online; sequentially fetch each chunk via /api/gemini/tts (Aoede)
+        let ttsPayload: TtsAudioPayload | null = null;
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          ttsPayload = await this.fetchChunkTts(chunk, shortLang, 15000);
+        }
         if (this.playbackToken !== token) return;
 
         if (ttsPayload) {
           options.onLoadingChange?.(false);
+          // Warm next chunk in background strictly AFTER current Gemini Aoede chunk succeeded
+          if (i + 1 < chunks.length) {
+            void this.fetchChunkTts(chunks[i + 1], shortLang, 15000);
+          }
           const played = await this.playWavBase64Promise(
             ttsPayload.audioBase64,
             options,
@@ -766,6 +740,27 @@ class AudioNarrationService {
           );
           if (this.playbackToken !== token) return;
           if (played) continue;
+        }
+
+        // Only fall back to local browser SpeechSynthesis on initial chunk 0 when truly offline
+        // or when /api/gemini/tts failed completely — NEVER switch voices mid-playback on chunk 2+
+        if (i === 0 && (navigator.onLine === false || !ttsPayload)) {
+          const fullText = chunks.join(' ');
+          const spokeOffline = await this.playOfflineSpeechSynthesisOnly(
+            fullText,
+            targetLang,
+            options,
+            token
+          );
+          if (this.playbackToken !== token) return;
+          if (spokeOffline) {
+            options.onLoadingChange?.(false);
+            this.isSpeaking = false;
+            this.stopTanpuraDrone();
+            this.stopGentleOmSound();
+            options.onEnd?.();
+            return;
+          }
         }
 
         if (this.playbackToken === token) {
@@ -804,8 +799,61 @@ class AudioNarrationService {
     void runQueue();
   }
 
+  private async playOfflineSpeechSynthesisOnly(
+    fullText: string,
+    targetLang: string,
+    options: SpeakOptions,
+    token: number
+  ): Promise<boolean> {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return false;
+    }
+    const voices = window.speechSynthesis.getVoices() || [];
+    const targetLower = (targetLang || 'en-IN').toLowerCase();
+    const short = targetLower.slice(0, 2);
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === targetLower) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-in`)) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-`)) ||
+      voices.find((v) => v.lang.toLowerCase() === short);
+
+    if (!matchedVoice) return false;
+
+    return new Promise<boolean>((resolve) => {
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(fullText);
+        utterance.voice = matchedVoice;
+        utterance.lang = matchedVoice.lang || targetLang || 'en-IN';
+        utterance.rate = 0.96;
+        utterance.onstart = () => {
+          if (this.playbackToken !== token) {
+            window.speechSynthesis.cancel();
+            resolve(false);
+            return;
+          }
+          options.onLoadingChange?.(false);
+          options.onStart?.();
+        };
+        utterance.onend = () => resolve(this.playbackToken === token);
+        utterance.onerror = () => resolve(false);
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
   public stop(): void {
     this.playbackToken += 1;
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
 
     if (this.currentSourceNode) {
       try {
@@ -868,19 +916,34 @@ function resolveUnifiedSpeechCode(text: string, language: string): string {
 }
 
 export function stopUnifiedNarration(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      /* ignore */
+    }
+  }
   audioNarration.stop();
 }
 
 /**
  * Single shared narration pipeline used by EVERY audio button in the app
  * (AI Guru "Listen Narration", Today's Panchang Audio button, DailyPanchangaModal, etc.).
- * Always hits /api/gemini/tts with the Aoede voice and identical WAV/PCM playback.
+ * Immediately cancels any window.speechSynthesis or previous audio, then synthesizes via
+ * /api/gemini/tts (Aoede voice) with WAV/PCM playback.
  */
 export function playUnifiedNarration(
   text: string,
   language: string,
   callbacks?: UnifiedNarrationCallbacks
 ): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      /* ignore */
+    }
+  }
   audioNarration.unlock();
   const speechReadyText = audioNarration.formatForSpeech(text);
   const resolvedLang = resolveUnifiedSpeechCode(speechReadyText, language);

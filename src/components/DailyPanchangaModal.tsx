@@ -104,6 +104,7 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
     recommendedPuja?: string;
   } | null>(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
+  const audioLockRef = React.useRef<boolean>(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'choghadiya' | 'events' | 'rituals'>('overview');
   const [selectedNotifyIntervals, setSelectedNotifyIntervals] = useState<number[]>([1, 3]);
   const [pushEnabled, setPushEnabled] = useState<boolean>(() => isPushAlertsEnabled());
@@ -116,12 +117,14 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
 
   useEffect(() => {
     setAudioScript(null);
+    audioLockRef.current = false;
     stopUnifiedNarration();
     setIsPlayingAudio(false);
   }, [day?.dateStr, lang]);
 
   useEffect(() => {
     return () => {
+      audioLockRef.current = false;
       stopUnifiedNarration();
       setIsPlayingAudio(false);
     };
@@ -244,13 +247,15 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
   const handlePlayAudio = () => {
     audioNarration.unlock();
 
-    if (isPlayingAudio || loadingAudio) {
+    if (audioLockRef.current || isPlayingAudio || loadingAudio) {
+      audioLockRef.current = false;
       stopUnifiedNarration();
       setIsPlayingAudio(false);
       setLoadingAudio(false);
       return;
     }
 
+    audioLockRef.current = true;
     const immediateScript = audioScript || buildPanchangaNarrationScript(enrichedDay, lang);
     if (!audioScript) {
       setAudioScript(immediateScript);
@@ -264,10 +269,12 @@ export const DailyPanchangaModal: React.FC<DailyPanchangaModalProps> = ({
     playUnifiedNarration(textToSpeak, lang, {
       onLoadingChange: (loading) => setLoadingAudio(loading),
       onEnd: () => {
+        audioLockRef.current = false;
         setLoadingAudio(false);
         setIsPlayingAudio(false);
       },
       onError: () => {
+        audioLockRef.current = false;
         setLoadingAudio(false);
         setIsPlayingAudio(false);
       },

@@ -299,6 +299,7 @@ export default function App() {
   });
   const profileRef = React.useRef<UserProfile>(profile);
   profileRef.current = profile;
+  const todayAudioLockRef = React.useRef<boolean>(false);
 
   const livingProfile = useMemo(
     () => applyLivingLocation(profile, currentLocation),
@@ -1303,13 +1304,15 @@ export default function App() {
 
   const handlePlayTodayAudio = (day: PanchangaDay) => {
     audioNarration.unlock();
-    if (isTodayAudioPlaying || isTodayAudioLoading) {
+    if (todayAudioLockRef.current || isTodayAudioPlaying || isTodayAudioLoading) {
+      todayAudioLockRef.current = false;
       stopUnifiedNarration();
       setIsTodayAudioPlaying(false);
       setIsTodayAudioLoading(false);
       return;
     }
 
+    todayAudioLockRef.current = true;
     const lang = profile.language || 'en';
     const textToSpeak = buildPanchangaSpokenText(day, lang);
 
@@ -1318,10 +1321,12 @@ export default function App() {
     playUnifiedNarration(textToSpeak, lang, {
       onLoadingChange: (loading) => setIsTodayAudioLoading(loading),
       onEnd: () => {
+        todayAudioLockRef.current = false;
         setIsTodayAudioLoading(false);
         setIsTodayAudioPlaying(false);
       },
       onError: () => {
+        todayAudioLockRef.current = false;
         setIsTodayAudioLoading(false);
         setIsTodayAudioPlaying(false);
       },

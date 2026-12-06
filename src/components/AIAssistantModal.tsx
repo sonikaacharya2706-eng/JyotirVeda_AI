@@ -88,6 +88,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recognitionRef = useRef<any>(null);
   const liveVoiceTextRef = useRef<string>('');
+  const audioLockRef = useRef<boolean>(false);
 
   const stopDictationResources = () => {
     if (vadRafRef.current !== null) {
@@ -129,6 +130,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   useEffect(() => {
     if (!isOpen) {
       stopDictationResources();
+      audioLockRef.current = false;
       stopUnifiedNarration();
       setIsPlayingAudio(false);
     }
@@ -233,10 +235,17 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
   const speakResponse = (resp: AssistantResponse) => {
     const rawSpeech = resp.voiceNarrationScript || `${resp.title}. ${resp.answer}`;
+    audioLockRef.current = true;
     setIsPlayingAudio(true);
     playUnifiedNarration(rawSpeech, language, {
-      onEnd: () => setIsPlayingAudio(false),
-      onError: () => setIsPlayingAudio(false),
+      onEnd: () => {
+        audioLockRef.current = false;
+        setIsPlayingAudio(false);
+      },
+      onError: () => {
+        audioLockRef.current = false;
+        setIsPlayingAudio(false);
+      },
     });
   };
 
@@ -759,7 +768,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   };
 
   const handleToggleAudio = () => {
-    if (isPlayingAudio) {
+    if (audioLockRef.current || isPlayingAudio) {
+      audioLockRef.current = false;
       stopUnifiedNarration();
       setIsPlayingAudio(false);
     } else if (response) {
