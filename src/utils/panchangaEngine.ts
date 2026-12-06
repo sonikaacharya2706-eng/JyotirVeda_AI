@@ -12,6 +12,8 @@ import {
   OccupationType,
 } from '../types/panchanga';
 import { LocationItem, getAllLocations } from './indiaLocations';
+import { SupportedLanguage, getLocalizedOccupationTitle } from './translations';
+import { calculateTaraBala, calculateChandraBala } from './personalizedRecommendations';
 
 export const POPULAR_LOCATIONS = [
   { name: 'Bengaluru Urban, Karnataka', lat: 12.9716, lng: 77.5946, timezone: 'Asia/Kolkata', tzOffsetHours: 5.5 },
@@ -2523,6 +2525,8 @@ export interface MonthlyPanchangSummaryEntry {
   sunset: string;
   abhijitMuhurta: string;
   rahuKalam: string;
+  gulikaKalam?: string;
+  moonSign?: string;
   agniVasa: string;
   chandraVasa: string;
   sarvarthaSiddhi: boolean;
@@ -2580,6 +2584,8 @@ export function buildMonthlyPanchangSummary(
       sunset: p.sunset,
       abhijitMuhurta: p.shubhaTimings.abhijit,
       rahuKalam: p.ashubhaTimings.rahuKalam,
+      gulikaKalam: p.ashubhaTimings.gulikaKalam,
+      moonSign: p.moonSign,
       agniVasa: p.agniVasa || 'Prithvi (Earth - Auspicious for Homa)',
       chandraVasa: p.chandraVasa || '',
       sarvarthaSiddhi: Boolean(p.hasSarvarthaSiddhi),
@@ -2601,39 +2607,70 @@ export interface MonthlyDateMatch {
 }
 
 /**
- * Deterministic 30-day Shastra scanner for Ganahoma, Satyanarayana Puja, Griha Pravesha,
- * Rudrabhishekam, Ayushya/Navagraha Homa, Samskaras, Ekadashi, and Shubha Muhurtas.
+ * Deterministic 30-day Panchanga Shuddhi & Personal Compatibility scanner covering
+ * any Puja, Homa, Samskara, Vrata, Travel, Contracts, Studies, Medical timing, Haircut,
+ * or general Muhurta query across all 30/60 days.
  */
 export function findAuspiciousDatesInMonth(
   entries: MonthlyPanchangSummaryEntry[],
   query: string,
-  limit = 5
+  limit = 5,
+  personal?: { janmaNakshatra?: string; janmaRashi?: string }
 ): { ritualLabel: string; isHoma: boolean; matches: MonthlyDateMatch[] } {
   const q = String(query || '').toLowerCase();
 
   const isGanahoma = /ganahoma|ganapati|ganapathi|ganesh|sankashti|vinayaka|ಗಣಹೋಮ|ಗಣಪತಿ|गणहोम|गणपति|ഗണഹോമ|கணஹோம|గణహోమ/.test(q);
-  const isSatyanarayana = /satyanarayana|purnima|ಸತ್ಯನಾರಾಯಣ|सत्यनारायण|സത്യനാരായണ|சத்யநாராயண|సత్యనారాయణ/.test(q);
-  const isRudra = /rudra|mrityunjaya|pradosh|shiva|ರುದ್ರ|ಮೃತ್ಯುಂಜಯ|रुद्र|महामृत्युंजय|प्रदोष|രുദ്ര|ருத்ர|రుద్ర/.test(q);
+  const isSatyanarayana = /satyanarayana|purnima|full\s*moon|ಸತ್ಯನಾರಾಯಣ|ಪೌರ್ಣಮಿ|सत्यनारायण|पूर्णिमा|സത്യനാരായണ|പൗർണ്ണമി|சத்யநாராயண|பௌர்ணமி|సత్యనారాయణ|పౌర్ణమి/.test(q);
+  const isRudra = /rudra|mrityunjaya|pradosh|shiva|ರುದ್ರ|ಮೃತ್ಯುಂಜಯ|ಪ್ರದೋಷ|रुद्र|महामृत्युंजय|प्रदोष|രുദ്ര|പ്രദോഷം|ருத்ர|பிரதோஷம்|రుద్ర|ప్రదోషం/.test(q);
+  const isEkadashi = /ekadashi|ekadasi|fast|vrata|vrath|ಉಪವಾಸ|ಏಕಾದಶಿ|ವ್ರತ|एकादशी|व्रत|उपवास|ഏകാദശി|വ്രതം|ஏகாதசி|விரதம்|ఏకాదశి|వ్రతం/.test(q);
+  const isAmavasya = /amavasya|new\s*moon|pitru|tarpana|ಅಮಾವಾಸ್ಯೆ|अमावस्या|അമാവാസി|அமாவாசை|అమావాస్య/.test(q);
+  const isChaturthi = /chaturthi|sankashti|ಚತುರ್ಥಿ|ಸಂಕಷ್ಟಿ|चतुर्थी|संकष्टी|ചതുർത്ഥി|சதுர்த்தி|చతుర్థి/.test(q);
   const isGriha = /griha|house|vastu|home|ಗೃಹ|मकान|गृह|ഗൃഹ|புதுமனை|గృహ/.test(q);
-  const isSamskara = /upanayana|annaprashana|vidyarambha|aksharabhyasa|namakarana|naming|thread|ಉಪನಯನ|ನಾಮಕರಣ|अन्नप्राशन|उपनयन|विद्यारंभ/.test(q);
+  const isTravel = /travel|journey|trip|fly|train|drive|tour|disha|yatra|ಪ್ರಯಾಣ|यात्रा|യാത്ര|பயணம்|ప్రయాణం/.test(q);
+  const isHaircut = /haircut|hair\s*cut|shave|groom|nail|kshaur|barber|salon|ಕೂದಲು|ಕ್ಷೌರ|बाल|मुंडन|ക്ഷൗരം|முடி|క్షౌరం/.test(q);
+  const isFinanceOrContract = /contract|sign|agreement|invest|gold|silver|share|stock|shop|business|launch|trade|property|land|buy|purchase|ಒಪ್ಪಂದ|ಹೂಡಿಕೆ|ವ್ಯಾಪಾರ|अनुबंध|निवेश|व्यापार|सोना|കരാർ|വ്യാപാരം|ஒப்பந்தம்|முதலீடு|ఒప్పందం|వ్యాపారం/.test(q);
+  const isStudyOrExam = /study|exam|learn|school|college|course|interview|job|career|ಅಧ್ಯಯನ|ಪರೀಕ್ಷೆ|पढ़ाई|परीक्षा|പഠനം|പരീക്ഷ|படிப்பு|தேர்வு|చదువు|పరీక్ష/.test(q);
+  const isMedical = /medical|surgery|operation|doctor|hospital|treatment|medicine|health|ಶಸ್ತ್ರಚಿಕಿತ್ಸೆ|ಆರೋಗ್ಯ|चिकित्सा|सर्जरी|स्वास्थ्य|ചികിത്സ|അടിയന്തിര|மருத்துவம்|அறுவை|వైద్యం|శస్త్రచికిత్స/.test(q);
+  const isVehicle = /vehicle|car|bike|vahana|ವಾಹನ|गाड़ी|वाहन|വാഹനം|வாகனம்|వాహనం/.test(q);
+  const isSamskara = /upanayana|annaprashana|vidyarambha|aksharabhyasa|namakarana|naming|thread|marriage|wedding|vivaha|ಉಪನಯನ|ನಾಮಕರಣ|ವಿವಾಹ|अन्नप्राशन|उपनयन|विद्यारंभ|विवाह/.test(q);
   const isHoma =
     isGanahoma ||
     isRudra ||
     /homa|homam|havan|yajna|ayushya|navagraha|chandi|durga|sudarshana|dhanvantari|ಹೋಮ|होम|हवन|ഹോമം|ஹோமம்|హోమం/.test(q);
 
+  const asksSpecificObservance = isChaturthi || isEkadashi || isAmavasya || isSatyanarayana || isRudra;
+
   const ritualLabel = isGanahoma
     ? 'Maha Ganapati Homa (Ganahoma)'
     : isSatyanarayana
-      ? 'Satyanarayana Puja'
+      ? 'Satyanarayana Puja / Purnima'
       : isRudra
-        ? 'Rudrabhishekam / Mrityunjaya Homa'
-        : isGriha
-          ? 'Griha Pravesha'
-          : isSamskara
-            ? 'Vedic Samskara (Upanayana / Vidyarambha / Namakarana)'
-            : isHoma
-              ? 'Vedic Homa'
-              : 'Shubha Muhurta';
+        ? 'Rudrabhishekam / Pradosham'
+        : isEkadashi
+          ? 'Ekadashi & Vrata Observances'
+          : isAmavasya
+            ? 'Amavasya / Pitru Tarpana'
+            : isGriha
+              ? 'Griha Pravesha'
+              : isVehicle
+                ? 'Vehicle Purchase (Vahana Muhurta)'
+                : isTravel
+                  ? 'Travel & Yatra Muhurta'
+                  : isHaircut
+                    ? 'Kshaurakarma (Haircut & Grooming)'
+                    : isFinanceOrContract
+                      ? 'Contracts, Business & Investment Muhurta'
+                      : isStudyOrExam
+                        ? 'Studies, Vidyarambha & Career'
+                        : isMedical
+                          ? 'Elective Medical & Wellness Timing'
+                          : isSamskara
+                            ? 'Vedic Samskara / Ceremony'
+                            : isHoma
+                              ? 'Vedic Homa'
+                              : 'Shubha Muhurta';
+
+  const BENEFIC_STARS = /rohini|pushya|hasta|swati|anuradha|shravana|revati|mrigashira|ashwini|uttara\s*phalguni|uttara\s*ashadha|uttara\s*bhadrapada|punarvasu/;
 
   const scored: MonthlyDateMatch[] = entries.map((e) => {
     let score = 0;
@@ -2643,12 +2680,17 @@ export function findAuspiciousDatesInMonth(
     const varaL = e.vara.toLowerCase();
     const agniL = e.agniVasa.toLowerCase();
 
-    const hasPrithviAgni = agniL.includes('prithvi') || agniL.includes('earth');
-    if (isHoma && hasPrithviAgni) {
-      score += 5;
-      reasons.push('Agni Vasa on Prithvi');
-    } else if (isHoma && agniL.includes('akasha')) {
-      score -= 2;
+    // Base Panchanga Shuddhi rules
+    const isRikta = /\b(chaturthi|navami|chaturdashi)\b/.test(tithiL);
+    const isAmavasyaDay = tithiL.includes('amavasya');
+
+    if (!asksSpecificObservance && !isHoma) {
+      if (isRikta || isAmavasyaDay) score -= 5;
+    }
+
+    if (BENEFIC_STARS.test(nakL)) {
+      score += 4;
+      reasons.push(`${e.nakshatra} Nakshatra`);
     }
 
     if (e.sarvarthaSiddhi) {
@@ -2660,38 +2702,46 @@ export function findAuspiciousDatesInMonth(
       reasons.push('Amrita Siddhi Yoga');
     }
 
-    if (tithiL.includes('amavasya') && !isRudra) score -= 5;
-    if ((tithiL.includes('navami') || tithiL.includes('ashtami')) && !isHoma) score -= 2;
+    const hasPrithviAgni = agniL.includes('prithvi') || agniL.includes('earth');
+    if (isHoma && hasPrithviAgni) {
+      score += 5;
+      reasons.push('Agni Vasa on Prithvi');
+    } else if (isHoma && agniL.includes('akasha')) {
+      score -= 2;
+    }
 
-    if (isGanahoma) {
+    // Topic-specific scoring
+    if (isGanahoma || isChaturthi) {
       if (tithiL.includes('chaturthi')) {
-        score += 7;
-        reasons.push('Chaturthi Tithi');
+        score += 9;
+        reasons.push(e.tithi);
       } else if (tithiL.includes('panchami') || tithiL.includes('ekadashi') || tithiL.includes('dwitiya') || tithiL.includes('tritiya')) {
         score += 4;
-        reasons.push('Auspicious Shukla/Shubha Tithi');
       }
-      if (/pushya|hasta|ashwini|rohini|revati|shravana|anuradha|swati|punarvasu/.test(nakL)) {
-        score += 4;
-        reasons.push(`${e.nakshatra} Nakshatra`);
+      if (varaL.includes('wednesday') || varaL.includes('friday') || varaL.includes('thursday')) score += 2;
+    } else if (isEkadashi) {
+      if (tithiL.includes('ekadashi')) {
+        score += 14;
+        reasons.push(e.tithi);
       }
-      if (varaL.includes('wednesday') || varaL.includes('friday') || varaL.includes('thursday')) {
-        score += 2;
+    } else if (isAmavasya) {
+      if (isAmavasyaDay) {
+        score += 14;
+        reasons.push('Amavasya Tithi');
       }
     } else if (isSatyanarayana) {
       if (tithiL.includes('purnima') || tithiL.includes('ekadashi')) {
-        score += 8;
+        score += 10;
         reasons.push(e.tithi);
       } else if (tithiL.includes('dwitiya') || tithiL.includes('panchami') || tithiL.includes('dashami')) {
         score += 4;
       }
-      if (/rohini|pushya|shravana|hasta|revati|swati|anuradha/.test(nakL)) {
-        score += 4;
-        reasons.push(`${e.nakshatra} Nakshatra`);
-      }
       if (varaL.includes('thursday') || varaL.includes('monday')) score += 2;
     } else if (isRudra) {
-      if (tithiL.includes('trayodashi') || tithiL.includes('chaturdashi') || tithiL.includes('ekadashi')) {
+      if (tithiL.includes('trayodashi')) {
+        score += 10;
+        reasons.push(`Pradosham (${e.tithi})`);
+      } else if (tithiL.includes('chaturdashi') || tithiL.includes('ekadashi')) {
         score += 6;
         reasons.push(e.tithi);
       }
@@ -2699,29 +2749,61 @@ export function findAuspiciousDatesInMonth(
         score += 4;
         reasons.push('Somavara');
       }
-      if (/ardra|pushya|shravana|rohini|anuradha|revati/.test(nakL)) {
-        score += 4;
-        reasons.push(`${e.nakshatra} Nakshatra`);
+    } else if (isHaircut) {
+      if (varaL.includes('monday') || varaL.includes('wednesday') || varaL.includes('friday')) {
+        score += 6;
+        reasons.push(`Favorable ${e.vara}`);
+      } else if (varaL.includes('tuesday') || varaL.includes('thursday') || varaL.includes('saturday')) {
+        score -= 7;
       }
+      if (/amavasya|purnima|ekadashi|chaturdashi/.test(tithiL)) score -= 6;
+      if (/mrigashira|punarvasu|pushya|hasta|chitra|swati|shravana|dhanishta|revati/.test(nakL)) score += 3;
     } else if (isGriha) {
       if (tithiL.includes('shukla') && /dwitiya|tritiya|panchami|saptami|dashami|ekadashi|trayodashi/.test(tithiL)) {
         score += 6;
         reasons.push(e.tithi);
       }
       if (varaL.includes('tuesday') || varaL.includes('sunday')) score -= 4;
-      if (/rohini|mrigashira|uttara|revati|anuradha|chitra/.test(nakL)) {
+      if (/rohini|mrigashira|uttara|revati|anuradha|chitra/.test(nakL)) score += 4;
+    } else if (isTravel || isVehicle) {
+      if (/ashwini|punarvasu|pushya|hasta|swati|shravana|shatabhisha|anuradha|revati/.test(nakL)) {
         score += 5;
-        reasons.push(`${e.nakshatra} Nakshatra`);
       }
+      if (!isRikta && !isAmavasyaDay) score += 3;
+    } else if (isMedical) {
+      if (/ashwini|rohini|mrigashira|punarvasu|pushya|hasta|anuradha|shravana|revati/.test(nakL)) {
+        score += 5;
+        reasons.push('Recovery-supportive Nakshatra');
+      }
+      if (tithiL.includes('shukla') && !isRikta) score += 3;
     } else {
+      // General / Finance / Contracts / Study / Any Custom Query
       if (/dwitiya|tritiya|panchami|saptami|dashami|ekadashi|trayodashi|purnima/.test(tithiL)) {
         score += 4;
+        reasons.push(e.tithi);
       }
-      if (/rohini|pushya|hasta|ashwini|swati|anuradha|shravana|revati|punarvasu|mrigashira/.test(nakL)) {
-        score += 4;
-        reasons.push(`${e.nakshatra} Nakshatra`);
-      }
+      if (tithiL.includes('shukla')) score += 2;
       if (varaL.includes('thursday') || varaL.includes('wednesday') || varaL.includes('friday')) score += 2;
+    }
+
+    // Personal Tara Bala & Chandra Bala compatibility scoring
+    if (personal?.janmaNakshatra) {
+      const tb = calculateTaraBala(personal.janmaNakshatra, e.nakshatra);
+      if (tb) {
+        if (tb.isAuspicious) {
+          score += tb.nature.includes('Uttama') ? 4 : 1;
+          reasons.push(tb.name);
+        } else {
+          score -= 5;
+        }
+      }
+    }
+    if (personal?.janmaRashi && e.moonSign) {
+      const cb = calculateChandraBala(personal.janmaRashi, e.moonSign);
+      if (cb) {
+        if (cb.isChandrashtama) score -= 7;
+        else if (cb.nature === 'Uttama') score += 3;
+      }
     }
 
     const recommendedWindow = isSatyanarayana
@@ -2745,5 +2827,282 @@ export function findAuspiciousDatesInMonth(
     ritualLabel,
     isHoma,
     matches: scored.slice(0, limit),
+  };
+}
+
+export interface LocalPanchangaAssistantOutput {
+  verdict: string;
+  title: string;
+  answer: string;
+  citations: string[];
+  actionPoints: string[];
+  voiceNarrationScript: string;
+  suggestedQuestions: string[];
+}
+
+/**
+ * Universal Rule-Based Vedic Panchanga & Muhurta Engine for offline & fallback operation.
+ * Evaluates live Tara Bala, Chandra Bala, Chandrashtama, Disha Shoola, Kshaurakarma,
+ * daily Choghadiya/Hora/timings, and 30-day Panchanga Shuddhi for any user question.
+ */
+export function generateLocalPanchangaAnswer(params: {
+  query: string;
+  todayPanchang: PanchangaDay | null;
+  monthlySummary: MonthlyPanchangSummaryEntry[];
+  profile: {
+    janmaRashi?: string;
+    janmaNakshatra?: string;
+    pada?: number;
+    occupation?: OccupationType | '';
+    currentLivingCity?: string;
+    currentLivingState?: string;
+    regionalTradition?: string;
+  };
+  language: SupportedLanguage;
+  timeGreeting: string;
+  timeOfDay: string;
+  quickSuggestions: string[];
+}): LocalPanchangaAssistantOutput {
+  const { query, todayPanchang: p, monthlySummary, profile, language, timeGreeting, timeOfDay, quickSuggestions } = params;
+  const ql = String(query || '').toLowerCase();
+  const cityLabel = profile.currentLivingCity || p?.location || 'your living location';
+  const cityShort = cityLabel.split(',')[0].trim() || cityLabel;
+  const todayDate = formatDateDDMMYYYY(p?.dateStr) || formatDateDDMMYYYY(new Date().toISOString().slice(0, 10));
+  const tithiLabel = p ? `${p.tithi.name} (${p.tithi.paksha} Paksha)` : 'Current Tithi';
+  const nakLabel = p ? p.nakshatra.name : 'Current Nakshatra';
+  const yogaLabel = p ? p.yoga.name : 'Shubha Yoga';
+  const karanaLabel = p?.karana?.name || 'Bava';
+  const abhijit = p?.shubhaTimings?.abhijit || '11:45 AM - 12:33 PM';
+  const brahma = p?.shubhaTimings?.brahmaMuhurta || '04:36 AM - 05:24 AM';
+  const rahu = p?.ashubhaTimings?.rahuKalam || 'Check Rahu Kalam';
+  const yama = p?.ashubhaTimings?.yamaganda || 'N/A';
+  const gulika = p?.ashubhaTimings?.gulikaKalam || 'N/A';
+  const durStr = Array.isArray(p?.durMuhurtas) ? p.durMuhurtas.join(', ') : p?.ashubhaTimings?.durMuhurta || 'N/A';
+  const dishaShoola = p?.dishaShoola || 'No severe directional bar';
+  const occupationLabel = profile.occupation ? getLocalizedOccupationTitle(profile.occupation, language) : 'Daily Devotee';
+
+  // Compute today's personalized Tara Bala & Chandra Bala dynamically
+  const todayTara = p ? calculateTaraBala(profile.janmaNakshatra, p.nakshatra.name) : null;
+  const todayChandra = p ? calculateChandraBala(profile.janmaRashi, p.moonSign) : null;
+
+  const personalStatusSummary = (() => {
+    const parts: string[] = [];
+    if (todayTara) parts.push(`${todayTara.name} (${todayTara.nature})`);
+    if (todayChandra) {
+      parts.push(
+        todayChandra.isChandrashtama
+          ? `Chandrashtama Caution (House 8 from ${profile.janmaRashi})`
+          : `Chandra Bala House ${todayChandra.houseNumber} (${todayChandra.nature})`
+      );
+    }
+    if (parts.length === 0) {
+      return profile.janmaNakshatra || profile.janmaRashi
+        ? `Personal star ${profile.janmaNakshatra || ''} ${profile.janmaRashi || ''}`.trim()
+        : `Transit ${nakLabel} (${p?.moonSign || 'Today'})`;
+    }
+    return parts.join(' | ');
+  })();
+
+  const isRahuOrTimingQuery = /\brahu\b|rahu\s*kalam|yamaganda|gulika|durmuhurta|abhijit|brahma\s*muhurta|choghadiya|hora|gowri|sunrise|sunset|ರಾಹು|ಯಮಗಂಡ|ಗುಳಿಕ|अभिजित|राहु|यमगंड|गुलिक|इராகு|రాహు|രാഹു/.test(ql);
+  const isTravelQuery = /travel|journey|trip|fly|train|drive|disha|shoola|direction|north|south|east|west|ಪ್ರಯಾಣ|ದಿಕ್ಕು|यात्रा|दिशा|യാത്ര|பயணம்|ప్రయాణం/.test(ql);
+  const isHaircutQuery = /haircut|hair\s*cut|shave|groom|nail|kshaur|barber|salon|ಕೂದಲು|ಕ್ಷೌರ|बाल|मुंडन|ക്ഷൗരം|முடி|క్షౌరం/.test(ql);
+  const isMedicalQuery = /medical|surgery|operation|doctor|hospital|treatment|health|ಶಸ್ತ್ರಚಿಕಿತ್ಸೆ|ಆರೋಗ್ಯ|चिकित्सा|सर्जरी|स्वास्थ्य|ചികിത്സ|மருத்துவம்|వైద్యం/.test(ql);
+  const isPersonalCompatQuery = /tara|bala|tara\s*bala|chandrabala|chandrashtama|good for me|my day|my star|my rashi|my nakshatra|affect me|compatible|ತಾರಾ|ಚಂದ್ರಾಷ್ಟಮ|ನನ್ನ ರಾಶಿ|ನನ್ನ ನಕ್ಷತ್ರ|तारा|चंद्रबल|चंद्राष्टम|मेरा|താരാ|ചന്ദ്രബലം|தாரா|சந்திராஷ்டமம்|తారా|చంద్రాష్టమం/.test(ql);
+  const isTithiOnlyQuery = /\btithi\b|paksha|ತಿಥಿ|तिथि|திதி|తిథి|തിഥಿ/.test(ql) && !/month|when|good|best|ekadashi|purnima|amavasya|chaturthi/.test(ql);
+  const isNakshatraOnlyQuery = /\bnakshatra\b|ನಕ್ಷತ್ರ|नक्षत्र|நட்சத்திர|నక్షత్రం|നക്ഷത്രം/.test(ql) && !isPersonalCompatQuery && !/month|when|good|best/.test(ql);
+
+  const personalCtxTuple = {
+    janmaNakshatra: profile.janmaNakshatra,
+    janmaRashi: profile.janmaRashi,
+  };
+
+  if (isRahuOrTimingQuery) {
+    return {
+      verdict: 'Daily Timings · Local Ephemeris',
+      title: `Daily Muhurta & Inauspicious Windows (${todayDate})`,
+      answer: `For ${cityLabel} on ${todayDate} (${p?.vara || ''}): Auspicious Abhijit Muhurta is ${abhijit} and Brahma Muhurta is ${brahma}. Avoid starting important work during Rahu Kalam (${rahu}), Yamaganda (${yama}), Gulika Kalam (${gulika}), or Durmuhurta (${durStr}). Your status: ${personalStatusSummary}.`,
+      citations: ['Drik Ganita Ephemeris', 'Muhurta Chintamani (Kala Vibhaga)'],
+      actionPoints: [
+        `Best Shubha Window: Abhijit Muhurta (${abhijit}) | Brahma Muhurta (${brahma})`,
+        `Avoid: Rahu Kalam (${rahu}) · Yamaganda (${yama}) · Gulika (${gulika})`,
+        `Your Personal Status (${occupationLabel}): ${personalStatusSummary}`,
+      ],
+      voiceNarrationScript: `${timeGreeting}. For ${cityShort} today on ${todayDate}, Abhijit Muhurta is ${abhijit} and Rahu Kalam is ${rahu}. ${todayTara ? `Your Tara Bala is ${todayTara.name}.` : ''} Avoid starting key tasks during Rahu Kalam.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (isTravelQuery) {
+    const scan = monthlySummary.length > 0 ? findAuspiciousDatesInMonth(monthlySummary, query, 3, personalCtxTuple) : null;
+    const topDatesStr = scan?.matches.map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.nakshatra})`).join(', ') || '';
+    return {
+      verdict: todayTara?.isAuspicious === false || todayChandra?.isChandrashtama ? 'Travel with Remedy' : 'Travel Guidance',
+      title: `Disha Shoola & Yatra Timing (${todayDate})`,
+      answer: `On ${todayDate} (${p?.vara || ''}) from ${cityLabel}, Disha Shoola rule: ${dishaShoola}. Prefer starting journeys during Abhijit Muhurta (${abhijit}) and avoid Rahu Kalam (${rahu}). Your personal status: ${personalStatusSummary}.${topDatesStr ? ` Favorable upcoming travel dates this month: ${topDatesStr}.` : ''}`,
+      citations: ['Muhurta Chintamani (Yatra Prakarana)', 'Disha Shoola Shastra'],
+      actionPoints: [
+        `Today's Disha Shoola: ${dishaShoola}`,
+        `Best Departure Window (${todayDate}): Abhijit ${abhijit} (Avoid Rahu Kalam ${rahu})`,
+        `Tara & Chandra Bala: ${personalStatusSummary}`,
+        ...(scan?.matches.slice(0, 2).map((m) => `Next Good Yatra Date: ${m.entry.date} (${m.entry.vara}) · ${m.recommendedWindow}`) || []),
+      ],
+      voiceNarrationScript: `${timeGreeting}. Today's Disha Shoola is ${dishaShoola}. If traveling on ${todayDate}, prefer Abhijit Muhurta from ${abhijit} and avoid Rahu Kalam from ${rahu}. Your status shows ${personalStatusSummary}.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (isHaircutQuery) {
+    const varaL = (p?.vara || '').toLowerCase();
+    const tithiL = tithiLabel.toLowerCase();
+    const isGoodDay =
+      (varaL.includes('monday') || varaL.includes('wednesday') || varaL.includes('friday')) &&
+      !/amavasya|purnima|ekadashi|chaturdashi/.test(tithiL);
+    const scan = monthlySummary.length > 0 ? findAuspiciousDatesInMonth(monthlySummary, query, 4, personalCtxTuple) : null;
+    const goodDates = scan?.matches.map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.tithi})`).join(', ') || '';
+
+    return {
+      verdict: isGoodDay ? 'Favorable Day for Grooming' : 'Caution · Prefer Better Weekday',
+      title: `Kshaurakarma (Haircut & Grooming) Rules (${todayDate})`,
+      answer: `On ${todayDate} (${p?.vara || ''}, ${tithiLabel}, ${nakLabel}), Kshaurakarma Shastra is ${isGoodDay ? 'favorable' : 'best avoided'}. Traditional Muhurta Chintamani favors Monday, Wednesday, and Friday under gentle nakshatras, while avoiding Tuesday, Thursday, Saturday, Amavasya, Purnima, Ekadashi, and Chaturdashi. Your status: ${personalStatusSummary}.${goodDates ? ` Best upcoming dates in ${cityShort}: ${goodDates}.` : ''}`,
+      citations: ['Muhurta Chintamani (Kshaurakarma Vidhi)', 'Dharma Sindhu'],
+      actionPoints: [
+        `Today (${todayDate}, ${p?.vara || ''}): ${isGoodDay ? 'Auspicious' : 'Prefer postponing to Mon/Wed/Fri'}`,
+        `Recommended Time Window: Morning outside Rahu Kalam (${rahu})`,
+        ...(scan?.matches.slice(0, 3).map((m) => `Good Date: ${m.entry.date} (${m.entry.vara}) · ${m.entry.tithi}, ${m.entry.nakshatra}`) || []),
+      ],
+      voiceNarrationScript: `${timeGreeting}. According to Kshaurakarma rules, ${todayDate} is ${isGoodDay ? 'favorable' : 'not ideal'} for a haircut. Traditional texts favor Monday, Wednesday, or Friday outside Rahu Kalam. ${goodDates ? `Next good dates include ${goodDates}.` : ''}`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (isMedicalQuery) {
+    const scan = monthlySummary.length > 0 ? findAuspiciousDatesInMonth(monthlySummary, query, 4, personalCtxTuple) : null;
+    const goodDates = scan?.matches.map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.nakshatra})`).join(', ') || '';
+    return {
+      verdict: 'Elective Health & Healing Timing',
+      title: `Medical & Recovery Panchanga Guidance (${todayDate})`,
+      answer: `Please never delay urgent or emergency medical care for astrological timings—follow your doctor's clinical priority first. For elective procedures near ${cityLabel}, on ${todayDate} (${tithiLabel}, ${nakLabel}) your personal compatibility is: ${personalStatusSummary}. Morning hours or Abhijit Muhurta (${abhijit}) outside Rahu Kalam (${rahu}) support calm mind.${goodDates ? ` Supportive upcoming dates for elective care: ${goodDates}.` : ''}`,
+      citations: ['Charaka & Muhurta Shastra Traditions', 'Dhanvantari Healing Tradition'],
+      actionPoints: [
+        'Priority Rule: Never postpone emergency or doctor-advised urgent medical care',
+        `Today (${todayDate}) Compatibility: ${personalStatusSummary} | Avoid starting elective visits in Rahu Kalam (${rahu})`,
+        ...(scan?.matches.slice(0, 3).map((m) => `Supportive Elective Date: ${m.entry.date} (${m.entry.vara}) · ${m.entry.tithi}, ${m.entry.nakshatra}`) || []),
+      ],
+      voiceNarrationScript: `${timeGreeting}. Please always prioritize your doctor's advice and never delay urgent care. For calm elective scheduling around ${cityShort}, ${todayDate} brings ${personalStatusSummary}, with Abhijit Muhurta at ${abhijit} outside Rahu Kalam ${rahu}.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (isTithiOnlyQuery) {
+    return {
+      verdict: 'Daily Tithi · Local Ephemeris',
+      title: `Today's Tithi (${todayDate})`,
+      answer: `On ${todayDate} in ${cityLabel}, the active Tithi is ${tithiLabel}${p?.tithi?.endTime ? ` until ${p.tithi.endTime}` : ''} with Karana ${karanaLabel} and Yoga ${yogaLabel}. Personal Compatibility: ${personalStatusSummary}. Use Abhijit Muhurta (${abhijit}) and avoid Rahu Kalam (${rahu}).`,
+      citations: ['Drik Ganita Ephemeris', 'Surya Siddhanta'],
+      actionPoints: [
+        `Tithi: ${tithiLabel}${p?.tithi?.endTime ? ` (Ends ${p.tithi.endTime})` : ''}`,
+        `Best Window: Abhijit Muhurta (${abhijit}) | Avoid Rahu Kalam (${rahu})`,
+        `Personal Compatibility: ${personalStatusSummary}`,
+      ],
+      voiceNarrationScript: `${timeGreeting}. Today on ${todayDate} in ${cityShort}, the Tithi is ${tithiLabel}. Your personal status is ${personalStatusSummary}. Abhijit Muhurta is ${abhijit} and Rahu Kalam is ${rahu}.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  if (isNakshatraOnlyQuery) {
+    return {
+      verdict: 'Daily Nakshatra · Local Ephemeris',
+      title: `Today's Nakshatra (${todayDate})`,
+      answer: `On ${todayDate} in ${cityLabel}, the Moon transits ${nakLabel}${p?.nakshatra?.pada ? ` (Pada ${p.nakshatra.pada})` : ''}${p?.nakshatra?.endTime ? ` until ${p.nakshatra.endTime}` : ''}. Personal Compatibility: ${personalStatusSummary}. Best window: Abhijit (${abhijit}); avoid Rahu Kalam (${rahu}).`,
+      citations: ['Drik Ganita Ephemeris', 'Brihat Samhita'],
+      actionPoints: [
+        `Nakshatra: ${nakLabel}${p?.nakshatra?.endTime ? ` (Ends ${p.nakshatra.endTime})` : ''}`,
+        `Personal Compatibility: ${personalStatusSummary}`,
+        `Best Window: Abhijit ${abhijit} | Avoid Rahu Kalam ${rahu}`,
+      ],
+      voiceNarrationScript: `${timeGreeting}. Today on ${todayDate}, the Nakshatra is ${nakLabel}. Your compatibility shows ${personalStatusSummary}. Use Abhijit Muhurta from ${abhijit} and avoid Rahu Kalam from ${rahu}.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  // Personal Compatibility OR 30-day Universal Panchanga & Muhurta Scoring
+  const scan = monthlySummary.length > 0 ? findAuspiciousDatesInMonth(monthlySummary, query, 4, personalCtxTuple) : null;
+  const top = scan?.matches || [];
+
+  if (isPersonalCompatQuery) {
+    const taraDesc = todayTara
+      ? `${todayTara.name} (${todayTara.nature}) — ${todayTara.meaning}${todayTara.remedy ? ` Remedy: ${todayTara.remedy}` : ''}`
+      : `Set Janma Nakshatra in profile for exact 9-Tara calculation (today's star is ${nakLabel}).`;
+    const chandraDesc = todayChandra
+      ? `House ${todayChandra.houseNumber} (${todayChandra.nature}) — ${todayChandra.description}`
+      : `Current Moon transit is ${p?.moonSign || 'calculated locally'}.`;
+    const bestPersonalDates = top.slice(0, 3).map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.nakshatra})`).join(', ');
+
+    if (language === 'kn') {
+      return {
+        verdict: todayTara?.isAuspicious !== false && !todayChandra?.isChandrashtama ? 'ಶುಭ ತಾರಾಬಲ & ಚಂದ್ರಬಲ' : 'ಸಂಯಮ ಮತ್ತು ಪರಿಹಾರ',
+        title: `ವೈಯಕ್ತಿಕ ತಾರಾಬಲ (${todayDate})`,
+        answer: `${cityLabel} ಪಂಚಾಂಗದ ಪ್ರಕಾರ (${todayDate}, ${tithiLabel}, ${nakLabel}): ನಿಮ್ಮ ಸ್ಥಿತಿ — ${personalStatusSummary}. ${occupationLabel} ವೃತ್ತಿಗೆ ಅನುಗುಣವಾಗಿ ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (${abhijit}) ಉತ್ತಮ; ರಾಹುಕಾಲ (${rahu}) ತಪ್ಪಿಸಿ.${bestPersonalDates ? ` ಮುಂದಿನ ಉತ್ತಮ ದಿನಾಂಕಗಳು: ${bestPersonalDates}.` : ''}`,
+        citations: ['ಸೂರ್ಯ ಸಿದ್ಧಾಂತ', 'ತಾರಾಬಲ & ಚಂದ್ರಬಲ ಚಕ್ರ'],
+        actionPoints: [
+          `ತಾರಾಬಲ (${todayDate}): ${taraDesc}`,
+          `ಚಂದ್ರಬಲ: ${chandraDesc}`,
+          `ಶುಭ ಸಮಯ: ಅಭಿಜಿತ್ ${abhijit} | ರಾಹುಕಾಲ ವರ್ಜ್ಯ: ${rahu}`,
+          ...top.slice(0, 2).map((m) => `ಮುಂದಿನ ಶುಭ ದಿನ: ${m.entry.date} (${m.entry.vara}) · ${m.entry.tithi}, ${m.entry.nakshatra}`),
+        ],
+        voiceNarrationScript: `${timeGreeting}. ಇಂದು ${todayDate} ರಂದು ನಿಮ್ಮ ಸ್ಥಿತಿ ${personalStatusSummary}. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit} ಶುಭವಾಗಿದೆ, ರಾಹುಕಾಲ ${rahu} ತಪ್ಪಿಸಿ.`,
+        suggestedQuestions: quickSuggestions.slice(0, 2),
+      };
+    }
+
+    return {
+      verdict: todayChandra?.isChandrashtama ? 'Chandrashtama Caution' : todayTara?.isAuspicious === false ? 'Caution & Remedy' : 'Favorable Personal Alignment',
+      title: `Personal Panchanga Compatibility (${todayDate})`,
+      answer: `For ${todayDate} in ${cityLabel} (${tithiLabel}, ${nakLabel}): Tara Bala is ${taraDesc} Chandra Bala is ${chandraDesc} Tailored for ${occupationLabel}: act on key priorities during Abhijit Muhurta (${abhijit}) and avoid Rahu Kalam (${rahu}).${bestPersonalDates ? ` Upcoming high-compatibility dates this month: ${bestPersonalDates}.` : ''}`,
+      citations: ['Surya Siddhanta', 'Tara Bala & Chandra Bala Chakra'],
+      actionPoints: [
+        `Today (${todayDate}) Tara Bala: ${taraDesc}`,
+        `Chandra Bala: ${chandraDesc}`,
+        `Key Window: Abhijit ${abhijit} | Avoid Rahu Kalam ${rahu}`,
+        ...top.slice(0, 2).map((m) => `Favorable Upcoming Date: ${m.entry.date} (${m.entry.vara}) · ${m.entry.nakshatra}`),
+      ],
+      voiceNarrationScript: `${timeGreeting}. On ${todayDate} in ${cityShort}, your Tara Bala is ${todayTara ? todayTara.name : nakLabel} and your Chandra Bala is ${todayChandra ? `House ${todayChandra.houseNumber}` : 'active'}. Favor Abhijit Muhurta at ${abhijit} outside Rahu Kalam ${rahu}.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  // Universal 30-day Monthly Panchanga & Custom Question Solver
+  const dateListEn = top
+    .map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.tithi}, ${m.entry.nakshatra})`)
+    .join('; ');
+  const conciseSpeechDates = top
+    .slice(0, 3)
+    .map((m) => `${m.entry.date} ${m.entry.vara} (${m.entry.tithi}, ${m.entry.nakshatra})`)
+    .join(', ');
+  const actionPoints = [
+    `Today (${todayDate}) Status: ${personalStatusSummary} | Abhijit ${abhijit} | Avoid Rahu ${rahu}`,
+    ...top.map((m) => `${m.entry.date} (${m.entry.vara}): ${m.entry.tithi}, ${m.entry.nakshatra} · ${m.recommendedWindow}`),
+  ];
+
+  if (language === 'kn') {
+    return {
+      verdict: 'ಪಂಚಾಂಗ ಶುದ್ಧಿ ಮಾರ್ಗದರ್ಶಿ',
+      title: `${scan?.ritualLabel || 'ಶುಭ ಮುಹೂರ್ತ'} (${todayDate})`,
+      answer: `${cityLabel} ಪಂಚಾಂಗದ ಪ್ರಕಾರ (${todayDate}, ${tithiLabel}, ${nakLabel}), ನಿಮ್ಮ ವೈಯಕ್ತಿಕ ಸ್ಥಿತಿ: ${personalStatusSummary}. ಈ ತಿಂಗಳ ಶ್ರೇಷ್ಠ ದಿನಾಂಕಗಳು: ${dateListEn}. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (${abhijit}) ಶುಭವಾಗಿದೆ ಮತ್ತು ರಾಹುಕಾಲ (${rahu}) ತಪ್ಪಿಸಿ.`,
+      citations: ['ಮುಹೂರ್ತ ಚಿಂತಾಮಣಿ', 'ನಿರ್ಣಯ ಸಿಂಧು', 'ದೃಗ್ಗಣಿತ ಪಂಚಾಂಗ'],
+      actionPoints,
+      voiceNarrationScript: `${timeGreeting}. ${cityShort} ಪಂಚಾಂಗದ ಪ್ರಕಾರ ಇಂದು ${todayDate} ನಿಮ್ಮ ಸ್ಥಿತಿ ${personalStatusSummary}. ಈ ತಿಂಗಳ ಉತ್ತಮ ದಿನಾಂಕಗಳು: ${conciseSpeechDates}. ರಾಹುಕಾಲ ತಪ್ಪಿಸಿ ಶುಭ ಸಮಯದಲ್ಲಿ ಆರಂಭಿಸಿ.`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
+  return {
+    verdict: 'Universal Panchanga Guidance',
+    title: `${scan?.ritualLabel || 'Panchanga & Muhurta Guidance'} · ${cityShort}`,
+    answer: `For ${cityLabel} on ${todayDate} (${tithiLabel}, ${nakLabel} Nakshatra, ${yogaLabel}), your compatibility is ${personalStatusSummary}. Tailored for ${occupationLabel}: prefer Abhijit Muhurta (${abhijit}) and avoid Rahu Kalam (${rahu}). Top dates in the 30-day calendar matching Panchanga Shuddhi: ${dateListEn || `${todayDate} during ${abhijit}`}.`,
+    citations: ['Muhurta Chintamani', 'Nirnaya Sindhu', 'Drik Ganita Ephemeris'],
+    actionPoints,
+    voiceNarrationScript: `${timeGreeting}. On ${todayDate} in ${cityShort}, your status shows ${personalStatusSummary}. Best upcoming dates in your 30-day calendar are ${conciseSpeechDates || todayDate}. Focus on Abhijit Muhurta or morning hours outside Rahu Kalam ${rahu}.`,
+    suggestedQuestions: quickSuggestions.slice(0, 2),
   };
 }

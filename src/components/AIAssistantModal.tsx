@@ -25,10 +25,11 @@ import { buildJyotirVedaSystemInstruction } from '../utils/aiVoicePersona';
 import {
   generateDailyPanchanga,
   buildMonthlyPanchangSummary,
-  findAuspiciousDatesInMonth,
+  generateLocalPanchangaAnswer,
   getRegionalTradition,
   formatDateDDMMYYYY,
 } from '../utils/panchangaEngine';
+import { calculateTaraBala, calculateChandraBala } from '../utils/personalizedRecommendations';
 import { getLocalizedOccupationTitle } from '../utils/translations';
 import { getClientTimeContext, getLocalizedTimeOfDayGreeting } from '../utils/timeOfDayGreeting';
 
@@ -271,7 +272,6 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     setIsPlayingAudio(false);
 
     const activeOccupation = profile.occupation || profile.role || 'other';
-    const occupationLabel = getLocalizedOccupationTitle(activeOccupation, language);
     const regionalTradition = getRegionalTradition(profile.location, profile.state, profile.district);
     const systemInstruction = buildJyotirVedaSystemInstruction(activeLanguageName);
     const enrichedPanchang: PanchangaDay | null = (() => {
@@ -313,6 +313,13 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       );
     })();
 
+    const todayTaraBala = enrichedPanchang
+      ? calculateTaraBala(profile.nakshatra, enrichedPanchang.nakshatra.name)
+      : null;
+    const todayChandraBala = enrichedPanchang
+      ? calculateChandraBala(profile.rashi, enrichedPanchang.moonSign)
+      : null;
+
     const udupiExtras = enrichedPanchang
       ? {
           durMuhurtas: enrichedPanchang.durMuhurtas,
@@ -327,260 +334,32 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           chandrashtamaPadas: enrichedPanchang.chandrashtamaPadas,
           hasSarvarthaSiddhi: enrichedPanchang.hasSarvarthaSiddhi,
           dravidaSolarDay: enrichedPanchang.dravidaSolarDay,
+          taraBala: todayTaraBala,
+          chandraBala: todayChandraBala,
         }
       : undefined;
 
     const buildOfflineLocalResponse = (): AssistantResponse => {
-      const p = enrichedPanchang;
-      const tithiLabel = p ? `${p.tithi.name} (${p.tithi.paksha} Paksha)` : 'Current Tithi';
-      const nakLabel = p ? p.nakshatra.name : 'Current Nakshatra';
-      const yogaLabel = p ? p.yoga.name : 'Shubha Yoga';
-      const abhijit = p?.shubhaTimings?.abhijit || '11:45 AM - 12:33 PM';
-      const rahu = p?.ashubhaTimings?.rahuKalam || 'Check local Rahu Kalam';
-      const birthStar = profile.nakshatra || 'Rohini';
-      const birthRashi = profile.rashi || '';
-      const ql = q.toLowerCase();
       const timeCtx = getClientTimeContext();
       const offlineGreeting = getLocalizedTimeOfDayGreeting(language);
-
-      const isRahuQuery = /\brahu\b|rahu\s*kalam|yamaganda|durmuhurta|ರಾಹು|राहु|இராகு|రాహు|രാഹു/.test(ql);
-      const isTithiQuery = /\btithi\b|paksha|ತಿಥಿ|तिथि|திதி|తిథి|തിഥಿ/.test(ql);
-      const isNakshatraOnlyQuery =
-        /\bnakshatra\b|ನಕ್ಷತ್ರ|नक्षत्र|நட்சத்திர|నక్షత్రం|നക്ഷത്രം/.test(ql) &&
-        !/tara|bala|tara\s*bala|ganahoma|homa|puja|marriage|griha|this month/.test(ql);
-      const isTaraBalaQuery = /tara|bala|tara\s*bala|chandrabala|chandrashtama|ತಾರಾ|तारा|தாரா|తారా|താരാ/.test(ql);
-      const isMonthlyOrRitualQuery =
-        /ganahoma|ganapati|ganapathi|ganesh|homa|homam|havan|puja|pooja|satyanarayana|rudra|mrityunjaya|ayushya|navagraha|chandi|durga|upanayana|annaprashana|vidyarambha|aksharabhyasa|namakarana|griha|house|vehicle|business|ekadashi|pradosh|sankashti|this month|next month|month|muhurta|date|when|ಹೋಮ|ಗಣಹೋಮ|ಪೂಜೆ|ಮುಹೂರ್ತ|ತಿಂಗಳು|होम|पूजा|मुहूर्त|महीने|ഹോമം|പൂജ|മുഹൂർത്തം|ஹோமம்|பூஜை|முகூர்த்தம்|హోమం|పూజ|ముహూర్తం/.test(
-          ql
-        );
-
-      if (isRahuQuery) {
-        const todayDate = formatDateDDMMYYYY(p?.dateStr) || 'Today';
-        const durStr = Array.isArray(p?.durMuhurtas) ? p.durMuhurtas.join(', ') : p?.ashubhaTimings?.durMuhurta || '';
-        return {
-          verdict: 'Offline Ephemeris · Rahu Kalam',
-          title: `Inauspicious Windows Today (${todayDate})`,
-          answer: `For ${profile.location || 'your living location'} on ${todayDate} (${p?.vara || ''}), Rahu Kalam is ${rahu}, Yamaganda is ${p?.ashubhaTimings?.yamaganda || 'N/A'}, and Durmuhurta is ${durStr || 'N/A'}. Avoid starting new ventures during Rahu Kalam.`,
-          citations: ['Surya Siddhanta (Local Ephemeris)'],
-          actionPoints: [
-            `Rahu Kalam: ${rahu}`,
-            `Yamaganda: ${p?.ashubhaTimings?.yamaganda || 'Check calendar'}`,
-            `Safe Auspicious Window: Abhijit Muhurta (${abhijit})`,
-          ],
-          voiceNarrationScript: `${offlineGreeting}. Today for ${profile.location?.split(',')[0] || 'your location'}, Rahu Kalam is ${rahu}, and Yamaganda is ${p?.ashubhaTimings?.yamaganda || ''}. The auspicious Abhijit window is ${abhijit}.`,
-          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-        };
-      }
-
-      if (isTithiQuery && !isMonthlyOrRitualQuery) {
-        const todayDate = formatDateDDMMYYYY(p?.dateStr) || 'Today';
-        return {
-          verdict: 'Offline Ephemeris · Tithi',
-          title: `Today's Tithi (${todayDate})`,
-          answer: `On ${todayDate} at ${profile.location || 'your living location'}, active Tithi is ${tithiLabel}${p?.tithi?.endTime ? ` until ${p.tithi.endTime}` : ''}${p?.tithi?.deity ? ` (Presiding Deity: ${p.tithi.deity})` : ''}.`,
-          citations: ['Drik Ganita Ephemeris (Offline)'],
-          actionPoints: [
-            `Tithi: ${tithiLabel}${p?.tithi?.endTime ? ` (Ends: ${p.tithi.endTime})` : ''}`,
-            `Yoga: ${yogaLabel} | Karana: ${p?.karana?.name || 'N/A'}`,
-            `Abhijit Muhurta: ${abhijit}`,
-          ],
-          voiceNarrationScript: `${offlineGreeting}. Today's Tithi at ${profile.location?.split(',')[0] || 'your location'} is ${tithiLabel}${p?.tithi?.endTime ? `, continuing until ${p.tithi.endTime}` : ''}.`,
-          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-        };
-      }
-
-      if (isNakshatraOnlyQuery) {
-        const todayDate = formatDateDDMMYYYY(p?.dateStr) || 'Today';
-        return {
-          verdict: 'Offline Ephemeris · Nakshatra',
-          title: `Today's Nakshatra (${todayDate})`,
-          answer: `On ${todayDate} at ${profile.location || 'your living location'}, today's Nakshatra is ${nakLabel}${p?.nakshatra?.pada ? ` (Pada ${p.nakshatra.pada})` : ''}${p?.nakshatra?.endTime ? ` until ${p.nakshatra.endTime}` : ''}${p?.nakshatra?.rulingPlanet ? `, ruled by ${p.nakshatra.rulingPlanet}` : ''}.`,
-          citations: ['Drik Ganita Ephemeris (Offline)'],
-          actionPoints: [
-            `Nakshatra: ${nakLabel}${p?.nakshatra?.endTime ? ` (Ends: ${p.nakshatra.endTime})` : ''}`,
-            `Best Window: Abhijit Muhurta (${abhijit})`,
-            `Avoid Rahu Kalam: ${rahu}`,
-          ],
-          voiceNarrationScript: `${offlineGreeting}. Today's Nakshatra is ${nakLabel}${p?.nakshatra?.endTime ? `, active until ${p.nakshatra.endTime}` : ''}.`,
-          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-        };
-      }
-
-      if (isMonthlyOrRitualQuery && monthlyPanchangSummary.length > 0 && !isTaraBalaQuery) {
-        const scan = findAuspiciousDatesInMonth(monthlyPanchangSummary, q, 4);
-        const top = scan.matches;
-        const dateListEn = top
-          .map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.tithi}, ${m.entry.nakshatra}, Agni Vasa: ${m.entry.agniVasa.split(' ')[0]})`)
-          .join('; ');
-        const conciseSpeechDates = top
-          .slice(0, 3)
-          .map((m) => `${m.entry.date} ${m.entry.vara} (${m.entry.tithi}, ${m.entry.nakshatra})`)
-          .join(', ');
-        const actionPoints = top.map(
-          (m) =>
-            `${m.entry.date} (${m.entry.vara}): ${m.entry.tithi}, ${m.entry.nakshatra} · ${m.recommendedWindow}`
-        );
-
-        if (language === 'kn') {
-          const knLines = top
-            .map((m) => `${m.entry.date} (${m.entry.vara}, ${m.entry.tithi}, ${m.entry.nakshatra})`)
-            .join(', ');
-          return {
-            verdict: 'ಶುಭ ಮುಹೂರ್ತ ಪಟ್ಟಿ',
-            title: `${scan.ritualLabel} · ತಿಂಗಳ ಶುಭ ದಿನಗಳು`,
-            answer: `${profile.location || 'ನಿಮ್ಮ ಪ್ರದೇಶ'}ಕ್ಕೆ ಮುಂದಿನ 30 ದಿನಗಳ ಪಂಚಾಂಗದ ಪ್ರಕಾರ ${scan.ritualLabel}ಕ್ಕೆ ಉತ್ತಮ ದಿನಾಂಕಗಳು: ${knLines}. ಬೆಳಗಿನ ಶುಭ ಸಮಯ ಅಥವಾ ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಮಾಡಿ ಮತ್ತು ರಾಹುಕಾಲವನ್ನು ತಪ್ಪಿಸಿ.`,
-            citations: ['ಮುಹೂರ್ತ ಚಿಂತಾಮಣಿ', 'ನಿರ್ಣಯ ಸಿಂಧು', 'ದೃಗ್ಗಣಿತ ಪಂಚಾಂಗ (ಸ್ಥಳೀಯ ಗಣನೆ)'],
-            actionPoints,
-            voiceNarrationScript: `${offlineGreeting}. ನಿಮ್ಮ ಪ್ರದೇಶದ ಪಂಚಾಂಗದ ಪ್ರಕಾರ ${scan.ritualLabel} ಮಾಡಲು ಮುಂದಿನ ಉತ್ತಮ ದಿನಾಂಕಗಳು: ${conciseSpeechDates}. ದಯವಿಟ್ಟು ರಾಹುಕಾಲವನ್ನು ತಪ್ಪಿಸಿ ಶುಭ ಮುಹೂರ್ತದಲ್ಲಿ ಆರಂಭಿಸಿ.`,
-            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-          };
-        }
-
-        if (language === 'hi') {
-          return {
-            verdict: 'मासिक शुभ मुहूर्त',
-            title: `${scan.ritualLabel} · श्रेष्ठ तिथियाँ`,
-            answer: `${profile.location || 'आपके स्थान'} के अगले 30 दिनों के पंचांग के अनुसार ${scan.ritualLabel} के लिए उत्तम तिथियाँ: ${dateListEn}. प्रातःकाल या अभिजित मुहूर्त चुनें और राहुकाल टालें।`,
-            citations: ['मुहूर्त चिंतामणि', 'निर्णय सिंधु', 'दृग्गणित पंचांग'],
-            actionPoints,
-            voiceNarrationScript: `${offlineGreeting}. आपके स्थान के पंचांग के अनुसार ${scan.ritualLabel} के लिए इस माह की उत्तम तिथियाँ हैं ${conciseSpeechDates}. कृपया राहुकाल से बचें और शुभ समय में पूजा आरंभ करें।`,
-            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-          };
-        }
-
-        if (language === 'te') {
-          return {
-            verdict: 'శుభ ముహూర్తాలు',
-            title: `${scan.ritualLabel} · ఈ నెల శుభ తేదీలు`,
-            answer: `${profile.location || 'మీ ప్రాంతం'} యొక్క 30 రోజుల పంచాంగం ప్రకారం ${scan.ritualLabel} కోసం ఉత్తమ తేదీలు: ${dateListEn}. ఉదయం శుభ సమయం లేదా అభిజిత్ ముహూర్తంలో ప్రారంభించండి.`,
-            citations: ['ముహూర్త చింతామణి', 'దృగ్గిణిత పంచాంగం'],
-            actionPoints,
-            voiceNarrationScript: `${offlineGreeting}. ఈ నెలలో ${scan.ritualLabel} చేయడానికి మంచి తేదీలు ${conciseSpeechDates}. రాహుకాలాన్ని నివారించి శుభ సమయంలో ప్రారంభించండి.`,
-            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-          };
-        }
-
-        if (language === 'ta') {
-          return {
-            verdict: 'சுப முகூர்த்த நாட்கள்',
-            title: `${scan.ritualLabel} · சிறந்த நாட்கள்`,
-            answer: `${profile.location || 'உங்கள் பகுதி'} 30 நாள் பஞ்சாங்கப்படி ${scan.ritualLabel} செய்ய சிறந்த நாட்கள்: ${dateListEn}. காலை சுப நேரம் அல்லது அபிஜித் முகூர்த்தத்தைத் தேர்ந்தெடுக்கவும்.`,
-            citations: ['முகூர்த்த சிந்தாமணி', 'திரிக் கணித பஞ்சாங்கம்'],
-            actionPoints,
-            voiceNarrationScript: `${offlineGreeting}. இந்த மாதம் ${scan.ritualLabel} செய்வதற்கான சிறந்த நாட்கள் ${conciseSpeechDates}. இராகு காலத்தைத் தவிர்த்து நல்ல நேரத்தில் தொடங்குங்கள்.`,
-            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-          };
-        }
-
-        if (language === 'ml') {
-          return {
-            verdict: 'ശുഭ മുഹൂർത്തങ്ങൾ',
-            title: `${scan.ritualLabel} · ഈ മാസത്തെ നല്ല ദിനങ്ങൾ`,
-            answer: `${profile.location || 'നിങ്ങളുടെ സ്ഥലത്തെ'} 30 ദിവസത്തെ പഞ്ചാംഗം അനുസരിച്ച് ${scan.ritualLabel} നടത്താൻ ഏറ്റവും അനുയോജ്യമായ തീയതികൾ: ${dateListEn}. രാഹുകാലം ഒഴിവാക്കി ശുഭസമയത്ത് തുടങ്ങുക.`,
-            citations: ['മുഹൂർത്ത ചിന്താമണി', 'ദൃഗ്ഗണിത പഞ്ചാംഗം'],
-            actionPoints,
-            voiceNarrationScript: `${offlineGreeting}. ഈ മാസം ${scan.ritualLabel} നടത്താൻ നല്ല തീയതികൾ ${conciseSpeechDates}. രാഹുകാലം ഒഴിവാക്കി ശുഭ മുഹൂർത്തത്തിൽ തുടങ്ങൂ.`,
-            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-          };
-        }
-
-        if (language === 'sa') {
-          return {
-            verdict: 'शुभमुहूर्ताः',
-            title: `${scan.ritualLabel} · मासिकशुभदिनानि`,
-            answer: `${profile.location || 'स्थानस्य'} त्रिंशद्दिनपञ्चाङ्गानुसारं ${scan.ritualLabel} कृते उत्तमानि दिनानि: ${dateListEn}। प्रातःकाले अभिजित्मुहूर्ते वा कुरुत, राहुकालं वर्जयत।`,
-            citations: ['मुहूर्तचिन्तामणिः', 'निर्णयसिन्धुः'],
-            actionPoints,
-            voiceNarrationScript: `${offlineGreeting}. पञ्चाङ्गानुसारं ${scan.ritualLabel} कृते उत्तमाः तिथयः ${conciseSpeechDates} सन्ति। राहुकालं त्यक्त्वा शुभवेलायाम् आरभन्ताम्।`,
-            suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-          };
-        }
-
-        return {
-          verdict: 'Auspicious Dates Found',
-          title: `${scan.ritualLabel} · Top Dates (${profile.location?.split(',')[0] || 'Current City'})`,
-          answer: `Scanning the 30-day Panchanga for ${profile.location || 'your living location'}, top auspicious dates for ${scan.ritualLabel} are: ${dateListEn}. Perform the ritual during morning Shubha Muhurta or Abhijit Muhurta while avoiding Rahu Kalam.`,
-          citations: ['Muhurta Chintamani', 'Nirnaya Sindhu', 'Drik Ganita Local Ephemeris'],
-          actionPoints,
-          voiceNarrationScript: `${offlineGreeting}. Based on this month's Panchanga for ${profile.location?.split(',')[0] || 'your location'}, the best dates for ${scan.ritualLabel} are ${conciseSpeechDates}. Please choose a morning or Abhijit window outside Rahu Kalam.`,
-          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-        };
-      }
-
-      if (isTaraBalaQuery) {
-        const answerEn = `Computed locally for your birth star ${birthStar}${birthRashi ? ` (${birthRashi})` : ''}: Today features ${tithiLabel} with ${nakLabel} nakshatra and ${yogaLabel} yoga at ${profile.location || 'your location'}. Best auspicious window is Abhijit Muhurta (${abhijit}); avoid Rahu Kalam (${rahu}).`;
-        return {
-          verdict: language === 'kn' ? 'ಶುಭ ತಾರಾಬಲ' : language === 'hi' ? 'शुभ ताराबल' : 'Local Vedic RAG · Tara Bala',
-          title: language === 'kn' ? `ಆಫ್‌ಲೈನ್ ತಾರಾಬಲ (${birthStar})` : `Offline Vedic Guidance · ${birthStar}`,
-          answer:
-            language === 'kn'
-              ? `${birthStar} ಜನ್ಮ ನಕ್ಷತ್ರಕ್ಕೆ ಇಂದಿನ ಪಂಚಾಂಗ (${tithiLabel}, ${nakLabel} ನಕ್ಷತ್ರ): ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (${abhijit}) ಶುಭಕಾರ್ಯಗಳಿಗೆ ಉತ್ತಮವಾಗಿದೆ. ರಾಹುಕಾಲ (${rahu}) ತಪ್ಪಿಸಿ.`
-              : answerEn,
-          citations: ['Surya Siddhanta (Local Ephemeris)', 'Tara Bala Chakra'],
-          actionPoints: [
-            `Auspicious Window: Abhijit Muhurta (${abhijit})`,
-            `Avoid New Starts: Rahu Kalam (${rahu})`,
-            `Active Ephemeris: ${tithiLabel} · ${nakLabel} · ${yogaLabel}`,
-          ],
-          voiceNarrationScript:
-            language === 'kn'
-              ? `${offlineGreeting}. ಹರಿಃ ಓಂ. ಇಂದು ${nakLabel} ನಕ್ಷತ್ರ ಮತ್ತು ${tithiLabel}. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`
-              : `${offlineGreeting}. Computed offline for ${birthStar}: Today is ${tithiLabel} with ${nakLabel} nakshatra. Abhijit Muhurta is ${abhijit}.`,
-          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-        };
-      }
-
-      if (/vehicle|house|griha|ವಾಹನ|ಗೃಹ|वाहन|गृह/.test(ql)) {
-        const vivahaOk = Boolean(p?.marriageSuitability?.isVivahaMuhurta);
-        const bizOk = p?.businessSuitability?.rating === 'Excellent';
-        return {
-          verdict: vivahaOk || bizOk ? 'Auspicious (Local Ephemeris)' : 'Use Abhijit Window',
-          title: 'Offline Shubha Muhurta Guidance',
-          answer: `Local Panchanga check for ${p?.dateStr || 'Today'} (${tithiLabel}, ${nakLabel} Nakshatra, ${yogaLabel}): Business/Purchase Rating is ${p?.businessSuitability?.rating || 'Moderate'}. Preferred auspicious window today is Abhijit Muhurta (${abhijit}). Avoid Rahu Kalam (${rahu}).`,
-          citations: ['Muhurta Chintamani (Offline RAG)', 'Astronomy Engine Drik Ganita'],
-          actionPoints: [
-            `Preferred Signing/Purchase Time: Abhijit Muhurta (${abhijit})`,
-            `Rahu Kalam Avoidance: ${rahu}`,
-            `Disha Shoola: ${p?.dishaShoola || 'Check local directional rule'}`,
-          ],
-          voiceNarrationScript: `${offlineGreeting}. Today has ${tithiLabel} and ${nakLabel} nakshatra. The primary auspicious timing is ${abhijit}, while Rahu Kalam is ${rahu}.`,
-          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
-        };
-      }
-
-      if (language === 'kn') {
-        return {
-          verdict: 'ಆಫ್‌ಲೈನ್ ಶಾಸ್ತ್ರ ಮಾರ್ಗದರ್ಶಿ',
-          title: 'ಸ್ಥಳೀಯ ವೈದಿಕ ಪಂಚಾಂಗ ಮಾರ್ಗದರ್ಶನ',
-          answer: `${profile.location || 'ನಿಮ್ಮ ಪ್ರದೇಶ'}ದ ಇಂದಿನ ಪಂಚಾಂಗ: ${tithiLabel}, ${nakLabel} ನಕ್ಷತ್ರ, ${yogaLabel} ಯೋಗ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ: ${abhijit}. ರಾಹುಕಾಲ: ${rahu}.`,
-          citations: ['ಮುಹೂರ್ತ ಚಿಂತಾಮಣಿ (ಸ್ಥಳೀಯ ಗಣನೆ)', 'ಸೂರ್ಯ ಸಿದ್ಧಾಂತ'],
-          actionPoints: [
-            `ಶುಭ ಮುಹೂರ್ತ: ${abhijit}`,
-            `ರಾಹುಕಾಲ ತಪ್ಪಿಸಿ: ${rahu}`,
-            'ಮನೆಯಲ್ಲಿ ಭಕ್ತಿಯಿಂದ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ',
-          ],
-          voiceNarrationScript: `${offlineGreeting}. ಇಂದು ${tithiLabel} ಮತ್ತು ${nakLabel} ನಕ್ಷತ್ರ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`,
-          suggestedQuestions: ['ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?'],
-        };
-      }
-
-      return {
-        verdict: 'Offline Vedic RAG',
-        title: `Local Panchanga Guidance · ${occupationLabel}`,
-        answer: `Computed locally offline for ${profile.location || 'your living location'} (${formatDateDDMMYYYY(p?.dateStr) || 'Today'}): ${tithiLabel}, ${nakLabel} Nakshatra, and ${yogaLabel} Yoga. Tailored for ${occupationLabel}: focus key work during Abhijit Muhurta (${abhijit}) and pause high-stakes starts during Rahu Kalam (${rahu}).`,
-        citations: ['Muhurta Chintamani', 'Drik Ganita Ephemeris (Offline)'],
-        actionPoints: [
-          `Best Window Today: Abhijit Muhurta (${abhijit})`,
-          `Avoid New Starts: Rahu Kalam (${rahu})`,
-          p?.specialEvents?.[0]
-            ? `Today's Observance: ${p.specialEvents[0].title}`
-            : timeCtx.timeOfDay === 'night'
-              ? 'Take a quiet moment for evening/night gratitude prayers'
-              : 'Offer prayers and light a ghee lamp calmly',
-        ],
-        voiceNarrationScript: `${offlineGreeting}. Today is ${tithiLabel} with ${nakLabel} nakshatra. Abhijit Muhurta is ${abhijit} and Rahu Kalam is ${rahu}.`,
-        suggestedQuestions: ['What is my Tara Bala today?'],
-      };
+      return generateLocalPanchangaAnswer({
+        query: q,
+        todayPanchang: enrichedPanchang,
+        monthlySummary: monthlyPanchangSummary,
+        profile: {
+          janmaRashi: profile.rashi,
+          janmaNakshatra: profile.nakshatra,
+          pada: profile.pada,
+          occupation: profile.occupation || '',
+          currentLivingCity: profile.location || 'Bengaluru Urban, Karnataka',
+          currentLivingState: profile.state,
+          regionalTradition: regionalTradition.badgeLabel,
+        },
+        language,
+        timeGreeting: offlineGreeting,
+        timeOfDay: timeCtx.timeOfDay,
+        quickSuggestions: quickPrompts.map((item) => item.text),
+      });
     };
 
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -662,11 +441,27 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           audioMimeType: voicePayload?.audioMimeType,
           userProfile: {
             ...profile,
+            janmaRashi: profile.rashi || '',
+            janmaNakshatra: profile.nakshatra || '',
+            pada: profile.pada,
             occupation: activeOccupation,
             role: activeOccupation,
+            currentLivingCity: profile.location || 'Bengaluru Urban, Karnataka',
+            currentLivingState: profile.state || '',
+            regionalTradition: regionalTradition.badgeLabel,
             livingTradition: regionalTradition.badgeLabel,
           },
-          panchangData: enrichedPanchang,
+          panchangData: enrichedPanchang
+            ? {
+                ...enrichedPanchang,
+                gulikaKalam: enrichedPanchang.ashubhaTimings?.gulikaKalam,
+                yamagandam: enrichedPanchang.ashubhaTimings?.yamaganda,
+                rahuKalam: enrichedPanchang.ashubhaTimings?.rahuKalam,
+                abhijitMuhurta: enrichedPanchang.shubhaTimings?.abhijit,
+                taraBala: todayTaraBala,
+                chandraBala: todayChandraBala,
+              }
+            : null,
           udupiExtras,
           monthlyPanchangSummary,
           userLearnedPreferences: learnedSummary,
@@ -699,7 +494,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       setResponse(speechSafeResp);
       if (autoSpeak) speakResponse(speechSafeResp);
     } catch (err) {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (q || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
         const fallbackResp = buildOfflineLocalResponse();
         setResponse(fallbackResp);
         if (autoSpeak) speakResponse(fallbackResp);

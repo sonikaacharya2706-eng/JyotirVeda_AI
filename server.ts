@@ -1684,8 +1684,26 @@ const VEDIC_RAG_CORPUS = [
   {
     id: 'samskara_ceremonies',
     source: 'Ashvalayana Grihya Sutra & Muhurta Martanda (Samskara Prakarana)',
-    topics: ['upanayana', 'annaprashana', 'vidyarambha', 'aksharabhyasa', 'namakarana', 'naming', 'thread', 'baby'],
-    content: 'For Upanayana (Sacred Thread): Uttarayana (Magha to Jyeshtha), Shukla Dwitiya/Tritiya/Panchami/Dashami/Ekadashi, Wednesday/Thursday/Friday, Pushya/Hasta/Ashwini/Punarvasu/Swati/Shravana. For Vidyarambha (Aksharabhyasa): Wednesday, Thursday, Friday under Hasta, Ashwini, Punarvasu, Pushya, Chitra, Swati, Shravana, or Revati (avoiding Amavasya, Ashtami, Chaturdashi). For Annaprashana & Namakarana: Even months, Pushya, Rohini, Hasta, Mrigashira, Swati, Anuradha, Shravana, Revati.'
+    topics: ['upanayana', 'annaprashana', 'vidyarambha', 'aksharabhyasa', 'namakarana', 'naming', 'thread', 'baby', 'study', 'exam'],
+    content: 'For Upanayana (Sacred Thread): Uttarayana (Magha to Jyeshtha), Shukla Dwitiya/Tritiya/Panchami/Dashami/Ekadashi, Wednesday/Thursday/Friday, Pushya/Hasta/Ashwini/Punarvasu/Swati/Shravana. For Vidyarambha (Aksharabhyasa) and beginning Studies/Exams: Wednesday, Thursday, Friday under Hasta, Ashwini, Punarvasu, Pushya, Chitra, Swati, Shravana, or Revati (avoiding Amavasya, Ashtami, Chaturdashi). For Annaprashana & Namakarana: Even months, Pushya, Rohini, Hasta, Mrigashira, Swati, Anuradha, Shravana, Revati.'
+  },
+  {
+    id: 'disha_shoola_travel',
+    source: 'Muhurta Chintamani (Yatra & Disha Shoola Prakarana)',
+    topics: ['travel', 'journey', 'trip', 'flight', 'train', 'drive', 'disha', 'shoola', 'direction', 'north', 'south', 'east', 'west', 'yatra'],
+    content: 'Disha Shoola directional travel rules: Avoid East travel on Monday & Saturday (remedy: curd/mirror), North travel on Tuesday & Wednesday (jaggery/coriander/sesame), South travel on Thursday (curd/butter), and West travel on Friday & Sunday (ginger/paan/ghee). Favorable travel stars (Kshipra/Chara) are Ashwini, Pushya, Punarvasu, Hasta, Swati, Anuradha, Shravana, and Revati during Abhijit Muhurta or Shubh/Char Choghadiya outside Rahu Kalam.'
+  },
+  {
+    id: 'kshaurakarma_haircut',
+    source: 'Muhurta Chintamani (Kshaurakarma Vidhi) & Dharma Sindhu',
+    topics: ['haircut', 'hair', 'shave', 'nail', 'grooming', 'kshaurakarma', 'barber', 'salon', 'mundan'],
+    content: 'Kshaurakarma (haircut, shaving, nail-trimming): Most auspicious on Monday, Wednesday, and Friday under Mrigashira, Punarvasu, Pushya, Hasta, Chitra, Swati, Shravana, Dhanishta, or Revati. Strictly avoid Tuesday, Thursday, Saturday, Rikta tithis (Chaturthi, Navami, Chaturdashi), Parva tithis (Amavasya, Purnima, Ekadashi, Pratipada), Sankranti, and after sunset.'
+  },
+  {
+    id: 'finance_medical_choghadiya',
+    source: 'Dharma Sindhu, Ashtanga Hridaya & Muhurta Dipika',
+    topics: ['contract', 'signing', 'invest', 'gold', 'financial', 'stock', 'property', 'medical', 'surgery', 'operation', 'hospital', 'health', 'choghadiya', 'gowri'],
+    content: 'Contracts, Financial Investments & Property: Prefer Shukla Paksha Dwitiya/Tritiya/Panchami/Dashami/Ekadashi, Pushya/Rohini/Hasta/Swati/Anuradha/Revati, Labha/Amrit/Shubh Choghadiya, and Sampat/Sadhaka Tara. Elective Medical/Surgical Timing: Favor Ashwini (ruled by Ashwini Kumaras), Rohini, Mrigashira, Punarvasu, Pushya, Hasta, Anuradha, Shravana, Revati, avoiding Naidhana Tara, Chandrashtama (8th Moon), Rikta Tithis, and Rahu Kalam—CRITICAL NOTE: Never delay emergency or urgent doctor-advised medical care for astrological timings.'
   }
 ];
 
@@ -1874,33 +1892,58 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
           .join('; ')
       : '';
 
-    const prompt = `=== DEVOTEE'S EXACT QUESTION (ANSWER THIS DIRECTLY AND SPECIFICALLY) ===
-${cleanQuery ? `"${cleanQuery}"` : '[Spoken audio attached — listen directly to the voice recording, transcribe what the devotee asked into "userTranscript" in their language, and answer their exact spoken question directly!]'}
+    const janmaRashi = userProfile?.janmaRashi || userProfile?.rashi || 'Not provided';
+    const janmaNakshatra = userProfile?.janmaNakshatra || userProfile?.nakshatra || 'Not provided';
+    const pada = userProfile?.pada;
+    const activeCity = userProfile?.currentLivingCity || userProfile?.location || 'Bengaluru, India';
+    const activeState = userProfile?.currentLivingState || userProfile?.state || '';
+    const activeTradition = userProfile?.regionalTradition || userProfile?.livingTradition || '';
+    const activeOcc = userProfile?.occupation || userProfile?.role || 'general';
 
-=== ACTIVE LIVING LOCATION, PROFILE & OCCUPATION ===
-- Current Living Location: ${userProfile?.location || 'Bengaluru, India'}${userProfile?.state ? `, ${userProfile.state}` : ''}${userProfile?.livingTradition ? ` (${userProfile.livingTradition})` : ''}
-- Occupation: ${userProfile?.occupation || userProfile?.role || 'other'} (${occupationHint})
-- Janma Rashi: ${userProfile?.rashi || 'Not provided'}
-- Janma Nakshatra: ${userProfile?.nakshatra || 'Not provided'}${userProfile?.pada ? ` (Pada ${userProfile.pada})` : ''}${userProfile?.rulingPlanet ? `, Ruling Planet: ${userProfile.rulingPlanet}` : ''}
+    const choghadiyaList = Array.isArray(panchangData?.choghadiya)
+      ? panchangData.choghadiya
+          .map((c: { name: string; nature: string; startTime: string; endTime: string }) => `${c.name} (${c.nature}: ${c.startTime}-${c.endTime})`)
+          .join(', ')
+      : 'N/A';
+    const taraSummary = extras.taraBala || panchangData?.taraBala
+      ? `${(extras.taraBala || panchangData.taraBala).name} (${(extras.taraBala || panchangData.taraBala).nature}): ${(extras.taraBala || panchangData.taraBala).meaning || ''}`
+      : 'Compute dynamically from Janma Nakshatra vs transit Nakshatra modulo 9';
+    const chandraSummary = extras.chandraBala || panchangData?.chandraBala
+      ? `House ${(extras.chandraBala || panchangData.chandraBala).houseNumber} (${(extras.chandraBala || panchangData.chandraBala).nature})${(extras.chandraBala || panchangData.chandraBala).isChandrashtama ? ' — CHANDRASHTAMA CAUTION' : ''}`
+      : 'Compute from Janma Rashi vs transit Moon sign';
+
+    const prompt = `=== UNIVERSAL VEDIC PANCHANGA & MUHURTA ENGINE ===
+DEVOTEE QUESTION (ANSWER DIRECTLY, SPECIFICALLY & AUTHORITATIVELY):
+${cleanQuery ? `"${cleanQuery}"` : '[Spoken audio attached — listen directly to the voice recording, transcribe verbatim into "userTranscript" in their language, and answer their exact spoken question directly! Handle colloquial speech and phonetic variations gracefully.]'}
+
+=== COMPLETE USER PROFILE & LIVING LOCATION ===
+- Current Living City & State: ${activeCity}${activeState ? `, ${activeState}` : ''}
+- Regional Panchanga Tradition: ${activeTradition || 'Standard Indian Nirayana'}
+- Occupation: ${activeOcc} (${occupationHint})
+- Janma Rashi: ${janmaRashi}
+- Janma Nakshatra: ${janmaNakshatra}${pada ? ` (Pada ${pada})` : ''}${userProfile?.rulingPlanet ? `, Ruling Planet: ${userProfile.rulingPlanet}` : ''}
+- Precomputed Today's Tara Bala: ${taraSummary}
+- Precomputed Today's Chandra Bala: ${chandraSummary}
 - Target Language: ${langName}
 - Listener Local Time Period: ${timeInfo.period}${timeInfo.localTimeLabel ? ` (${timeInfo.localTimeLabel})` : ''}
-- Appropriate Greeting for This Hour: "${timeInfo.greeting}" (CRITICAL: If you greet, use "${timeInfo.greeting}" or equivalent for ${timeInfo.period}—NEVER say good morning / Shubhodaya / Suprabhatam unless Local Time Period is "morning"!)
+- Appropriate Time Greeting: "${timeInfo.greeting}" (CRITICAL: NEVER say morning greetings like Shubhodaya / Suprabhatam unless Local Time Period is "morning"!)
 
-=== TODAY'S COMPLETE PANCHANGA (${userProfile?.location || 'Current Living Location'}) ===
+=== TODAY'S COMPLETE ASTRONOMICAL PANCHANGA (${activeCity}) ===
 - Date: ${panchangData?.dateStr || 'Today'} | Vara: ${panchangData?.vara || ''}
 - Sunrise: ${panchangData?.sunrise || ''} | Sunset: ${panchangData?.sunset || ''}
 - Tithi: ${panchangData?.tithi?.name || ''} (${panchangData?.tithi?.paksha || ''}) Ends: ${panchangData?.tithi?.endTime || ''}
-- Nakshatra: ${panchangData?.nakshatra?.name || ''} (Pada ${panchangData?.nakshatra?.pada || ''}) Ends: ${panchangData?.nakshatra?.endTime || ''}
+- Nakshatra: ${panchangData?.nakshatra?.name || ''} (Pada ${panchangData?.nakshatra?.pada || ''}) Ends: ${panchangData?.nakshatra?.endTime || ''} | Moon Sign: ${panchangData?.moonSign || ''}
 - Yoga: ${panchangData?.yoga?.name || ''} | Karana: ${panchangData?.karana?.name || ''} | Dravida Solar Day: ${extras.dravidaSolarDay ?? 'N/A'}
-- Abhijit Muhurta: ${panchangData?.shubhaTimings?.abhijit || ''}
+- Abhijit Muhurta: ${panchangData?.abhijitMuhurta || panchangData?.shubhaTimings?.abhijit || ''}
 - Sarvartha Siddhi Yoga: ${extras.hasSarvarthaSiddhi ? 'Yes (Auspicious)' : 'No'}
-- Rahu Kalam: ${panchangData?.ashubhaTimings?.rahuKalam || ''}
-- Yamaganda: ${panchangData?.ashubhaTimings?.yamaganda || ''}
+- Rahu Kalam: ${panchangData?.rahuKalam || panchangData?.ashubhaTimings?.rahuKalam || ''}
+- Yamagandam: ${panchangData?.yamagandam || panchangData?.ashubhaTimings?.yamaganda || ''}
+- Gulika Kalam: ${panchangData?.gulikaKalam || panchangData?.ashubhaTimings?.gulikaKalam || ''}
 - Durmuhurta: ${Array.isArray(extras.durMuhurtas) ? extras.durMuhurtas.join(', ') : panchangData?.ashubhaTimings?.durMuhurta || ''}
+- Choghadiya Slots: ${choghadiyaList}
 - Agni Vasa: ${extras.agniVasa || 'N/A'} | Chandra Vasa: ${extras.chandraVasa || 'N/A'}
 - Disha Shoola: ${extras.dishaShoola || 'N/A'} | Rahukala Vasa: ${extras.rahukalaVasa || 'N/A'}
-- Chandrashtama Rashi: ${extras.chandrashtamaRashi || 'N/A'}
-- Chandrashtama Padas: ${Array.isArray(extras.chandrashtamaPadas) ? extras.chandrashtamaPadas.join(', ') : 'N/A'}
+- Chandrashtama Rashi: ${extras.chandrashtamaRashi || 'N/A'} (Padas: ${Array.isArray(extras.chandrashtamaPadas) ? extras.chandrashtamaPadas.join(', ') : 'N/A'})
 - Gowri Panchanga (Day): ${gowriDaySummary || 'N/A'}
 - Gowri Panchanga (Night): ${gowriNightSummary || 'N/A'}
 - Dinada Hora Schedule: ${horaSummary || 'N/A'}
@@ -1908,28 +1951,38 @@ ${cleanQuery ? `"${cleanQuery}"` : '[Spoken audio attached — listen directly t
 Learned Devotee Preferences:
 ${userLearnedPreferences || 'Standard devotee profile'}
 
-=== COMPLETE 30-DAY MONTHLY PANCHANGA SCHEDULE (${userProfile?.location || 'Current Living Location'}) ===
+=== COMPLETE 30-DAY MONTHLY PANCHANGA SCHEDULE (${activeCity}) ===
 ${monthlyScheduleText}
 
 === AUTHENTIC RETRIEVED VEDIC SHASTRA PASSAGES (RAG) ===
 ${ragRetrieval.passages.join('\n\n')}
 
-CRITICAL INSTRUCTIONS:
-1. ANSWER THE EXACT QUESTION SPECIFICALLY & CONCISELY: Address precisely what the devotee asked (whether about today's Rahu Kalam, Tithi, Nakshatra, Tara Bala, Ekadashi dates, or best auspicious dates/times in the month for Ganahoma, Satyanarayana Puja, Griha Pravesha, Vehicle Puja, or Marriage). Do NOT give generic boilerplate that ignores their question.
-2. LANGUAGE LOCK (SPOKEN & TEXT): ${hasAudio ? 'Detect the exact language spoken in the attached audio clip AND respect the selected UI language (' + langName + '). Write "userTranscript" verbatim in the spoken language/script, and write ALL answer fields & "voiceNarrationScript" 100% in that authentic native script.' : 'The devotee selected "' + langName + '". Even if query words use English or Latin transliteration (e.g. "Ganahoma"), write 100% of EVERY JSON field in authentic everyday ' + langName + ' native script.'}
-3. COMBINE SHASTRAS + 30-DAY CALENDAR: Never refuse valid Panchanga, Homa, Puja, Vrata, or Muhurta questions. When monthly dates are relevant, inspect the 30-day schedule above and return 3 to 5 exact dates in dd/mm/yyyy format with weekday, Tithi, Nakshatra, Agni Vasa (preferring Prithvi for Homas), morning/Abhijit Muhurta window, and Rahu Kalam to avoid.
-4. NATURAL OCCUPATION FIT: Where relevant, weave brief practical guidance suited to their occupation (${userProfile?.occupation || userProfile?.role || 'general'}).
-5. VOICE-READY PROSE: Use ZERO markdown symbols (**, ##, *, pipes, raw brackets [ ]). Write "answer" and "voiceNarrationScript" (55-100 words) in warm, natural human sentences.
+UNIVERSAL VEDIC ENGINE DIRECTIVES:
+1. NEVER REFUSE A VALID QUESTION: Never say "I don't have information on that", "I cannot answer", or give generic filler. Answer EVERY question about Panchanga, astrology, Muhurta, or daily decisions accurately using today's data, the 30-day calendar, and Vedic Shastra principles.
+2. DAILY DECISIONS & PRACTICAL RULES:
+   - Travel & Disha Shoola: Cite today's Disha Shoola, travel Nakshatras, mitigation if urgent, Abhijit / Choghadiya window, and Rahu Kalam avoidance.
+   - Contracts, Investments & Purchases: Evaluate Tithi, Vara, Nakshatra, Choghadiya (Amrit/Shubh/Labh), and personal Tara Bala across today & the 30-day schedule.
+   - Studies, Exams & Vidyarambha: Highlight Mercury/Jupiter wisdom, Sarvartha Siddhi, Brahma/Abhijit windows, and favorable stars.
+   - Haircut / Kshaurakarma & Grooming: Apply weekday (Mon/Wed/Fri preferred; avoid Tue/Thu/Sat), gentle Nakshatra, and avoid Rikta/Parva (Amavasya/Purnima/Ekadashi/Chaturdashi) rules with exact good dates (dd/mm/yyyy) from the 30-day schedule.
+   - Elective Medical / Surgical Timing: Recommend supportive Nakshatras (Ashwini, Rohini, Pushya, etc.) and avoidance of Naidhana Tara / Chandrashtama / Rahu Kalam—ALWAYS adding a clear reminder never to delay urgent or doctor-advised emergency care.
+   - Fasting & Vratas (Ekadashi, Pradosham, Sankashti, Amavasya, Purnima): Give exact dd/mm/yyyy dates and fasting/Parana rules from the 30-day schedule.
+3. PERSONAL ASTROLOGICAL COMPATIBILITY (TARA BALA & CHANDRA BALA):
+   - Always relate answers to the user's Janma Rashi (${janmaRashi}) and Janma Nakshatra (${janmaNakshatra}) when evaluating dates today or across the month!
+   - Use the 9 Taras (1-Janma, 2-Sampat, 3-Vipat, 4-Kshema, 5-Pratyak, 6-Sadhana/Sadhaka, 7-Naidhana, 8-Mitra, 9-Ati-Mitra/Parama Mitra) and Chandra Bala (houses 1,3,6,7,10,11 good; 8th Chandrashtama caution).
+   - Weave tailored guidance for their occupation (${activeOcc}) naturally without assuming or inventing any Kuladevata.
+4. CUSTOM RITUALS, HOMAS, PUJAS, SAMSKARAS & PHONETIC QUERIES:
+   - Interpret colloquial phrasings or phonetic speech-to-text spellings seamlessly. Dynamically evaluate Tithi, Vara, Nakshatra, Yoga, Karana, Agni Vasa, and Rahu Kalam across the 30-day calendar to provide 3 to 5 exact dates in dd/mm/yyyy format with windows.
+5. STRICT LANGUAGE LOCK & VOICE-READY PROSE: ${hasAudio ? 'Detect the spoken language in the attached audio AND respect selected UI language (' + langName + '). Write "userTranscript" verbatim in the spoken native script, and write ALL answer fields & "voiceNarrationScript" 100% in that authentic native script.' : 'Selected language is "' + langName + '". Even if the question uses English/Latin transliteration, write 100% of EVERY JSON field in authentic native ' + langName + ' script.'} Use ZERO markdown symbols (**, ##, *, |, [ ]) in narrative or spoken text; keep "voiceNarrationScript" to 55-105 warm conversational words.
 
 Respond ONLY with valid JSON matching:
 {
   ${hasAudio ? `"userTranscript": "Exact verbatim transcription of what the user spoke in audio",` : ''}
-  "verdict": "Auspicious" | "Caution" | "Neutral" | "Highly Favorable" (in target script),
-  "title": "Short warm title in target script matching exact question (under 9 words, no markdown)",
-  "answer": "Direct, specific, grounded answer in target script (2-5 natural sentences, dd/mm/yyyy dates, no markdown)",
+  "verdict": "Short auspiciousness / status verdict in target script",
+  "title": "Concise title in target script matching exact question (under 9 words, no markdown)",
+  "answer": "Specific, user-personalized, Shastra-grounded answer in target script with exact dd/mm/yyyy dates & timings (no markdown)",
   "citations": ["Array of cited Shastras from RAG"],
-  "actionPoints": ["2 to 5 crisp practical steps or auspicious dates/timings in target script, no markdown"],
-  "voiceNarrationScript": "Natural speech-ready text in target script summarizing the exact answer & dates warmly, zero markdown",
+  "actionPoints": ["2 to 5 actionable items with dd/mm/yyyy dates, auspicious timings, Rahu Kalam, and Tara Bala/Chandra Bala in target script, no markdown"],
+  "voiceNarrationScript": "Speech-ready summary in target script mentioning exact dates, timings, and personalized guidance warmly, zero markdown",
   "suggestedQuestions": ["2 natural follow-up questions in target script"]
 }`;
 
