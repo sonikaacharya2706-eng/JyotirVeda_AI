@@ -154,7 +154,6 @@ export class UserProfileDaoImpl implements IUserProfileDao {
       rulingPlanet: profile.rulingPlanet,
       gotra: profile.gotra,
       bariOrBali: profile.bariOrBali,
-      familyDeity: profile.familyDeity,
       language: profile.language,
       isOnboarded: profile.isOnboarded,
       hasCompletedOnboarding: Boolean(profile.hasCompletedOnboarding ?? profile.isOnboarded),
@@ -196,7 +195,6 @@ export class UserProfileDaoImpl implements IUserProfileDao {
       rulingPlanet: entity.rulingPlanet,
       gotra: entity.gotra,
       bariOrBali: entity.bariOrBali,
-      familyDeity: entity.familyDeity,
       language: entity.language,
       isOnboarded: entity.isOnboarded,
       hasCompletedOnboarding: Boolean(

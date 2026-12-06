@@ -557,7 +557,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           actionPoints: [
             `ಶುಭ ಮುಹೂರ್ತ: ${abhijit}`,
             `ರಾಹುಕಾಲ ತಪ್ಪಿಸಿ: ${rahu}`,
-            'ಕುಲದೇವರಿಗೆ ಭಕ್ತಿಯಿಂದ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ',
+            'ಮನೆಯಲ್ಲಿ ಭಕ್ತಿಯಿಂದ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ',
           ],
           voiceNarrationScript: `${offlineGreeting}. ಇಂದು ${tithiLabel} ಮತ್ತು ${nakLabel} ನಕ್ಷತ್ರ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತ ${abhijit}.`,
           suggestedQuestions: ['ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?'],

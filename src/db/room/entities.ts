@@ -148,7 +148,6 @@ export interface UserProfileEntity {
   rulingPlanet?: string;
   gotra?: string;
   bariOrBali?: string;
-  familyDeity?: string;
   language: SupportedLanguage;
   isOnboarded: boolean;
   hasCompletedOnboarding?: boolean;

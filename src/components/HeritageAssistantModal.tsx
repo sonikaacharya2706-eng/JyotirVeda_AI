@@ -24,7 +24,6 @@ export interface HeritageAssistantModalProps {
     gotra?: string;
     bariOrBali?: string;
     sampradaya?: Sampradaya;
-    familyDeity?: string;
   }) => void;
 }
 
@@ -33,8 +32,6 @@ interface HeritageResult {
   recommendedGotra: string;
   probableSampradayas: string[];
   recommendedSampradaya: string;
-  probableKuladevatas: string[];
-  recommendedKuladevata: string;
   explanation: string;
 }
 
@@ -51,7 +48,6 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
   const [nativeDistrict, setNativeDistrict] = useState(currentDistrict);
   const [nativeState, setNativeState] = useState(currentState);
   const [communityOrTradition, setCommunityOrTradition] = useState('');
-  const [ancestralDeityClues, setAncestralDeityClues] = useState('');
   const [familyCustoms, setFamilyCustoms] = useState('');
 
   const [isLoading, setIsLoading] = useState(false);
@@ -61,7 +57,6 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
   // Selected choices
   const [selectedGotra, setSelectedGotra] = useState<string>('');
   const [selectedSampradaya, setSelectedSampradaya] = useState<Sampradaya>('smartha');
-  const [selectedKuladevata, setSelectedKuladevata] = useState<string>('');
 
   if (!isOpen) return null;
 
@@ -90,7 +85,6 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
           nativeDistrict,
           nativeState,
           communityOrTradition,
-          ancestralDeityClues,
           familyCustoms,
         }),
       });
@@ -102,7 +96,6 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
       setResult(data);
       setSelectedGotra(data.recommendedGotra || data.probableGotras[0] || 'Kashyapa');
       setSelectedSampradaya(mapToSampradaya(data.recommendedSampradaya || 'Smartha'));
-      setSelectedKuladevata(data.recommendedKuladevata || data.probableKuladevatas[0] || 'Sri Venkateshwara');
     } catch (err: unknown) {
       console.error(err);
       setError('Unable to analyze heritage lineage right now. Please try again or select defaults.');
@@ -116,7 +109,6 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
       gotra: selectedGotra,
       bariOrBali: selectedGotra,
       sampradaya: selectedSampradaya,
-      familyDeity: selectedKuladevata,
     });
     onClose();
   };
@@ -137,8 +129,8 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
               </h2>
               <p className="text-[11px] text-amber-100/90">
                 {isKn
-                  ? 'ನಿಮ್ಮ ಗೋತ್ರ, ಬಳಿ, ಸಂಪ್ರದಾಯ ಹಾಗೂ ಕುಲದೇವರನ್ನು ಗುರುತಿಸಲು ಸಹಾಯ'
-                  : 'Discover your ancestral Gotra, Bali, Sampradaya & Family Deity from regional traditions'}
+                  ? 'ನಿಮ್ಮ ಗೋತ್ರ, ಬಳಿ ಮತ್ತು ಸಂಪ್ರದಾಯವನ್ನು ಗುರುತಿಸಲು ಸಹಾಯ'
+                  : 'Discover your ancestral Gotra, Bali & Sampradaya from regional traditions'}
               </p>
             </div>
           </div>
@@ -220,19 +212,6 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1">
-                  {isKn ? 'ಮನೆ ದೇವರು ಅಥವಾ ಭೇಟಿ ನೀಡುವ ದೇವಾಲಯದ ನೆನಪು' : 'Ancestral Temple or Deity Visited by Elders'}
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Visited Kollur Mookambika, Tirupati Venkateshwara, Dharmasthala, or village deity..."
-                  value={ancestralDeityClues}
-                  onChange={(e) => setAncestralDeityClues(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-stone-300 rounded-xl focus:ring-2 focus:ring-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">
                   {isKn ? 'ಕುಟುಂಬದ ಪ್ರಮುಖ ಹಬ್ಬಗಳು' : 'Special Family Customs or Annual Festivals'}
                 </label>
                 <input
@@ -265,7 +244,7 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4" />
-                      <span>{isKn ? 'ನನ್ನ ಗೋತ್ರ & ಕುಲದೇವರನ್ನು ಶಿಫಾರಸು ಮಾಡಿ' : 'Discover My Gotra & Kuladevata'}</span>
+                      <span>{isKn ? 'ನನ್ನ ಗೋತ್ರ & ಸಂಪ್ರದಾಯವನ್ನು ಶಿಫಾರಸು ಮಾಡಿ' : 'Discover My Gotra & Sampradaya'}</span>
                     </>
                   )}
                 </button>
@@ -327,30 +306,6 @@ export const HeritageAssistantModal: React.FC<HeritageAssistantModalProps> = ({
                       {s === 'vaishnava' && 'Sri Vaishnava (Ramanuja)'}
                       {s === 'shaiva' && 'Shaiva / Veerashaiva'}
                       {s === 'general' && 'General Devotee'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Kuladevata Selector */}
-              <div>
-                <label className="text-xs font-bold text-stone-800 uppercase tracking-wider block mb-2">
-                  {isKn ? '3. ಸಂಭಾವ್ಯ ಕುಲದೇವರು / ಮನೆ ದೇವರು' : '3. Probable Family Deity (Kuladevata)'}
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {result.probableKuladevatas.map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setSelectedKuladevata(k)}
-                      className={`p-3 rounded-2xl border text-xs font-semibold text-left transition-all flex items-center justify-between ${
-                        selectedKuladevata === k
-                          ? 'border-amber-600 bg-amber-100/80 text-amber-950 ring-2 ring-amber-500/20 shadow-2xs'
-                          : 'border-stone-200 bg-white hover:bg-stone-50 text-stone-700'
-                      }`}
-                    >
-                      <span>{k}</span>
-                      {selectedKuladevata === k && <Check className="w-4 h-4 text-amber-700 flex-shrink-0" />}
                     </button>
                   ))}
                 </div>

@@ -2032,7 +2032,7 @@ export function getUpcomingEventMuhurtas(
           shubhaWindow = '08:30 AM - 10:15 AM';
           secondaryWindow = '11:50 AM - 12:40 PM (Abhijit)';
           specialNotes = 'Father or maternal uncle whispers the chosen Vedic name into baby’s right ear.';
-          presidingDeity = 'Saraswati Devi & Kuladevata';
+          presidingDeity = 'Saraswati Devi';
           suitability = 'Uttama (Highly Auspicious)';
         }
         break;

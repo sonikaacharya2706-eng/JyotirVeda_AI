@@ -198,7 +198,6 @@ export const NeighboringTemplesModal: React.FC<NeighboringTemplesModalProps> = (
           query:
             q ||
             `Prominent ancient Hindu temples and sacred kshetras within ${selectedDistance} km of ${profile.location}`,
-          deity: profile.familyDeity,
           language,
         }),
       });

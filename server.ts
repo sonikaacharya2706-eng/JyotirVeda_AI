@@ -1472,19 +1472,19 @@ Respond ONLY with valid JSON with keys: "sankalpaIntro", "dailyNarration", "summ
         sankalpaIntro: `${fallbackTime.greeting}, ಹರಿಃ ಓಂ ಶ್ರೀ ಗುರುಭ್ಯೋ ನಮಃ.`,
         dailyNarration: 'ಇಂದಿನ ಪಂಚಾಂಗದ ಪ್ರಕಾರ, ನಿಮ್ಮ ಮುಖ್ಯವಾದ ಕೆಲಸಗಳನ್ನು ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಆರಂಭಿಸಿದರೆ ಬಹಳ ಒಳ್ಳೆಯದು. ರಾಹುಕಾಲದ ಸಮಯದಲ್ಲಿ ಹೊಸ ಒಪ್ಪಂದಗಳನ್ನು ಸ್ವಲ್ಪ ಮುಂದೂಡಿ. ಮನೆಯಲ್ಲಿ ದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ, ಶಾಂತಿಯಿಂದ ಸಮಯವನ್ನು ಕಳೆಯಿರಿ.',
         summaryText: 'ಇಂದಿನ ಶುಭ ಮುಹೂರ್ತ ಹಾಗೂ ಪಂಚಾಂಗ ಫಲಗಳು.',
-        recommendedPuja: 'ಶ್ರೀ ಗಣಪತಿ ಮತ್ತು ಕುಲದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ.',
+        recommendedPuja: 'ಶ್ರೀ ಗಣಪತಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ.',
       });
     } else if (langCode === 'ml' || langCode === 'malayalam') {
       res.json({
         sankalpaIntro: `${fallbackTime.greeting}, ഹരിഃ ഓം.`,
         dailyNarration: 'ഇന്നത്തെ പഞ്ചാംഗം അനുസരിച്ച്, പ്രധാന കാര്യങ്ങൾ അഭിജിത്ത് മുഹൂർത്തത്തിൽ തുടങ്ങുന്നത് വളരെ ശുഭകരമാണ്. രാഹുകാല സമയത്ത് വലിയ തീരുമാനങ്ങൾ ഒഴിവാക്കാൻ ശ്രദ്ധിക്കുമല്ലോ. വിളക്ക് തെളിയിച്ച് മനസ്സമാധാനത്തോടെ പ്രാർത്ഥിക്കുക.',
         summaryText: 'ഇന്നത്തെ ശുഭ മുഹൂർത്തവും പഞ്ചാംഗ ഫലങ്ങളും.',
-        recommendedPuja: 'കുലദേവതയെ മനസ്സിൽ ധ്യാനിച്ച് നെയ് വിളക്ക് തെളിയിക്കുക.',
+        recommendedPuja: 'മനസ്സിൽ ഭഗവാനെ ധ്യാനിച്ച് നെയ് വിളക്ക് തെളിയിക്കുക.',
       });
     } else if (langCode === 'sa' || langCode === 'sanskrit') {
       res.json({
         sankalpaIntro: `${fallbackTime.greeting}, हरिः ॐ श्रीगुरुभ्यो नमः।`,
-        dailyNarration: 'अद्यतनपञ्चाङ्गानुसारं, मुख्यकार्याणि अभिजित्मुहूर्ते आरभन्ते चेत् अतिशुभं भवति। राहुकाले नूतननिर्णयान् किञ्चित् स्थगयन्तु। कुलदेवतायाः पुरतः दीपं प्रज्वाल्य शान्त्यनुभवं लभन्ताम्।',
+        dailyNarration: 'अद्यतनपञ्चाङ्गानुसारं, मुख्यकार्याणि अभिजित्मुहूर्ते आरभन्ते चेत् अतिशुभं भवति। राहुकाले नूतननिर्णयान् किञ्चित् स्थगयन्तु। देवस्य पुरतः दीपं प्रज्वाल्य शान्त्यनुभवं लभन्ताम्।',
         summaryText: 'अद्यतनं शुभमुहूर्तं पञ्चाङ्गफलानि च।',
         recommendedPuja: 'भगवतः गणेशस्य स्मरणं कृत्वा घृतदीपं प्रज्वालयन्तु।',
       });
@@ -1493,21 +1493,21 @@ Respond ONLY with valid JSON with keys: "sankalpaIntro", "dailyNarration", "summ
         sankalpaIntro: `${fallbackTime.greeting}, హరిః ఓం.`,
         dailyNarration: 'నేటి పంచాంగం ప్రకారం, ముఖ్యమైన పనులను అభిజిత్ ముహూర్తంలో ప్రారంభిస్తే చాలా మంచిది. రాహుకాలం సమయంలో కొత్త ఒప్పందాలను కాస్త వాయిదా వేయండి. ఇంట్లో దీపం వెలిగించి, ప్రశాంతంగా దైవాన్ని ప్రార్థించండి.',
         summaryText: 'నేటి శుభ ముహూర్తం మరియు పంచాంగ విశేషాలు.',
-        recommendedPuja: 'శ్రీ గణపతికి మరియు కులదైవానికి నేతి దీపం వెలిగించి నమస్కరించండి.',
+        recommendedPuja: 'శ్రీ గణపతికి నేతి దీపం వెలిగించి నమస్కరించండి.',
       });
     } else if (langCode === 'ta' || langCode === 'tamil') {
       res.json({
         sankalpaIntro: `${fallbackTime.greeting}, ஹரி ஓம்.`,
-        dailyNarration: 'இன்றைய பஞ்சாங்கப்படி, முக்கியமான செயல்களை அபிஜித் முகூர்த்தத்தில் தொடங்குவது மிகவும் நல்லது. இராகு கால நேரத்தில் புதிய முயற்சிகளைச் சற்றுத் தவிர்க்கவும். குலதெய்வத்தை நினைத்து விளக்கேற்றி அமைதியாக வழிபடுங்கள்.',
+        dailyNarration: 'இன்றைய பஞ்சாங்கப்படி, முக்கியமான செயல்களை அபிஜித் முகூர்த்தத்தில் தொடங்குவது மிகவும் நல்லது. இராகு கால நேரத்தில் புதிய முயற்சிகளைச் சற்றுத் தவிர்க்கவும். இறைவனை நினைத்து விளக்கேற்றி அமைதியாக வழிபடுங்கள்.',
         summaryText: 'இன்றைய சுப முகூர்த்தம் மற்றும் பஞ்சாங்க பலன்கள்.',
-        recommendedPuja: 'விநாயகருக்கும் குலதெய்வத்திற்கும் நெய் விளக்கேற்றி பிரார்த்தனை செய்யுங்கள்.',
+        recommendedPuja: 'விநாயகருக்கு நெய் விளக்கேற்றி பிரார்த்தனை செய்யுங்கள்.',
       });
     } else if (langCode === 'hi' || langCode === 'hindi') {
       res.json({
         sankalpaIntro: `${fallbackTime.greeting}, हरिः ॐ।`,
         dailyNarration: 'आज के पंचांग के अनुसार, यदि आप अपने मुख्य कार्य अभिजित मुहूर्त में शुरू करें तो बहुत शुभ रहेगा। राहुकाल के समय नए समझौतों से थोड़ा बचें। घर में घी का दीपक जलाकर शांत मन से प्रार्थना करें।',
         summaryText: 'आज का पावन पंचांग एवं शुभ मुहूर्त।',
-        recommendedPuja: 'भगवान गणेश को दीप अर्पित कर कुलदेवता का स्मरण करें।',
+        recommendedPuja: 'भगवान गणेश को घी का दीपक अर्पित कर ध्यान करें।',
       });
     } else {
       res.json({
@@ -1520,19 +1520,18 @@ Respond ONLY with valid JSON with keys: "sankalpaIntro", "dailyNarration", "summ
   }
 });
 
-// AI Heritage Assistant: Helps devotees discover their Gotra / Bari / Bali, Sampradaya, and Kuladevata (Family Deity)
+// AI Heritage Assistant: Helps devotees discover their Gotra / Bari / Bali and Sampradaya
 app.post('/api/gemini/heritage-assistant', async (req, res) => {
   try {
-    const { surname, nativeDistrict, nativeState, communityOrTradition, ancestralDeityClues, familyCustoms } = req.body;
+    const { surname, nativeDistrict, nativeState, communityOrTradition, familyCustoms } = req.body;
 
-    const prompt = `You are an expert scholar of Indian cultural heritage, Vedic genealogies (Gotra, Pravara, Charana), regional traditions (including Karnataka Tuluva/Kannadiga Bari/Bali systems, Konkani Vamshas, Deshastha/Smartha lineages, Tamil/Telugu traditions, etc.), and family deities (Kuladevata / Ishta Devata).
+    const prompt = `You are an expert scholar of Indian cultural heritage, Vedic genealogies (Gotra, Pravara, Charana), and regional traditions (including Karnataka Tuluva/Kannadiga Bari/Bali systems, Konkani Vamshas, Deshastha/Smartha lineages, Tamil/Telugu traditions, etc.).
 
 A devotee or family needs help identifying their ancestral lineage details:
 - Surname / Family Name: ${surname || 'Not specified'}
 - Ancestral District / Region: ${nativeDistrict || 'Karnataka / South India'}
 - State: ${nativeState || 'Karnataka'}
 - Community / Sub-sect / Tradition Clues: ${communityOrTradition || 'Not known'}
-- Ancestral Deity / Temple Clues: ${ancestralDeityClues || 'Visited coastal or hill temple'}
 - Known Family Customs / Festivals: ${familyCustoms || 'Celebrates Gauri Ganesha, Deepavali, Ugadi'}
 
 Please analyze these clues with deep respect and scholarly accuracy. Provide:
@@ -1540,9 +1539,7 @@ Please analyze these clues with deep respect and scholarly accuracy. Provide:
 2. "recommendedGotra": The most likely single Gotra / Bari to select.
 3. "probableSampradayas": Array of likely Sampradayas (e.g. "Smartha (Advaita - Sringeri / Shankara)", "Madhva (Dvaita - Udupi / Raghavendra Swami)", "Sri Vaishnava (Ramanuja)", "Veerashaiva / Lingayata", "Shakta / Coastal Devi tradition").
 4. "recommendedSampradaya": The single most probable Sampradaya to select.
-5. "probableKuladevatas": Array of 2 to 4 likely Family Deities / Temples (e.g., "Sri Krishna of Udupi", "Sri Mookambika of Kollur", "Sri Manjunatha of Dharmasthala", "Sri Venkateshwara / Srinivasa of Tirupati", "Sri Sharadamba of Sringeri", "Sri Subrahmanya of Kukke", "Sri Annapoorneshwari of Horanadu", "Sri Chennakeshava of Belur", etc.) with deity name, temple location, and why it fits.
-6. "recommendedKuladevata": The single most probable Kuladevata.
-7. "explanation": A warm, encouraging explanation (3-4 sentences in clear respectful English) explaining how family lineage, migration patterns, and ancestral temple visits connect to these roots, and advising that they may confirm with family elders or their traditional priest.
+5. "explanation": A warm, encouraging explanation (3-4 sentences in clear respectful English) explaining how family lineage and regional traditions connect to these roots, and advising that they may confirm with family elders or their traditional priest.
 
 Respond ONLY with valid JSON matching these exact keys.`;
 
@@ -1563,14 +1560,7 @@ Respond ONLY with valid JSON matching these exact keys.`;
       recommendedGotra: 'Kashyapa',
       probableSampradayas: ['Smartha (Advaita)', 'Madhva (Dvaita)', 'Sri Vaishnava'],
       recommendedSampradaya: 'Smartha',
-      probableKuladevatas: [
-        'Sri Venkateshwara (Tirupati)',
-        'Sri Mookambika (Kollur)',
-        'Sri Krishna (Udupi)',
-        'Sri Manjunatha (Dharmasthala)'
-      ],
-      recommendedKuladevata: 'Sri Venkateshwara (Tirupati)',
-      explanation: 'Based on South Indian regional patterns, these Gotras and sacred shrines are very widely venerated. You may select these and verify with family elders.'
+      explanation: 'Based on South Indian regional patterns, these Gotras and Sampradayas are very widely followed. You may select these and verify with family elders.'
     });
   }
 });

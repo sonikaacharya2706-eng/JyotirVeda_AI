@@ -176,11 +176,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     occupationTitle: 'ನಿಮ್ಮ ವೃತ್ತಿ / ಆದ್ಯತೆ (ಫಿಲ್ಟರ್ ಮಾಡಲು)',
     occupationSubtitle: 'ನಿಮ್ಮ ವೃತ್ತಿಗೆ ತಕ್ಕಂತೆ ದಿನನಿತ್ಯದ ಶುಭ ಸಮಯಗಳು ಕಾಣುತ್ತವೆ',
     heritageTitle: 'ವೈದಿಕ ಪಾರಂಪರಿಕ ವಿವರಗಳು (ಸಂಕಲ್ಪಕ್ಕಾಗಿ)',
-    heritageSubtitle: 'ನಿಮ್ಮ ಗೋತ್ರ, ಬಳಿ, ಸಂಪ್ರದಾಯ ಹಾಗೂ ಮನೆ ದೇವರು',
+    heritageSubtitle: 'ನಿಮ್ಮ ಗೋತ್ರ, ಬಳಿ ಹಾಗೂ ಸಂಪ್ರದಾಯ',
     askAiAssistant: 'AI ಸಹಾಯ ಪಡೆಯಿರಿ',
     gotra: 'ಗೋತ್ರ / ಬಳಿ',
     sampradaya: 'ಸಂಪ್ರದಾಯ',
-    familyDeity: 'ಕುಲದೇವರು / ಮನೆ ದೇವರು',
     elderModeDesc: 'ದೊಡ್ಡ ಬಟನ್‌ಗಳು, ಉನ್ನತ ಕಾಂಟ್ರಾಸ್ಟ್ ಮತ್ತು ಸುಲಭ ಧ್ವನಿ ವಾಚನ',
     saveChanges: 'ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಿ',
     completeSetup: 'ಪ್ರೊಫೈಲ್ ರಚಿಸಿ ಮತ್ತು ಮುಂದುವರಿಯಿರಿ',
@@ -442,11 +441,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     occupationTitle: 'Your Occupation / Focus Role',
     occupationSubtitle: 'Customizes your daily view to show relevant hours first',
     heritageTitle: 'Vedic Heritage Lineage',
-    heritageSubtitle: 'Gotra, Bari, Sampradaya & Family Deity',
+    heritageSubtitle: 'Gotra, Bari & Sampradaya',
     askAiAssistant: 'Ask AI Assistant',
     gotra: 'Gotra / Bari',
     sampradaya: 'Sampradaya',
-    familyDeity: 'Family Deity (Kuladevata)',
     elderModeDesc: 'High contrast, larger fonts, and one-tap voice recitation for parents and elders',
     saveChanges: 'Save Changes',
     completeSetup: 'Complete Setup & Enter Panchanga',
@@ -704,11 +702,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     occupationTitle: 'आपका व्यवसाय / मुख्य भूमिका',
     occupationSubtitle: 'आपके कार्य के अनुसार दैनिक शुभ समय को प्राथमिकता देता है',
     heritageTitle: 'वैदिक पारम्परिक विवरण (संकल्प हेतु)',
-    heritageSubtitle: 'आपका गोत्र, सम्प्रदाय एवं कुलदेवता',
+    heritageSubtitle: 'आपका गोत्र एवं सम्प्रदाय',
     askAiAssistant: 'AI सहायक से पूछें',
     gotra: 'गोत्र',
     sampradaya: 'सम्प्रदाय',
-    familyDeity: 'कुलदेवता / इष्टदेव',
     elderModeDesc: 'उच्च कंट्रास्ट, बड़े अक्षर और एक स्पर्श पर वाणी वाचन',
     saveChanges: 'परिवर्तन सहेजें',
     completeSetup: 'प्रोफ़ाइल पूर्ण करें और पंचांग देखें',
@@ -967,11 +964,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     occupationTitle: 'உங்கள் தொழில் / முக்கிய பங்கு',
     occupationSubtitle: 'உங்கள் தொழிலுக்கேற்ப தினசரி சுப நேரங்களை முதலில் காட்டும்',
     heritageTitle: 'வேத பாரம்பரிய விவரங்கள் (சங்கல்பத்திற்கு)',
-    heritageSubtitle: 'கோத்திரம், பரி, சம்பிரதாயம் & குலதெய்வம்',
+    heritageSubtitle: 'கோத்திரம், பரி & சம்பிரதாயம்',
     askAiAssistant: 'AI உதவியாளரிடம் கேளுங்கள்',
     gotra: 'கோத்திரம் / பரி',
     sampradaya: 'சம்பிரதாயம்',
-    familyDeity: 'குலதெய்வம்',
     elderModeDesc: 'பெரிய எழுத்துக்கள், உயர் மாறுபாடு மற்றும் எளிய குரல் வாசிப்பு',
     saveChanges: 'மாற்றங்களைச் சேமி',
     completeSetup: 'அமைப்பை முடித்து பஞ்சாங்கத்திற்குச் செல்லவும்',
@@ -1230,11 +1226,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     occupationTitle: 'మీ వృత్తి / ప్రాధాన్యత',
     occupationSubtitle: 'మీ వృత్తికి అనుగుణంగా రోజువారీ శుభ సమయాలను ముందుగా చూపిస్తుంది',
     heritageTitle: 'వైదిక వారసత్వ వివరాలు (సంకల్పం కొరకు)',
-    heritageSubtitle: 'గోత్రం, సాంప్రదాయం మరియు కులదైవం',
+    heritageSubtitle: 'గోత్రం మరియు సాంప్రదాయం',
     askAiAssistant: 'AI అసిస్టెంట్‌ని అడగండి',
     gotra: 'గోత్రం',
     sampradaya: 'సాంప్రదాయం',
-    familyDeity: 'కులదైవం',
     elderModeDesc: 'పెద్ద అక్షరాలు, సులభ పఠనం మరియు వాయిస్ వివరణ',
     saveChanges: 'మార్పులను భద్రపరచండి',
     completeSetup: 'సెటప్ పూర్తి చేసి పంచాంగానికి వెళ్ళండి',
@@ -1493,11 +1488,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     occupationTitle: 'നിങ്ങളുടെ തൊഴിൽ / മുൻഗണന',
     occupationSubtitle: 'നിങ്ങളുടെ തൊഴിലിന് അനുസരിച്ച് ദൈനംദിന ശുഭ സമയങ്ങൾ ആദ്യം കാണിക്കുന്നു',
     heritageTitle: 'വൈദിക പാരമ്പര്യ വിവരങ്ങൾ (സങ്കല്പത്തിനായി)',
-    heritageSubtitle: 'ഗോത്രം, സമ്പ്രദായം, കുടുംബ പരദേവത',
+    heritageSubtitle: 'ഗോത്രവും സമ്പ്രദായവും',
     askAiAssistant: 'AI അസിസ്റ്റന്റിനോട് ചോദിക്കുക',
     gotra: 'ഗോത്രം',
     sampradaya: 'സമ്പ്രദായം',
-    familyDeity: 'കുലദൈവം / കുടുംബ പരദേവത',
     elderModeDesc: 'വലിയ അക്ഷരങ്ങൾ, ഉയർന്ന കോൺട്രാസ്റ്റ്, ഒറ്റ ക്ലിക്കിൽ വോയ്സ് വായന',
     saveChanges: 'മാറ്റങ്ങൾ സൂക്ഷിക്കുക',
     completeSetup: 'സജ്ജീകരണം പൂർത്തിയാക്കി പഞ്ചാംഗത്തിലേക്ക് കടക്കുക',
@@ -1756,11 +1750,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     occupationTitle: 'भवतः वृत्तिः / मुख्यभूमिका',
     occupationSubtitle: 'भवद्वृत्त्यनुसारं दैनिकशुभसमयाः प्रदर्श्यन्ते',
     heritageTitle: 'वैदिकपारम्परिकविवरणम्',
-    heritageSubtitle: 'गोत्र-सम्प्रदाय-कुलदेवता',
+    heritageSubtitle: 'गोत्र-सम्प्रदाय-विवरणम्',
     askAiAssistant: 'AI सहाय्यं पृच्छतु',
     gotra: 'गोत्रम्',
     sampradaya: 'सम्प्रदायः',
-    familyDeity: 'कुलदेवता',
     elderModeDesc: 'दीर्घाक्षराणि सरलवाचनं च',
     saveChanges: 'परिवर्तनानि रक्षतु',
     completeSetup: 'प्रविशतु पञ्चाङ्गम्',
@@ -2796,18 +2789,6 @@ export function getLocalizedAdviceDescription(
     }
   }
 
-  if (item.category === 'kuladevata' || item.id === 'item_kuladevata') {
-    switch (lang) {
-      case 'kn': return 'ಮನೆಯ ಈಶಾನ್ಯ ಮೂಲೆಯಲ್ಲಿ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ನಿಮ್ಮ ಕುಲದೇವತೆ / ಮನೆ ದೇವರನ್ನು ಭಕ್ತಿಯಿಂದ ಪ್ರಾರ್ಥಿಸಿ. ಕುಟುಂಬದಲ್ಲಿ ಸುಖ, ಶಾಂತಿ ಹಾಗೂ ಸಮೃದ್ಧಿಗಾಗಿ ಬೇಡಿಕೊಳ್ಳಿ.';
-      case 'hi': return 'घर के ईशान कोण में शुद्ध घी का दीपक जलाकर कुलदेवता की अर्चना करें। पारिवारिक सुख-शांति एवं संतति रक्षा की प्रार्थना करें।';
-      case 'ta': return 'வீட்டின் ஈசான்ய மூலையில் நெய் தீபம் ஏற்றி குலதெய்வத்தை வழிபடவும். குடும்ப அமைதியும் நல்வாழ்வும் பெற பிரார்த்திக்கவும்.';
-      case 'te': return 'ఇంటి ఈశాన్య మూలలో నేతి దీపం వెలిగించి మీ కులదేవతను భక్తితో ప్రార్థించండి. కుటుంబ శాంతిని కోరుకోండి.';
-      case 'ml': return 'ഭവനത്തിന്റെ ഈശാന കോണിൽ നെയ്യ് വിളക്ക് കൊളുത്തി കുലദേവതയെ ഭക്തിപൂർവ്വം പ്രാർത്ഥിക്കുക.';
-      case 'sa': return 'गृहस्यैशानकोणे घृतदीपं प्रज्वाल्य कुलदेवतां सद्भक्त्या प्रार्थयन्तु। पारिवारिकसुखशान्तये प्रार्थयन्तु।';
-      default: return 'Light a ghee lamp in the Ishanya (North-East) corner and offer prayers to your ancestral protector deity for peace and harmony.';
-    }
-  }
-
   if (item.category === 'role_focus' || item.id === 'item_role_focus') {
     const textToCheck = `${item.title || ''} ${item.badge || ''} ${item.description || ''}`.toLowerCase();
     if (textToCheck.includes('commerce') || textToCheck.includes('business') || textToCheck.includes('ವ್ಯಾಪಾರ') || textToCheck.includes('व्यापार')) {
@@ -2900,18 +2881,6 @@ export function getLocalizedAdviceDescription(
       case 'te': return 'ఉదయాన్నే సూర్య భగవానునికి అర్ఘ్యం సమర్పించి ఇష్టదైవాన్ని పూజించండి.';
       case 'ml': return 'പ്രഭാതത്തിൽ സൂര്യന് അർഘ്യം സമർപ്പിച്ച് ഇഷ്ടദേവനെ പ്രാർത്ഥിക്കുക.';
       case 'sa': return 'प्रातःकाले सूर्यदेवाय अर्घ्यं समर्प्य इष्टदेवम् आराधयन्तु।';
-      default: return item.description;
-    }
-  }
-
-  if (descLower.includes('light a ghee lamp') || descLower.includes('protector deity') || descLower.includes('venkateshwara') || descLower.includes('ishanya')) {
-    switch (lang) {
-      case 'kn': return 'ಮನೆಯ ಈಶಾನ್ಯ ಮೂಲೆಯಲ್ಲಿ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ನಿಮ್ಮ ಕುಲದೇವತೆ ಶ್ರೀ ವೆಂಕಟೇಶ್ವರ ಸ್ವಾಮಿ ಅವರನ್ನು ಭಕ್ತಿಯಿಂದ ಪ್ರಾರ್ಥಿಸಿ. ಕುಟುಂಬದಲ್ಲಿ ಸುಖ, ಶಾಂತಿ ಹಾಗೂ ಸಮೃದ್ಧಿಗಾಗಿ ಬೇಡಿಕೊಳ್ಳಿ.';
-      case 'hi': return 'घर के ईशान कोण में शुद्ध घी का दीपक जलाकर कुलदेवता की अर्चना करें। पारिवारिक सुख-शांति एवं संतति रक्षा की प्रार्थना करें।';
-      case 'ta': return 'வீட்டின் ஈசான்ய மூலையில் நெய் தீபம் ஏற்றி குலதெய்வத்தை வழிபடவும். குடும்ப அமைதியும் நல்வாழ்வும் பெற பிரார்த்திக்கவும்.';
-      case 'te': return 'ఇంటి ఈశాన్య మూలలో నేతి దీపం వెలిగించి మీ కులదేవతను భక్తితో ప్రార్థించండి. కుటుంబ శాంతిని కోరుకోండి.';
-      case 'ml': return 'ഭവനത്തിന്റെ ഈശാന കോണിൽ നെയ്യ് വിളക്ക് കൊളുത്തി കുലദേവതയെ ഭക്തിപൂർവ്വം പ്രാർത്ഥിക്കുക.';
-      case 'sa': return 'गृहस्यैशानकोणे घृतदीपं प्रज्वाल्य कुलदेवतां सद्भक्त्या प्रार्थयन्तु।';
       default: return item.description;
     }
   }
@@ -3014,20 +2983,6 @@ export function getLocalizedAdviceTitle(
       case 'ml': return houseNum ? `ചന്ദ്രബലം: ${houseNum}-ാം ഭാവം` : 'ചന്ദ്രബല ദർശനം';
       case 'sa': return houseNum ? `चन्द्रबलम्: ${houseNum}मं स्थानम्` : 'चन्द्रबलविचारः';
       default: return houseNum ? `Chandra Bala: ${houseNum}th House` : 'Chandra Bala Status';
-    }
-  }
-
-  if (item.category === 'kuladevata' || item.id === 'item_kuladevata') {
-    const deityRaw = tStr.replace(/Dedicated Upasana to|ಕುಲದೇವತಾ ಪ್ರಾರ್ಥನೆ:|कुलदेवता उपासना:|குலதெய்வ வழிபாடு:|కులదేవత పూజ:|കുലദേവതാ പ്രാർത്ഥന:|कुलदेवताप्रार्थना:/gi, '').trim();
-    const locDeity = getLocalizedDeityName(deityRaw || 'Lord Venkateshwara', lang);
-    switch (lang) {
-      case 'kn': return `ಕುಲದೇವತಾ ಪ್ರಾರ್ಥನೆ: ${locDeity}`;
-      case 'hi': return `कुलदेवता उपासना: ${locDeity}`;
-      case 'ta': return `குலதெய்வ வழிபாடு: ${locDeity}`;
-      case 'te': return `కులదేవత పూజ: ${locDeity}`;
-      case 'ml': return `കുലദേവതാ പ്രാർത്ഥന: ${locDeity}`;
-      case 'sa': return `कुलदेवताप्रार्थना: ${locDeity}`;
-      default: return `Dedicated Upasana: ${locDeity}`;
     }
   }
 
@@ -3197,7 +3152,7 @@ export function getLocalizedTempleDescription(
   if (tid.includes('chamundeshwari') || tid.includes('mysuru')) {
     switch (lang) {
       case 'kn': return 'ಮೈಸೂರಿನ ಚಾಮುಂಡಿ ಬೆಟ್ಟದ ಮೇಲಿರುವ ನಾಡದೇವತೆ ಶ್ರೀ ಚಾಮುಂಡೇಶ್ವರಿ ಅಮ್ಮನವರ ಪ್ರಸಿದ್ಧ ಶಕ್ತಿ ಕ್ಷೇತ್ರ.';
-      case 'hi': return 'मैसूर की चामुंडी पहाड़ी पर स्थित मां चामुंडेश्वरी देवी का भव्य शक्तिपीठ व कर्नाटक की कुलदेवी।';
+      case 'hi': return 'मैसूर की चामुंडी पहाड़ी पर स्थित मां चामुंडेश्वरी देवी का भव्य शक्तिपीठ व कर्नाटक की आराध्य नाडदेवी।';
       case 'ta': return 'மைசூர் சாமுண்டி மலையில் அமைந்துள்ள சாமுண்டீஸ்வரி அம்மன் திருத்தலம்.';
       case 'te': return 'మైసూరు చాముండి కొండపై వెలసిన చాముండేశ్వరి దేవి దివ్య ఆలయం.';
       case 'ml': return 'മൈസൂരിലെ ചാമുണ്ഡി കുന്നിൽ സ്ഥിതി ചെയ്യുന്ന ചാമുണ്ഡേശ്വരി ക്ഷേത്രം.';
@@ -3684,17 +3639,6 @@ export function getLocalizedBadge(badge: string, lang: SupportedLanguage = 'en')
       default: return 'DAILY GUIDANCE';
     }
   }
-  if (b.includes('KULADEVATA') || b.includes('DEITY') || b.includes('ಕುಲದೇವತಾ') || b.includes('कुलदेवता')) {
-    switch (lang) {
-      case 'kn': return 'ಕುಲದೇವತಾ ಪ್ರಾರ್ಥನೆ';
-      case 'hi': return 'कुलदेवता स्मरण';
-      case 'ta': return 'குலதெய்வ வழிபாடு';
-      case 'te': return 'కులదేవత పూజ';
-      case 'ml': return 'കുലദേവതാ പ്രാർത്ഥന';
-      case 'sa': return 'कुलदेवताप्रार्थना';
-      default: return 'KULADEVATA';
-    }
-  }
   if (b.includes('SHUBHA') || b.includes('WINDOW') || b.includes('ಕಾಲಾವಧಿ')) {
     switch (lang) {
       case 'kn': return 'ಶುಭ ಕಾಲಾವಧಿ';
@@ -4039,13 +3983,13 @@ export function getLocalizedDeityName(deity: string, lang: SupportedLanguage = '
   }
   if (d.includes('saraswati')) {
     switch (lang) {
-      case 'kn': return 'ಸರಸ್ವತೀ ದೇವಿ & ಕುಲದೇವತೆ';
-      case 'hi': return 'सरस्वती देवी एवं कुलदेवता';
-      case 'ta': return 'சரஸ்வதி தேவி & குலதெய்வம்';
-      case 'te': return 'సరస్వతీ దేవి & కులదేవత';
-      case 'ml': return 'സരസ്വതീ ദേവിയും കുലദേവതയും';
-      case 'sa': return 'सरस्वतीदेवी कुलदेवता च';
-      default: return deity;
+      case 'kn': return 'ಸರಸ್ವತೀ ದೇವಿ';
+      case 'hi': return 'सरस्वती देवी';
+      case 'ta': return 'சரஸ்வதி தேவி';
+      case 'te': return 'సరస్వతీ దేవి';
+      case 'ml': return 'സരസ്വതീ ദേവി';
+      case 'sa': return 'सरस्वतीदेवी';
+      default: return 'Saraswati Devi';
     }
   }
   if (d.includes('bhoomi devi') || d.includes('varaha')) {

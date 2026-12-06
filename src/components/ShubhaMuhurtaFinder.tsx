@@ -94,7 +94,7 @@ const EVENT_OPTIONS: EventCategoryOption[] = [
     titleEn: 'Naming Ceremony (Namakarana)',
     titleKn: 'ನಾಮಕರಣ ಸಮಾರಂಭ',
     icon: <Baby className="w-5 h-5 text-emerald-600" />,
-    deity: 'Saraswati Devi & Kuladevata',
+    deity: 'Saraswati Devi',
     tagline: 'Sacred syllables aligning child name with birth constellation and destiny',
   },
   {

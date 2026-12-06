@@ -99,7 +99,7 @@ export function buildPanchangaNarrationScript(
       summaryText: `${tithiName} • ${nakshatraName}`,
       recommendedPuja:
         timeOfDay === 'night'
-          ? 'ಮಲಗುವ ಮುನ್ನ ಕುಲದೇವರ ಸ್ಮರಣೆ ಮಾಡಿ ಪ್ರಶಾಂತ ಮನಸ್ಸಿನಿಂದ ವಿಶ್ರಮಿಸಿ.'
+          ? 'ಮಲಗುವ ಮುನ್ನ ಇಷ್ಟದೈವದ ಸ್ಮರಣೆ ಮಾಡಿ ಪ್ರಶಾಂತ ಮನಸ್ಸಿನಿಂದ ವಿಶ್ರಮಿಸಿ.'
           : 'ಸಂಜೆ ಸ್ವಲ್ಪ ಸಮಯ ತೆಗೆದುಕೊಂಡು ಮನೆಯ ದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ, ಮನಸ್ಸು ಹಗುರಾಗುತ್ತದೆ.',
     };
   }
@@ -123,7 +123,7 @@ export function buildPanchangaNarrationScript(
       summaryText: `${tithiName} • ${nakshatraName}`,
       recommendedPuja:
         timeOfDay === 'night'
-          ? 'शयन से पहले कुछ क्षण अपने कुलदेवता का स्मरण कर मन को शांत करें।'
+          ? 'शयन से पहले कुछ क्षण शांत मन से ईश्वर का स्मरण कर विश्राम करें।'
           : 'शाम को प्यार से घी का एक छोटा दीपक जलाकर मन शांत करें।',
     };
   }
@@ -183,8 +183,8 @@ export function buildPanchangaNarrationScript(
       summaryText: `${tithiName} • ${nakshatraName}`,
       recommendedPuja:
         timeOfDay === 'night'
-          ? 'தூங்குவதற்கு முன் அமைதியாக குலதெய்வத்தை நினைத்து நன்றி சொல்லுங்கள்.'
-          : 'மாலையில் அமைதியாக ஒரு நெய் விளக்கேற்றி குலதெய்வத்தை நினைச்சுக்கோங்க.',
+          ? 'தூங்குவதற்கு முன் அமைதியாக இறைவனை நினைத்து நன்றி சொல்லுங்கள்.'
+          : 'மாலையில் அமைதியாக ஒரு நெய் விளக்கேற்றி இறைவனைப் பிரார்த்தியுங்கள்.',
     };
   }
   if (lang === 'sa') {

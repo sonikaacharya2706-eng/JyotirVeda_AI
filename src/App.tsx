@@ -244,7 +244,6 @@ const DEFAULT_PROFILE: UserProfile = {
   rashi: '',
   nakshatra: '',
   gotra: '',
-  familyDeity: '',
   birthDate: '',
   birthTime: '',
   birthPlace: '',

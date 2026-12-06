@@ -99,7 +99,6 @@ export interface UserProfile {
   rulingPlanet?: string;
   gotra?: string;
   bariOrBali?: string;
-  familyDeity?: string; // Kuladevata
   language: SupportedLanguage;
   isElderMode?: boolean;
   isOnboarded: boolean;

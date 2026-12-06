@@ -1,7 +1,7 @@
 /**
  * Personalized Astrological & Lifestyle Recommendation Engine
  * Evaluates Janma Nakshatra Tara Bala, Janma Rashi Chandra Bala,
- * Sampradaya customs, Kuladevata rituals, and learns from user feedback.
+ * Sampradaya customs, and learns from user feedback.
  */
 
 import { PanchangaDay, UserProfile, UserRole } from '../types/panchanga';
@@ -27,7 +27,7 @@ export interface ChandraBalaResult {
 
 export interface PersonalizedAdviceItem {
   id: string;
-  category: 'tarabala' | 'chandrabala' | 'role_focus' | 'kuladevata' | 'shubha_window' | 'temple_action';
+  category: 'tarabala' | 'chandrabala' | 'role_focus' | 'shubha_window' | 'temple_action';
   badge: string;
   title: string;
   kannadaTitle: string;
@@ -472,41 +472,6 @@ export function generatePersonalizedAdvice(
     status: roleStatus,
     relevanceScore: 90,
   });
-
-  // 4. Kuladevata / Family Deity Upasana
-  if (profile.familyDeity) {
-    const locDeity = getLocalizedDeityName(profile.familyDeity, lang);
-    const kulTitle = lang === 'kn' ? `ಕುಲದೇವತಾ ಪ್ರಾರ್ಥನೆ: ${locDeity}`
-      : lang === 'hi' ? `कुलदेवता उपासना: ${locDeity}`
-      : lang === 'ta' ? `குலதெய்வ வழிபாடு: ${locDeity}`
-      : lang === 'te' ? `కులదేవత పూజ: ${locDeity}`
-      : lang === 'ml' ? `കുലദേവതാ പ്രാർത്ഥന: ${locDeity}`
-      : lang === 'sa' ? `कुलदेवताप्रार्थना: ${locDeity}`
-      : `Dedicated Upasana to ${locDeity}`;
-
-    const kulDesc = lang === 'kn' ? `ಮನೆಯ ಈಶಾನ್ಯ ಮೂಲೆಯಲ್ಲಿ ದೀಪ ಹಚ್ಚಿ ನಿಮ್ಮ ಕುಲದೇವತೆ ${locDeity} ಅವರನ್ನು ಪ್ರಾರ್ಥಿಸಿ. ಕುಟುಂಬದಲ್ಲಿ ಶಾಂತಿ ಹಾಗೂ ಸಂತಾನ ಸಮೃದ್ಧಿಗಾಗಿ ಬೇಡಿಕೊಳ್ಳಿ.`
-      : lang === 'hi' ? `ईशान कोण में दीपक जलाकर कुलदेवता ${locDeity} की अर्चना करें। पारिवारिक सुख-शांति की प्रार्थना करें।`
-      : lang === 'ta' ? `வீட்டின் ஈசான்ய மூலையில் நெய் தீபம் ஏற்றி குலதெய்வம் ${locDeity} வழிபடவும்.`
-      : lang === 'te' ? `ఇంటి ఈశాన్య మూలలో దీపం వెలిగించి మీ కులదేవత ${locDeity}ని ప్రార్థించండి.`
-      : lang === 'ml' ? `ഭവനത്തിന്റെ ഈശാന കോണിൽ വിളക്ക് കൊളുത്തി കുലദേവത ${locDeity}യെ പ്രാർത്ഥിക്കുക.`
-      : lang === 'sa' ? `गृहस्यैशानकोणे दीपं प्रज्वाल्य कुलदेवतां ${locDeity} सद्भक्त्या प्रार्थयन्तु।`
-      : `Light a ghee lamp in the Ishanya corner and offer prayers to ${locDeity}. Ask for family harmony and progeny protection.`;
-
-    const kulBadge = lang === 'kn' ? '🙏 ಕುಲದೇವತಾ ಪ್ರಾರ್ಥನೆ' : lang === 'hi' ? '🙏 कुलदेवता स्मरण' : lang === 'ta' ? '🙏 குலதெய்வ வழிபாடு' : lang === 'te' ? '🙏 కులదేవత పూజ' : lang === 'ml' ? '🙏 കുലദേവതാ പ്രാർത്ഥന' : lang === 'sa' ? '🙏 कुलदेवताप्रार्थना' : '🙏 Family Deity (Kuladevata)';
-
-    items.push({
-      id: 'item_kuladevata',
-      category: 'kuladevata',
-      badge: kulBadge,
-      title: kulTitle,
-      kannadaTitle: kulTitle,
-      description: kulDesc,
-      timingWindow: day.shubhaTimings.brahmaMuhurta || 'Morning',
-      status: 'positive',
-      mantraOrAffirmation: getLocalizedMantra(day.generalGuidance.mantraOfDay, lang),
-      relevanceScore: 88,
-    });
-  }
 
   for (const op of userLearnedOpinions) {
     if (op.sentiment === 'positive') {
