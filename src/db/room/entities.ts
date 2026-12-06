@@ -127,7 +127,7 @@ export interface UserProfileEntity {
   id: string;
   name: string;
   role: UserRole;
-  occupation?: OccupationType;
+  occupation?: OccupationType | '';
   sampradaya: Sampradaya;
   country?: string;
   state?: string;
@@ -151,6 +151,7 @@ export interface UserProfileEntity {
   familyDeity?: string;
   language: SupportedLanguage;
   isOnboarded: boolean;
+  hasCompletedOnboarding?: boolean;
   isElderMode?: boolean;
   email?: string;
   phone?: string;

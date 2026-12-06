@@ -62,12 +62,112 @@ import { Sparkles, BellRing, Bell, Check, X, Calendar, CalendarCheck, Compass } 
 
 const GUEST_MODE_STORAGE_KEY = 'jyotirveda_guest_mode';
 const SIGNED_IN_PROFILE_STORAGE_KEY = 'jyotirveda_signed_in_profile';
+const SAVED_PROFILES_STORAGE_KEY = 'jyotirveda_saved_profiles';
+const ACTIVE_UID_STORAGE_KEY = 'jyotirveda_active_uid';
 const DARK_MODE_STORAGE_KEY = 'jyotirveda_dark_mode';
+
+function isProfileOnboardingComplete(p?: Partial<UserProfile> | null): boolean {
+  if (!p) return false;
+  const completedFlag = p.hasCompletedOnboarding === true || p.isOnboarded === true;
+  return Boolean(
+    completedFlag &&
+      p.birthDate?.trim() &&
+      p.birthTime?.trim() &&
+      p.birthPlace?.trim() &&
+      p.occupation &&
+      String(p.occupation).trim().length > 0
+  );
+}
+
+function readSavedProfilesMap(): Record<string, UserProfile> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(SAVED_PROFILES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, UserProfile>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function upsertSavedProfileInMap(profile: UserProfile): void {
+  if (typeof window === 'undefined' || !profile.id || profile.isGuestMode) return;
+  try {
+    const map = readSavedProfilesMap();
+    const recordToStore: UserProfile = {
+      ...profile,
+      hasCompletedOnboarding: isProfileOnboardingComplete(profile),
+      isOnboarded: isProfileOnboardingComplete(profile),
+    };
+    map[profile.id] = recordToStore;
+    const lowerEmail = (profile.email || profile.gmail || '').trim().toLowerCase();
+    if (lowerEmail) {
+      map[`email:${lowerEmail}`] = recordToStore;
+    }
+    localStorage.setItem(SAVED_PROFILES_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore storage quota */
+  }
+}
+
+function removeSavedProfileFromMap(profileId: string): void {
+  if (typeof window === 'undefined' || !profileId) return;
+  try {
+    const map = readSavedProfilesMap();
+    const existing = map[profileId];
+    delete map[profileId];
+    const lowerEmail = (existing?.email || existing?.gmail || '').trim().toLowerCase();
+    if (lowerEmail) {
+      delete map[`email:${lowerEmail}`];
+    }
+    localStorage.setItem(SAVED_PROFILES_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
+
+function findSavedProfileForUser(uid?: string, email?: string): UserProfile | null {
+  const map = readSavedProfilesMap();
+  if (uid && map[uid]) return map[uid];
+  const lowerEmail = (email || '').trim().toLowerCase();
+  if (lowerEmail && map[`email:${lowerEmail}`]) return map[`email:${lowerEmail}`];
+  if (lowerEmail) {
+    const byEmailScan = Object.values(map).find(
+      (p) =>
+        p &&
+        ((p.email && p.email.toLowerCase() === lowerEmail) ||
+          (p.gmail && p.gmail.toLowerCase() === lowerEmail))
+    );
+    if (byEmailScan) return byEmailScan;
+  }
+  return null;
+}
+
+function mergeProfilesPreferPopulated(...sources: Array<Partial<UserProfile> | null | undefined>): Partial<UserProfile> {
+  const merged: Partial<UserProfile> = {};
+  for (const src of sources) {
+    if (!src) continue;
+    for (const [k, v] of Object.entries(src)) {
+      if (v === undefined || v === null) continue;
+      if (typeof v === 'string' && v.trim() === '') continue;
+      (merged as Record<string, unknown>)[k] = v;
+    }
+  }
+  return merged;
+}
 
 function readStoredSignedInProfile(): UserProfile | null {
   if (typeof window === 'undefined') return null;
   try {
     if (localStorage.getItem(GUEST_MODE_STORAGE_KEY) !== 'false') return null;
+    const activeUid = localStorage.getItem(ACTIVE_UID_STORAGE_KEY);
+    if (activeUid) {
+      const fromMap = findSavedProfileForUser(activeUid);
+      if (fromMap) {
+        return { ...fromMap, isLoggedIn: true, isGuestMode: false };
+      }
+    }
     const raw = localStorage.getItem(SIGNED_IN_PROFILE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as UserProfile;
@@ -82,7 +182,9 @@ function writeStoredSignedInProfile(profile: UserProfile): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'false');
+    localStorage.setItem(ACTIVE_UID_STORAGE_KEY, profile.id);
     localStorage.setItem(SIGNED_IN_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    upsertSavedProfileInMap(profile);
   } catch {
     /* ignore storage quota */
   }
@@ -91,7 +193,9 @@ function writeStoredSignedInProfile(profile: UserProfile): void {
 function clearStoredSignedInProfile(): void {
   if (typeof window === 'undefined') return;
   try {
+    // Only clear active session keys — NEVER erase jyotirveda_saved_profiles!
     localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'true');
+    localStorage.removeItem(ACTIVE_UID_STORAGE_KEY);
     localStorage.removeItem(SIGNED_IN_PROFILE_STORAGE_KEY);
   } catch {
     /* ignore */
@@ -128,7 +232,7 @@ const DEFAULT_PROFILE: UserProfile = {
   isLoggedIn: false,
   isGuestMode: true,
   role: 'general',
-  occupation: 'business',
+  occupation: '',
   sampradaya: 'smartha',
   country: 'India',
   state: 'Karnataka',
@@ -137,15 +241,16 @@ const DEFAULT_PROFILE: UserProfile = {
   latitude: 12.9716,
   longitude: 77.5946,
   tzOffsetHours: 5.5,
-  rashi: 'Vrishabha (Taurus)',
-  nakshatra: 'Rohini',
-  gotra: 'Kashyapa',
-  familyDeity: 'Lord Venkateshwara',
+  rashi: '',
+  nakshatra: '',
+  gotra: '',
+  familyDeity: '',
   birthDate: '',
   birthTime: '',
   birthPlace: '',
   language: 'en',
   isOnboarded: false,
+  hasCompletedOnboarding: false,
   isElderMode: false,
   createdAt: new Date().toISOString(),
 };
@@ -284,16 +389,30 @@ export default function App() {
   }, []);
 
   const handleSelectProfile = useCallback(async (selected: UserProfile) => {
+    const savedMapMatch = findSavedProfileForUser(selected.id, selected.email || selected.gmail);
+    const mergedSelected = mergeProfilesPreferPopulated(selected, savedMapMatch);
+    const completed = isProfileOnboardingComplete(mergedSelected);
+
     const updated = applyLivingLocation(
-      { ...selected, isLoggedIn: true, isGuestMode: false },
+      {
+        ...DEFAULT_PROFILE,
+        ...mergedSelected,
+        id: selected.id,
+        name: mergedSelected.name || selected.name || 'Devotee',
+        isLoggedIn: true,
+        isGuestMode: false,
+        isOnboarded: completed,
+        hasCompletedOnboarding: completed,
+      } as UserProfile,
       currentLocationRef.current
     );
     setIsGuestMode(false);
     writeStoredSignedInProfile(updated);
     setProfile(updated);
+    setIsOnboardingOpen(!completed);
     try {
       const roomDb = AppRoomDatabase.getInstance();
-      roomDb.userProfileDao.setActiveProfileId(selected.id);
+      roomDb.userProfileDao.setActiveProfileId(updated.id);
       await roomDb.userProfileDao.saveProfile(roomDb.userProfileDao.toEntity(updated));
       await loadAllProfiles();
       roomDb.notifyListeners();
@@ -303,8 +422,15 @@ export default function App() {
   }, [loadAllProfiles]);
 
   const handleCreateProfile = useCallback(async (newProfile: UserProfile) => {
+    const completed = isProfileOnboardingComplete(newProfile);
     const updated = applyLivingLocation(
-      { ...newProfile, isLoggedIn: true, isGuestMode: false },
+      {
+        ...newProfile,
+        isLoggedIn: true,
+        isGuestMode: false,
+        isOnboarded: completed,
+        hasCompletedOnboarding: completed,
+      },
       currentLocationRef.current
     );
     setIsGuestMode(false);
@@ -329,14 +455,17 @@ export default function App() {
       await signOutGoogleOAuth();
       await signOutFromFirebase().catch(() => {});
       const roomDb = AppRoomDatabase.getInstance();
-      roomDb.userProfileDao.setActiveProfileId('__guest__');
-      if (profile.id) {
+      // Always preserve saved profile in jyotirveda_saved_profiles, RoomDB & Firestore
+      if (profile.id && !profile.isGuestMode) {
+        upsertSavedProfileInMap(profile);
         const entity = await roomDb.userProfileDao.getProfileById(profile.id);
         if (entity) {
           await roomDb.userProfileDao.saveProfile({ ...entity, isLoggedIn: false });
         }
       }
+      roomDb.userProfileDao.setActiveProfileId('__guest__');
       setIsGuestMode(true);
+      setIsOnboardingOpen(false);
       clearStoredSignedInProfile();
       setProfile(
         applyLivingLocation(
@@ -362,6 +491,7 @@ export default function App() {
     try {
       const roomDb = AppRoomDatabase.getInstance();
       await roomDb.userProfileDao.deleteProfile(profileId);
+      removeSavedProfileFromMap(profileId);
       const remainingProfiles = await loadAllProfiles();
 
       // If the deleted profile was the active one
@@ -370,9 +500,7 @@ export default function App() {
           const nextProfile = { ...remainingProfiles[0], isGuestMode: false };
           roomDb.userProfileDao.setActiveProfileId(nextProfile.id);
           setIsGuestMode(false);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'false');
-          }
+          writeStoredSignedInProfile(nextProfile);
           setProfile(nextProfile);
         } else {
           handleContinueAsGuest();
@@ -390,7 +518,7 @@ export default function App() {
     setIsAuthModalOpen(true);
   }, []);
 
-  // Unified post-Google-Sign-In flow: check userProfileDao, localStorage & Firestore for birth details
+  // Unified post-Google-Sign-In flow: check Firestore, jyotirveda_saved_profiles & RoomDB for completed onboarding
   const handleGoogleAuthSuccess = useCallback(async (payload: {
     email: string;
     name: string;
@@ -408,6 +536,8 @@ export default function App() {
         (email && p.gmail && p.gmail.toLowerCase() === email.toLowerCase()) ||
         (email && p.email && p.email.toLowerCase() === email.toLowerCase())
     );
+
+    const savedMapMatch = findSavedProfileForUser(payload.uid, email);
 
     const storedSnapshot = readStoredSignedInProfile();
     const storedMatch =
@@ -429,25 +559,18 @@ export default function App() {
       }
     }
 
-    const mergedBase: Partial<UserProfile> = {
-      ...(remoteMatch || {}),
-      ...(localMatch || {}),
-      ...(storedMatch || {}),
-    };
-
-    const hasBirthDetails = Boolean(
-      mergedBase.birthDate &&
-        mergedBase.birthDate.trim() &&
-        mergedBase.birthTime &&
-        mergedBase.birthTime.trim() &&
-        mergedBase.birthPlace &&
-        mergedBase.birthPlace.trim() &&
-        mergedBase.isOnboarded
+    const mergedBase = mergeProfilesPreferPopulated(
+      remoteMatch,
+      localMatch,
+      storedMatch,
+      savedMapMatch
     );
+
+    const hasCompletedOnboarding = isProfileOnboardingComplete(mergedBase);
 
     setIsGuestMode(false);
 
-    if (hasBirthDetails) {
+    if (hasCompletedOnboarding) {
       let computedRashi = mergedBase.rashi;
       let computedNakshatra = mergedBase.nakshatra;
       let computedPada = mergedBase.pada;
@@ -483,11 +606,12 @@ export default function App() {
           isLoggedIn: true,
           isGuestMode: false,
           isOnboarded: true,
+          hasCompletedOnboarding: true,
           rashi: computedRashi,
           nakshatra: computedNakshatra,
           pada: computedPada,
           rulingPlanet: computedRulingPlanet,
-        },
+        } as UserProfile,
         currentLocationRef.current
       );
 
@@ -501,9 +625,10 @@ export default function App() {
       await loadAllProfiles();
       roomDb.notifyListeners();
       setIsAuthModalOpen(false);
+      // Returning user with saved onboarding -> skip UserRoleSetupModal completely
       setIsOnboardingOpen(false);
     } else {
-      // Signed-in user does not yet have saved birth details -> open UserRoleSetupModal
+      // First-time user without completed onboarding -> empty birth details + unselected occupation, open setup modal
       const partialProfile: UserProfile = applyLivingLocation(
         {
           ...DEFAULT_PROFILE,
@@ -517,17 +642,20 @@ export default function App() {
           isLoggedIn: true,
           isGuestMode: false,
           isOnboarded: false,
+          hasCompletedOnboarding: false,
+          occupation: (mergedBase.occupation as UserProfile['occupation']) || '',
+          role: (mergedBase.occupation as UserProfile['role']) || 'general',
           birthDate: mergedBase.birthDate || '',
           birthTime: mergedBase.birthTime || '',
           birthPlace: mergedBase.birthPlace || '',
           birthLat: mergedBase.birthLat,
           birthLng: mergedBase.birthLng,
           birthTzOffset: mergedBase.birthTzOffset,
-          rashi: mergedBase.birthDate ? mergedBase.rashi : undefined,
-          nakshatra: mergedBase.birthDate ? mergedBase.nakshatra : undefined,
+          rashi: mergedBase.birthDate ? mergedBase.rashi : '',
+          nakshatra: mergedBase.birthDate ? mergedBase.nakshatra : '',
           pada: mergedBase.birthDate ? mergedBase.pada : undefined,
           language: profileRef.current.language,
-        },
+        } as UserProfile,
         currentLocationRef.current
       );
 
@@ -600,22 +728,41 @@ export default function App() {
           const savedEntity = await roomDb.userProfileDao.getActiveProfile();
           if (savedEntity && savedEntity.isLoggedIn !== false) {
             const loadedProfile = roomDb.userProfileDao.toDomain(savedEntity);
+            const savedMapMatch = findSavedProfileForUser(
+              loadedProfile.id,
+              loadedProfile.email || loadedProfile.gmail
+            );
+            const mergedActive = mergeProfilesPreferPopulated(
+              loadedProfile,
+              savedMapMatch,
+              storedSignedIn
+            );
+            const completed = isProfileOnboardingComplete(mergedActive);
             const activeProfile: UserProfile = {
-              ...loadedProfile,
-              ...(storedSignedIn || {}),
+              ...DEFAULT_PROFILE,
+              ...mergedActive,
+              id: loadedProfile.id,
+              name: mergedActive.name || loadedProfile.name || 'Devotee',
               isLoggedIn: true,
               isGuestMode: false,
-            };
+              isOnboarded: completed,
+              hasCompletedOnboarding: completed,
+            } as UserProfile;
             setIsGuestMode(false);
             writeStoredSignedInProfile(activeProfile);
             setProfile(activeProfile);
-            if (!activeProfile.isOnboarded || !activeProfile.birthDate) {
+            if (!completed) {
               setIsOnboardingOpen(true);
             }
           } else if (storedSignedIn) {
+            const completed = isProfileOnboardingComplete(storedSignedIn);
             setIsGuestMode(false);
-            setProfile(storedSignedIn);
-            if (!storedSignedIn.isOnboarded || !storedSignedIn.birthDate) {
+            setProfile({
+              ...storedSignedIn,
+              isOnboarded: completed,
+              hasCompletedOnboarding: completed,
+            });
+            if (!completed) {
               setIsOnboardingOpen(true);
             }
           } else {
@@ -897,11 +1044,17 @@ export default function App() {
       return;
     }
 
+    const completed = isProfileOnboardingComplete({
+      ...withLiving,
+      isOnboarded: true,
+      hasCompletedOnboarding: true,
+    });
     const saved: UserProfile = {
       ...withLiving,
       isGuestMode: false,
       isLoggedIn: true,
-      isOnboarded: Boolean(withLiving.isOnboarded || withLiving.birthDate),
+      isOnboarded: completed,
+      hasCompletedOnboarding: completed,
     };
     setIsGuestMode(false);
     writeStoredSignedInProfile(saved);

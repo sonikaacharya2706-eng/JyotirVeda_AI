@@ -689,9 +689,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                             </div>
                           )}
 
-                          <div className="text-[11px] text-amber-900 font-semibold truncate mt-0.5">
-                            {getLocalizedOccupationTitle(profile.occupation, profile.language)}
-                          </div>
+                          {profile.occupation && (
+                            <div className="text-[11px] text-amber-900 font-semibold truncate mt-0.5">
+                              {getLocalizedOccupationTitle(profile.occupation, profile.language)}
+                            </div>
+                          )}
 
                           <div className="text-[11px] text-stone-500 truncate mt-0.5">
                             {profile.gmail ? `${profile.gmail} · ` : (profile.gotra ? `${profile.gotra} · ` : '')}{getLocalizedLocation(profile.location, profile.language)}
@@ -736,7 +738,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                                   <div className="truncate">
                                     <div className="truncate font-semibold">{getLocalizedUserName(p.name, profile.language)}</div>
                                     <div className="text-[10px] text-stone-400 truncate">
-                                      {getLocalizedOccupationTitle(p.occupation, profile.language)}
+                                      {p.occupation
+                                        ? getLocalizedOccupationTitle(p.occupation, profile.language)
+                                        : 'Devotee Profile'}
                                     </div>
                                   </div>
                                 </div>

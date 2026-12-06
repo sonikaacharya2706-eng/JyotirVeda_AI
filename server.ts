@@ -1943,6 +1943,11 @@ Respond ONLY with valid JSON matching:
   "suggestedQuestions": ["2 natural follow-up questions in target script"]
 }`;
 
+    const cleanAudioMime =
+      typeof audioMimeType === 'string' && audioMimeType.includes('/')
+        ? audioMimeType.split(';')[0].trim()
+        : 'audio/webm';
+
     const geminiContents = hasAudio
       ? {
           role: 'user',
@@ -1950,10 +1955,7 @@ Respond ONLY with valid JSON matching:
             {
               inlineData: {
                 data: audioBase64.trim(),
-                mimeType:
-                  typeof audioMimeType === 'string' && audioMimeType.includes('/')
-                    ? audioMimeType.split(';')[0].trim()
-                    : 'audio/webm',
+                mimeType: cleanAudioMime,
               },
             },
             { text: prompt },
@@ -1969,14 +1971,30 @@ Respond ONLY with valid JSON matching:
       },
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const rawOutput = String(response.text || '').trim();
+    const cleanedJsonText = rawOutput
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+    let parsed: Record<string, any> = {};
+    try {
+      parsed = JSON.parse(cleanedJsonText || '{}');
+    } catch {
+      const jsonMatch = cleanedJsonText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        parsed = JSON.parse(jsonMatch[0]);
+      } else {
+        throw new Error(`Unexpected non-JSON AI response: ${rawOutput.slice(0, 140)}`);
+      }
+    }
+
     if (parsed.userTranscript) parsed.userTranscript = String(parsed.userTranscript).trim();
-    if (parsed.title) parsed.title = stripMarkdownForSpeech(parsed.title);
-    if (parsed.answer) parsed.answer = stripMarkdownForSpeech(parsed.answer);
+    if (parsed.title) parsed.title = stripMarkdownForSpeech(String(parsed.title));
+    if (parsed.answer) parsed.answer = stripMarkdownForSpeech(String(parsed.answer));
     if (parsed.voiceNarrationScript) {
-      parsed.voiceNarrationScript = stripMarkdownForSpeech(parsed.voiceNarrationScript);
+      parsed.voiceNarrationScript = stripMarkdownForSpeech(String(parsed.voiceNarrationScript));
     } else if (parsed.answer) {
-      parsed.voiceNarrationScript = stripMarkdownForSpeech(parsed.answer);
+      parsed.voiceNarrationScript = stripMarkdownForSpeech(String(parsed.answer));
     }
     if (Array.isArray(parsed.actionPoints)) {
       parsed.actionPoints = parsed.actionPoints.map((pt: unknown) => stripMarkdownForSpeech(String(pt || '')));
@@ -1987,7 +2005,14 @@ Respond ONLY with valid JSON matching:
     res.json(parsed);
   } catch (err: unknown) {
     const exactMessage = err instanceof Error ? err.message : 'Unable to consult AI Guru right now.';
-    console.error('[AI Guru] Request failed:', exactMessage);
+    const reqBody = req.body || {};
+    console.error('[AI Guru] Request failed:', {
+      exactMessage,
+      hasAudio: Boolean(reqBody.audioBase64),
+      audioMimeType: reqBody.audioMimeType,
+      audioBase64Length: typeof reqBody.audioBase64 === 'string' ? reqBody.audioBase64.length : 0,
+      err,
+    });
     res.status(502).json({
       error: `AI Guru service error: ${exactMessage}`,
     });

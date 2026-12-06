@@ -80,6 +80,9 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   const hasSpokenRef = useRef<boolean>(false);
   const lastSpeechAtRef = useRef<number>(0);
   const maxRecordTimerRef = useRef<number | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const recognitionRef = useRef<any>(null);
+  const liveVoiceTextRef = useRef<string>('');
 
   const stopDictationResources = () => {
     if (vadRafRef.current !== null) {
@@ -89,6 +92,14 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     if (maxRecordTimerRef.current !== null) {
       window.clearTimeout(maxRecordTimerRef.current);
       maxRecordTimerRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.stop();
+      } catch (_) {}
+      recognitionRef.current = null;
     }
     if (vadCtxRef.current) {
       try {
@@ -702,10 +713,15 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     }
   };
 
-  // --- Hybrid MediaRecorder + Silence VAD -> Gemini Multimodal Audio Input ---
+  // --- Hybrid MediaRecorder + Concurrent SpeechRecognition + Silence VAD -> Gemini Multimodal Audio Input ---
   const handleToggleVoiceDictation = async () => {
     if (isRecordingVoice) {
       try {
+        if (recognitionRef.current) {
+          try {
+            recognitionRef.current.stop();
+          } catch (_) {}
+        }
         mediaRecorderRef.current?.stop();
       } catch (_) {
         stopDictationResources();
@@ -714,6 +730,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     }
 
     setVoiceError(null);
+    setSpokenTranscript(null);
+    liveVoiceTextRef.current = '';
     audioNarration.stop();
     setIsPlayingAudio(false);
 
@@ -728,16 +746,64 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+        },
+      });
       dictationStreamRef.current = stream;
       recordedChunksRef.current = [];
       hasSpokenRef.current = false;
       lastSpeechAtRef.current = performance.now();
 
-      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
-      const chosenType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t));
-      const recorder = chosenType ? new MediaRecorder(stream, { mimeType: chosenType }) : new MediaRecorder(stream);
+      const supportedMime =
+        typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+          ? MediaRecorder.isTypeSupported('audio/webm')
+            ? 'audio/webm'
+            : MediaRecorder.isTypeSupported('audio/mp4')
+              ? 'audio/mp4'
+              : ''
+          : '';
+      const cleanChosenMime = supportedMime ? supportedMime.split(';')[0].trim() : '';
+      const recorder = cleanChosenMime
+        ? new MediaRecorder(stream, { mimeType: cleanChosenMime })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
+
+      // Concurrent best-effort SpeechRecognition for live interim transcript preview while speaking
+      try {
+        const SpeechRecognitionCtor =
+          (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition ||
+          (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).webkitSpeechRecognition;
+        if (SpeechRecognitionCtor) {
+          const recognition = new SpeechRecognitionCtor();
+          recognition.lang = LANGUAGE_OPTIONS.find((l) => l.code === language)?.speechCode || 'en-IN';
+          recognition.continuous = true;
+          recognition.interimResults = true;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          recognition.onresult = (event: any) => {
+            let fullText = '';
+            for (let i = 0; i < event.results.length; i++) {
+              fullText += event.results[i][0]?.transcript || '';
+            }
+            const trimmed = fullText.trim();
+            if (trimmed) {
+              liveVoiceTextRef.current = trimmed;
+              hasSpokenRef.current = true;
+              lastSpeechAtRef.current = performance.now();
+              setQuery(trimmed);
+            }
+          };
+          recognition.onerror = () => {
+            // Best-effort live preview only; Gemini multimodal audio still processes all 7 languages
+          };
+          recognition.start();
+          recognitionRef.current = recognition;
+        }
+      } catch {
+        // Browser SpeechRecognition unavailable — Gemini multimodal audio handles transcription
+      }
 
       // Setup live waveform visualizer & ~2-second post-speech silence auto-stop
       try {
@@ -782,6 +848,9 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
               lastSpeechAtRef.current = nowMs;
             } else if (hasSpokenRef.current && nowMs - lastSpeechAtRef.current > 2000) {
               try {
+                recognitionRef.current?.stop();
+              } catch (_) {}
+              try {
                 mediaRecorderRef.current?.stop();
               } catch (_) {
                 stopDictationResources();
@@ -799,6 +868,9 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
       maxRecordTimerRef.current = window.setTimeout(() => {
         if (mediaRecorderRef.current?.state === 'recording') {
+          try {
+            recognitionRef.current?.stop();
+          } catch (_) {}
           try {
             mediaRecorderRef.current.stop();
           } catch (_) {
@@ -822,6 +894,12 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           window.clearTimeout(maxRecordTimerRef.current);
           maxRecordTimerRef.current = null;
         }
+        if (recognitionRef.current) {
+          try {
+            recognitionRef.current.stop();
+          } catch (_) {}
+          recognitionRef.current = null;
+        }
         if (vadCtxRef.current) {
           try {
             void vadCtxRef.current.close();
@@ -829,15 +907,24 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           vadCtxRef.current = null;
         }
         setIsRecordingVoice(false);
+
+        // Allow any trailing ondataavailable event flush before assembling the final Blob
+        await new Promise((r) => window.setTimeout(r, 90));
+
         stream.getTracks().forEach((t) => t.stop());
         dictationStreamRef.current = null;
 
-        const audioBlob = new Blob(recordedChunksRef.current, {
-          type: recorder.mimeType || 'audio/webm',
-        });
+        const baseMimeType = (recorder.mimeType || cleanChosenMime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+        const audioBlob = new Blob(recordedChunksRef.current, { type: baseMimeType });
+        const fallbackVoiceText = liveVoiceTextRef.current.trim();
         recordedChunksRef.current = [];
 
         if (audioBlob.size < 250) {
+          if (fallbackVoiceText) {
+            await handleAsk(fallbackVoiceText, true);
+          } else {
+            setVoiceError('No audio captured. Please speak clearly after tapping the mic and try again.');
+          }
           return;
         }
 
@@ -850,21 +937,28 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
               const payload = result.includes(',') ? result.split(',')[1] : result;
               resolve(payload);
             };
-            reader.onerror = () => reject(new Error('Failed to encode audio'));
+            reader.onerror = () => reject(new Error('Failed to encode audio recording'));
             reader.readAsDataURL(audioBlob);
           });
 
           if (!base64Audio) {
-            throw new Error('Did not catch speech clearly. Please speak again or type.');
+            if (fallbackVoiceText) {
+              await handleAsk(fallbackVoiceText, true);
+              return;
+            }
+            throw new Error('Could not encode spoken audio. Please speak again or type.');
           }
 
-          // Directly invoke multimodal AI Guru endpoint with recorded audio (single-pass hear + transcribe + answer)
-          await handleAsk('', true, {
+          // Always strip codec suffix before sending to backend for Gemini inlineData compatibility
+          const cleanPayloadMime = (audioBlob.type || baseMimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+
+          // Directly invoke multimodal AI Guru endpoint with recorded audio (+ interim text hint if available)
+          await handleAsk(fallbackVoiceText, true, {
             audioBase64: base64Audio,
-            audioMimeType: audioBlob.type || 'audio/webm',
+            audioMimeType: cleanPayloadMime,
           });
         } catch (err) {
-          setVoiceError(err instanceof Error ? err.message : 'Voice question failed.');
+          setVoiceError(err instanceof Error ? err.message : 'Voice question could not be processed.');
           setIsTranscribingVoice(false);
         }
       };

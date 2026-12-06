@@ -78,7 +78,7 @@ export interface UserProfile {
   googleConnected?: boolean;
   avatarUrl?: string;
   role: UserRole;
-  occupation: OccupationType;
+  occupation?: OccupationType | '';
   sampradaya: Sampradaya;
   country?: string;
   state?: string;
@@ -103,6 +103,7 @@ export interface UserProfile {
   language: SupportedLanguage;
   isElderMode?: boolean;
   isOnboarded: boolean;
+  hasCompletedOnboarding?: boolean;
   createdAt: string;
 }
 

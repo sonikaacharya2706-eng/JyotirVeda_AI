@@ -26,7 +26,7 @@ export async function syncUserProfileToFirestore(profile: UserProfile, userId: s
       birthLat: profile.birthLat,
       birthLng: profile.birthLng,
       birthTzOffset: profile.birthTzOffset,
-      occupation: profile.occupation || 'business',
+      occupation: profile.occupation || '',
       role: profile.role || 'general',
       sampradaya: profile.sampradaya || 'smartha',
       gotra: profile.gotra || '',
@@ -38,7 +38,15 @@ export async function syncUserProfileToFirestore(profile: UserProfile, userId: s
       nakshatra: profile.nakshatra || '',
       pada: profile.pada,
       rulingPlanet: profile.rulingPlanet || '',
-      isOnboarded: Boolean(profile.isOnboarded || (profile.birthDate && profile.birthTime && profile.birthPlace)),
+      hasCompletedOnboarding: Boolean(
+        profile.hasCompletedOnboarding ||
+          (profile.birthDate && profile.birthTime && profile.birthPlace && profile.occupation)
+      ),
+      isOnboarded: Boolean(
+        profile.hasCompletedOnboarding ||
+          profile.isOnboarded ||
+          (profile.birthDate && profile.birthTime && profile.birthPlace && profile.occupation)
+      ),
       language: profile.language || 'en',
       updatedAt: new Date().toISOString(),
     };
@@ -78,7 +86,16 @@ export async function fetchUserProfileFromFirestore(userId: string): Promise<Par
       nakshatra: d.nakshatra,
       pada: typeof d.pada === 'number' ? d.pada : undefined,
       rulingPlanet: d.rulingPlanet,
-      isOnboarded: typeof d.isOnboarded === 'boolean' ? d.isOnboarded : Boolean(d.birthDate && d.birthTime && d.birthPlace),
+      hasCompletedOnboarding:
+        typeof d.hasCompletedOnboarding === 'boolean'
+          ? d.hasCompletedOnboarding
+          : Boolean(d.isOnboarded && d.birthDate && d.birthTime && d.birthPlace && d.occupation),
+      isOnboarded:
+        typeof d.hasCompletedOnboarding === 'boolean'
+          ? d.hasCompletedOnboarding
+          : typeof d.isOnboarded === 'boolean'
+            ? d.isOnboarded
+            : Boolean(d.birthDate && d.birthTime && d.birthPlace && d.occupation),
       language: d.language,
       isLoggedIn: true,
       googleConnected: d.googleConnected ?? true,

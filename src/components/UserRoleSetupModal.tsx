@@ -74,7 +74,7 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
       id: 'active_profile',
       name: 'Devotee',
       role: 'general',
-      occupation: 'business',
+      occupation: '',
       sampradaya: 'smartha',
       country: 'India',
       location: 'Bengaluru Urban, Karnataka',
@@ -85,20 +85,27 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
       birthPlace: '',
       language: 'en',
       isOnboarded: false,
+      hasCompletedOnboarding: false,
       createdAt: new Date().toISOString(),
     }
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   React.useEffect(() => {
+    setValidationError(null);
     if (activeInitial) {
-      setProfile(activeInitial);
+      setProfile({
+        ...activeInitial,
+        occupation: activeInitial.occupation || '',
+      });
     }
   }, [activeInitial, isOpen]);
 
   const liveJanmaPreview = useMemo(() => {
-    const dob = profile.birthDate || '1995-05-15';
-    const pob = profile.birthPlace || '';
+    const dob = (profile.birthDate || '').trim();
+    if (!dob) return null;
+    const pob = (profile.birthPlace || '').trim();
     const coords = pob
       ? lookupLocationCoordinates(pob)
       : {
@@ -109,21 +116,22 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
         };
     const janma = calculateJanmaAstrologyFromBirthDetails({
       dob,
-      tob: profile.birthTime,
+      tob: profile.birthTime || '06:00',
       pobName: pob || undefined,
       lat: coords.lat,
       lng: coords.lng,
       tzOffsetHours: coords.tzOffsetHours,
     });
+    if (!janma) return null;
     return {
-      rashi: janma?.rashi || profile.rashi || 'Vrishabha (Taurus)',
-      nakshatra: janma?.nakshatra || profile.nakshatra || 'Rohini',
-      pada: janma?.pada ?? profile.pada ?? 1,
-      rulingPlanet: janma?.rulingPlanet || profile.rulingPlanet,
-      resolvedTime: janma?.resolvedBirthTime || profile.birthTime || '06:00',
+      rashi: janma.rashi,
+      nakshatra: janma.nakshatra,
+      pada: janma.pada,
+      rulingPlanet: janma.rulingPlanet,
+      resolvedTime: janma.resolvedBirthTime || profile.birthTime || '06:00',
       coords,
     };
-  }, [profile.birthDate, profile.birthTime, profile.birthPlace, profile.birthLat, profile.birthLng, profile.birthTzOffset, profile.rashi, profile.nakshatra, profile.pada, profile.rulingPlanet]);
+  }, [profile.birthDate, profile.birthTime, profile.birthPlace, profile.birthLat, profile.birthLng, profile.birthTzOffset]);
 
   if (!isOpen) return null;
 
@@ -131,17 +139,47 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setValidationError(null);
+
+    const birthDate = (profile.birthDate || '').trim();
+    const birthTimeRaw = (profile.birthTime || '').trim();
+    const birthPlace = (profile.birthPlace || '').trim();
+    const selectedOcc = profile.occupation ? String(profile.occupation).trim() : '';
+
+    if (!birthDate) {
+      setValidationError('Please enter your Date of Birth.');
+      return;
+    }
+    if (!birthTimeRaw) {
+      setValidationError('Please enter your Time of Birth.');
+      return;
+    }
+    if (!birthPlace) {
+      setValidationError('Please select or enter your Place of Birth.');
+      return;
+    }
+    if (!selectedOcc) {
+      setValidationError('Please select your Occupation to personalize daily guidance.');
+      return;
+    }
+
     setIsSubmitting(true);
 
-    const birthDate = profile.birthDate || '1995-05-15';
-    const birthPlace = (profile.birthPlace || '').trim() || 'Bengaluru Urban, Karnataka';
     const coords = lookupLocationCoordinates(birthPlace);
-    const resolvedTime = liveJanmaPreview.resolvedTime;
+    const localJanma = calculateJanmaAstrologyFromBirthDetails({
+      dob: birthDate,
+      tob: birthTimeRaw,
+      pobName: birthPlace,
+      lat: coords.lat,
+      lng: coords.lng,
+      tzOffsetHours: coords.tzOffsetHours,
+    });
+    const resolvedTime = liveJanmaPreview?.resolvedTime || localJanma?.resolvedBirthTime || birthTimeRaw;
 
-    let rashi = liveJanmaPreview.rashi;
-    let nakshatra = liveJanmaPreview.nakshatra;
-    let pada = liveJanmaPreview.pada;
-    const rulingPlanet = liveJanmaPreview.rulingPlanet;
+    let rashi = liveJanmaPreview?.rashi || localJanma?.rashi || profile.rashi || '';
+    let nakshatra = liveJanmaPreview?.nakshatra || localJanma?.nakshatra || profile.nakshatra || '';
+    let pada = liveJanmaPreview?.pada ?? localJanma?.pada ?? profile.pada ?? 1;
+    const rulingPlanet = liveJanmaPreview?.rulingPlanet || localJanma?.rulingPlanet || profile.rulingPlanet;
 
     try {
       const res = await fetch('/api/vedic/calculate-birth-chart', {
@@ -163,10 +201,10 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
         if (typeof data?.pada === 'number') pada = data.pada;
       }
     } catch {
-      // Fallback to local calculation already in liveJanmaPreview
+      // Fallback to local calculation already computed above
     }
 
-    const activeOcc: OccupationType = profile.occupation || 'other';
+    const activeOcc = selectedOcc as OccupationType;
     // Store Place of Birth separately so saving it NEVER overwrites active living location
     onSaveProfile({
       ...profile,
@@ -185,6 +223,7 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
       isLoggedIn: true,
       isGuestMode: false,
       isOnboarded: true,
+      hasCompletedOnboarding: true,
     });
     setIsSubmitting(false);
     onClose();
@@ -267,26 +306,32 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
             </p>
           </div>
 
-          {/* 4. Occupation (Clean Pill Selector) */}
+          {/* 4. Occupation (Clean Pill Selector — No Pre-Selected Default) */}
           <div>
             <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <Briefcase className="w-3.5 h-3.5 text-amber-700" />
               <span>Occupation *</span>
+              {!profile.occupation && (
+                <span className="text-[10px] font-normal normal-case text-amber-700">
+                  (Choose one)
+                </span>
+              )}
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {OCCUPATION_CHOICES.map(({ id, label, Icon }) => {
-                const isSelected = (profile.occupation || 'other') === id;
+                const isSelected = profile.occupation === id;
                 return (
                   <button
                     key={id}
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      setValidationError(null);
                       setProfile((prev) => ({
                         ...prev,
                         occupation: id,
                         role: id as UserRole,
-                      }))
-                    }
+                      }));
+                    }}
                     className={`px-3 py-2.5 rounded-xl border text-left text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
                       isSelected
                         ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
@@ -312,27 +357,41 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-amber-600" />
                 <span>Janma Rashi, Nakshatra &amp; Pada</span>
               </span>
-              <span className="font-mono text-[10px] text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-full border border-amber-300/60">
-                {formatTo12Hour(liveJanmaPreview.resolvedTime)}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="bg-white px-2.5 py-1 rounded-xl border border-amber-200 text-slate-800 font-semibold shadow-2xs flex items-center gap-1">
-                <span>🌙</span>
-                <span className="text-[10px] text-stone-500 uppercase">{t('moonSign')}:</span>
-                <span className="font-bold text-amber-900">
-                  {getLocalizedRashiName(liveJanmaPreview.rashi, profile.language)}
+              {liveJanmaPreview && (
+                <span className="font-mono text-[10px] text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-full border border-amber-300/60">
+                  {formatTo12Hour(liveJanmaPreview.resolvedTime)}
                 </span>
-              </div>
-              <div className="bg-white px-2.5 py-1 rounded-xl border border-amber-200 text-slate-800 font-semibold shadow-2xs flex items-center gap-1">
-                <span>✨</span>
-                <span className="text-[10px] text-stone-500 uppercase">{t('nakshatra')}:</span>
-                <span className="font-bold text-amber-900">
-                  {getLocalizedNakshatraName(liveJanmaPreview.nakshatra, profile.language)} (Pada {liveJanmaPreview.pada})
-                </span>
-              </div>
+              )}
             </div>
+            {liveJanmaPreview ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="bg-white px-2.5 py-1 rounded-xl border border-amber-200 text-slate-800 font-semibold shadow-2xs flex items-center gap-1">
+                  <span>🌙</span>
+                  <span className="text-[10px] text-stone-500 uppercase">{t('moonSign')}:</span>
+                  <span className="font-bold text-amber-900">
+                    {getLocalizedRashiName(liveJanmaPreview.rashi, profile.language)}
+                  </span>
+                </div>
+                <div className="bg-white px-2.5 py-1 rounded-xl border border-amber-200 text-slate-800 font-semibold shadow-2xs flex items-center gap-1">
+                  <span>✨</span>
+                  <span className="text-[10px] text-stone-500 uppercase">{t('nakshatra')}:</span>
+                  <span className="font-bold text-amber-900">
+                    {getLocalizedNakshatraName(liveJanmaPreview.nakshatra, profile.language)} (Pada {liveJanmaPreview.pada})
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-stone-600">
+                Enter your Date of Birth, Time &amp; Place of Birth above to calculate your Janma Rashi, Nakshatra &amp; Pada.
+              </p>
+            )}
           </div>
+
+          {validationError && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+              {validationError}
+            </div>
+          )}
 
           {/* Actions */}
           <div className="space-y-2.5 pt-2">

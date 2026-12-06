@@ -414,7 +414,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             )}
                           </div>
                           <div className="text-[10px] text-stone-500 truncate">
-                            {p.gmail || p.email || getLocalizedOccupationTitle(p.occupation, language)}
+                            {p.gmail ||
+                              p.email ||
+                              (p.occupation
+                                ? getLocalizedOccupationTitle(p.occupation as any, language)
+                                : 'Devotee Profile')}
                             {p.birthDate ? ` · ${formatDateDDMMYYYY(p.birthDate)}` : ''}
                           </div>
                         </div>

@@ -157,6 +157,7 @@ export class UserProfileDaoImpl implements IUserProfileDao {
       familyDeity: profile.familyDeity,
       language: profile.language,
       isOnboarded: profile.isOnboarded,
+      hasCompletedOnboarding: Boolean(profile.hasCompletedOnboarding ?? profile.isOnboarded),
       isElderMode: profile.isElderMode,
       email: profile.email,
       phone: profile.phone,
@@ -174,7 +175,7 @@ export class UserProfileDaoImpl implements IUserProfileDao {
       id: entity.id,
       name: entity.name,
       role: entity.role,
-      occupation: entity.occupation || (entity.role as any),
+      occupation: (entity.occupation ?? '') as UserProfile['occupation'],
       sampradaya: entity.sampradaya,
       country: entity.country || 'India',
       state: entity.state,
@@ -198,6 +199,10 @@ export class UserProfileDaoImpl implements IUserProfileDao {
       familyDeity: entity.familyDeity,
       language: entity.language,
       isOnboarded: entity.isOnboarded,
+      hasCompletedOnboarding: Boolean(
+        entity.hasCompletedOnboarding ??
+          (entity.isOnboarded && entity.birthDate && entity.birthTime && entity.birthPlace && entity.occupation)
+      ),
       isElderMode: entity.isElderMode,
       email: entity.email,
       phone: entity.phone,
