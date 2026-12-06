@@ -1,11 +1,42 @@
 import React, { useState, useMemo } from 'react';
-import { Sparkles, MapPin, Check, X, Calendar, Edit3 } from 'lucide-react';
-import { UserProfile } from '../types/panchanga';
+import {
+  Sparkles,
+  MapPin,
+  Check,
+  X,
+  Calendar,
+  Edit3,
+  GraduationCap,
+  Briefcase,
+  BookOpen,
+  Stethoscope,
+  Home,
+  Laptop,
+  Sprout,
+  UserCheck,
+} from 'lucide-react';
+import { UserProfile, OccupationType, UserRole } from '../types/panchanga';
 import {
   getTranslation,
   getLocalizedRashiName,
   getLocalizedNakshatraName,
+  getLocalizedOccupationTitle,
 } from '../utils/translations';
+
+const OCCUPATION_CHOICES: {
+  id: OccupationType;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'student', label: 'Student / Academic', Icon: GraduationCap },
+  { id: 'business', label: 'Business & Commerce', Icon: Briefcase },
+  { id: 'teacher', label: 'Teacher / Educator', Icon: BookOpen },
+  { id: 'doctor', label: 'Doctor / Healthcare', Icon: Stethoscope },
+  { id: 'homemaker', label: 'Homemaker / Housewife', Icon: Home },
+  { id: 'professional', label: 'IT / Corporate Professional', Icon: Laptop },
+  { id: 'farmer', label: 'Agriculture / Farming', Icon: Sprout },
+  { id: 'other', label: 'Other', Icon: UserCheck },
+];
 import { IndianLocationAutocomplete } from './IndianLocationAutocomplete';
 import { TimePicker12Hour } from './TimePicker12Hour';
 import {
@@ -135,6 +166,7 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
       // Fallback to local calculation already in liveJanmaPreview
     }
 
+    const activeOcc: OccupationType = profile.occupation || 'other';
     // Store Place of Birth separately so saving it NEVER overwrites active living location
     onSaveProfile({
       ...profile,
@@ -148,7 +180,8 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
       nakshatra,
       pada,
       rulingPlanet,
-      role: profile.role || 'general',
+      occupation: activeOcc,
+      role: activeOcc as UserRole,
       isLoggedIn: true,
       isGuestMode: false,
       isOnboarded: true,
@@ -171,7 +204,7 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
                 {isCurrentlyEditing ? t('editProfileTitle') : t('createAccountTitle')}
               </h2>
               <p className="text-xs text-amber-100">
-                Enter your birth details to compute Janma Rashi, Nakshatra &amp; Pada
+                Enter your birth details &amp; occupation to personalize Janma Rashi &amp; daily guidance
               </p>
             </div>
           </div>
@@ -232,6 +265,44 @@ export const UserRoleSetupModal: React.FC<UserRoleSetupModalProps> = ({
             <p className="mt-1.5 text-[11px] text-stone-500 leading-snug">
               Used solely to compute your Janma Rashi &amp; Nakshatra—your daily Panchang uses your current living location.
             </p>
+          </div>
+
+          {/* 4. Occupation (Clean Pill Selector) */}
+          <div>
+            <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+              <Briefcase className="w-3.5 h-3.5 text-amber-700" />
+              <span>Occupation *</span>
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {OCCUPATION_CHOICES.map(({ id, label, Icon }) => {
+                const isSelected = (profile.occupation || 'other') === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() =>
+                      setProfile((prev) => ({
+                        ...prev,
+                        occupation: id,
+                        role: id as UserRole,
+                      }))
+                    }
+                    className={`px-3 py-2.5 rounded-xl border text-left text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
+                      isSelected
+                        ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                        : 'bg-white hover:bg-amber-50 text-slate-800 border-amber-200'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-amber-700'}`} />
+                    <span className="truncate">
+                      {profile.language && profile.language !== 'en'
+                        ? getLocalizedOccupationTitle(id, profile.language)
+                        : label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Computed Janma Rashi, Nakshatra & Pada Preview */}

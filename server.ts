@@ -1818,16 +1818,60 @@ function scanMonthlySummaryFallback(
   return { ritualLabel, summaryLine, datesShort, actionPoints };
 }
 
-// Agentic AI Spiritual & Astrological Assistant with RAG
+function getOccupationGuidanceHint(occupationRaw?: unknown): string {
+  const occ = String(occupationRaw || 'other').toLowerCase().trim();
+  switch (occ) {
+    case 'student':
+      return 'Student / Academic — naturally align study/exam advice with Brahma Muhurta, Budha/Saraswati focus hours, and Vidyarambha wisdom when helpful.';
+    case 'business':
+      return 'Business & Commerce — highlight Labha/Amrita windows, favorable deal/investment timings, and strict Rahu Kalam avoidance when relevant.';
+    case 'teacher':
+      return 'Teacher / Educator — emphasize Guru Hora clarity, mentoring/teaching hours, and steady academic focus windows.';
+    case 'doctor':
+      return 'Doctor / Healthcare — highlight Ashwini/Dhanvantari clarity windows, patient service balance, and pacing outside Rahu Kalam.';
+    case 'homemaker':
+      return 'Homemaker / Housewife — highlight auspicious vrat rules, home/kitchen Sankalpa windows, lamp lighting at Godhuli, and family wellness timings.';
+    case 'professional':
+      return 'IT / Corporate Professional — emphasize deep-focus execution hours, important meeting windows around Abhijit Muhurta, and avoiding Rahu Kalam for sign-offs.';
+    case 'farmer':
+      return 'Agriculture / Farming — highlight morning Shubha Choghadiya farm timings, lunar/tithi suitability, and sowing/irrigation alignment.';
+    default:
+      return 'Balanced daily devotee guidance tailored to their living location Panchanga and personal stars.';
+  }
+}
+
+// Agentic AI Spiritual & Astrological Assistant with RAG (Text + Multimodal Audio)
 app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
   try {
-    const { query, userProfile, panchangData, udupiExtras, monthlyPanchangSummary, userLearnedPreferences, language, timeOfDay, localTimeStr, systemInstruction } = req.body;
+    const {
+      query,
+      audioBase64,
+      audioMimeType,
+      userProfile,
+      panchangData,
+      udupiExtras,
+      monthlyPanchangSummary,
+      userLearnedPreferences,
+      language,
+      timeOfDay,
+      localTimeStr,
+      systemInstruction,
+    } = req.body || {};
 
-    const ragRetrieval = retrieveVedicRAGContext(query || '');
-    const langName = resolveLanguageName(language || userProfile?.language || 'en', query);
+    const cleanQuery = typeof query === 'string' ? query.trim() : '';
+    const hasAudio = typeof audioBase64 === 'string' && audioBase64.trim().length > 0;
+    if (!cleanQuery && !hasAudio) {
+      return res.status(400).json({ error: 'Please ask a question by voice or text.' });
+    }
+
+    const ragRetrieval = retrieveVedicRAGContext(
+      cleanQuery || 'ganahoma satyanarayana puja rahu kalam tithi nakshatra muhurta'
+    );
+    const langName = resolveLanguageName(language || userProfile?.language || 'en', cleanQuery);
     const timeInfo = getTimeAwareGreeting(timeOfDay, langName, localTimeStr);
     const extras = udupiExtras || panchangData || {};
     const monthlyScheduleText = formatMonthlySummaryForPrompt(monthlyPanchangSummary);
+    const occupationHint = getOccupationGuidanceHint(userProfile?.occupation || userProfile?.role);
     const gowriDaySummary = Array.isArray(extras.gowriDay)
       ? extras.gowriDay.map((g: { label: string; time: string }) => `${g.label} (${g.time})`).join(', ')
       : '';
@@ -1840,34 +1884,31 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
           .join('; ')
       : '';
 
-    const prompt = `Devotee Profile:
-- Role/Occupation: ${userProfile?.role || 'general'} (${userProfile?.occupation || 'general'})
+    const prompt = `=== DEVOTEE'S EXACT QUESTION (ANSWER THIS DIRECTLY AND SPECIFICALLY) ===
+${cleanQuery ? `"${cleanQuery}"` : '[Spoken audio attached — listen directly to the voice recording, transcribe what the devotee asked into "userTranscript" in their language, and answer their exact spoken question directly!]'}
+
+=== ACTIVE LIVING LOCATION, PROFILE & OCCUPATION ===
+- Current Living Location: ${userProfile?.location || 'Bengaluru, India'}${userProfile?.state ? `, ${userProfile.state}` : ''}${userProfile?.livingTradition ? ` (${userProfile.livingTradition})` : ''}
+- Occupation: ${userProfile?.occupation || userProfile?.role || 'other'} (${occupationHint})
 - Janma Rashi: ${userProfile?.rashi || 'Not provided'}
 - Janma Nakshatra: ${userProfile?.nakshatra || 'Not provided'}${userProfile?.pada ? ` (Pada ${userProfile.pada})` : ''}${userProfile?.rulingPlanet ? `, Ruling Planet: ${userProfile.rulingPlanet}` : ''}
-- Sampradaya: ${userProfile?.sampradaya || 'Smartha'}
-- Kuladevata: ${userProfile?.familyDeity || 'Lord Venkateshwara'}
-- Location: ${userProfile?.location || 'Bengaluru, India'}
 - Target Language: ${langName}
 - Listener Local Time Period: ${timeInfo.period}${timeInfo.localTimeLabel ? ` (${timeInfo.localTimeLabel})` : ''}
-- Appropriate Greeting for This Hour: "${timeInfo.greeting}" (CRITICAL: If you greet, use "${timeInfo.greeting}" or equivalent for ${timeInfo.period}—NEVER use morning greetings like Good morning, Shubhodaya, or Suprabhatam unless Local Time Period is "morning"!)
+- Appropriate Greeting for This Hour: "${timeInfo.greeting}" (CRITICAL: If you greet, use "${timeInfo.greeting}" or equivalent for ${timeInfo.period}—NEVER say good morning / Shubhodaya / Suprabhatam unless Local Time Period is "morning"!)
 
-Devotee's Question:
-"${query}"
-
-Today's Complete Udupi Sri Krishna Panchanga Parameters:
-- Date: ${panchangData?.dateStr || 'Today'}
+=== TODAY'S COMPLETE PANCHANGA (${userProfile?.location || 'Current Living Location'}) ===
+- Date: ${panchangData?.dateStr || 'Today'} | Vara: ${panchangData?.vara || ''}
+- Sunrise: ${panchangData?.sunrise || ''} | Sunset: ${panchangData?.sunset || ''}
 - Tithi: ${panchangData?.tithi?.name || ''} (${panchangData?.tithi?.paksha || ''}) Ends: ${panchangData?.tithi?.endTime || ''}
 - Nakshatra: ${panchangData?.nakshatra?.name || ''} (Pada ${panchangData?.nakshatra?.pada || ''}) Ends: ${panchangData?.nakshatra?.endTime || ''}
-- Vara: ${panchangData?.vara || ''} | Dravida Solar Day: ${extras.dravidaSolarDay ?? 'N/A'}
+- Yoga: ${panchangData?.yoga?.name || ''} | Karana: ${panchangData?.karana?.name || ''} | Dravida Solar Day: ${extras.dravidaSolarDay ?? 'N/A'}
 - Abhijit Muhurta: ${panchangData?.shubhaTimings?.abhijit || ''}
 - Sarvartha Siddhi Yoga: ${extras.hasSarvarthaSiddhi ? 'Yes (Auspicious)' : 'No'}
 - Rahu Kalam: ${panchangData?.ashubhaTimings?.rahuKalam || ''}
 - Yamaganda: ${panchangData?.ashubhaTimings?.yamaganda || ''}
 - Durmuhurta: ${Array.isArray(extras.durMuhurtas) ? extras.durMuhurtas.join(', ') : panchangData?.ashubhaTimings?.durMuhurta || ''}
-- Agni Vasa: ${extras.agniVasa || 'N/A'}
-- Chandra Vasa: ${extras.chandraVasa || 'N/A'}
-- Disha Shoola: ${extras.dishaShoola || 'N/A'}
-- Rahukala Vasa: ${extras.rahukalaVasa || 'N/A'}
+- Agni Vasa: ${extras.agniVasa || 'N/A'} | Chandra Vasa: ${extras.chandraVasa || 'N/A'}
+- Disha Shoola: ${extras.dishaShoola || 'N/A'} | Rahukala Vasa: ${extras.rahukalaVasa || 'N/A'}
 - Chandrashtama Rashi: ${extras.chandrashtamaRashi || 'N/A'}
 - Chandrashtama Padas: ${Array.isArray(extras.chandrashtamaPadas) ? extras.chandrashtamaPadas.join(', ') : 'N/A'}
 - Gowri Panchanga (Day): ${gowriDaySummary || 'N/A'}
@@ -1877,32 +1918,51 @@ Today's Complete Udupi Sri Krishna Panchanga Parameters:
 Learned Devotee Preferences:
 ${userLearnedPreferences || 'Standard devotee profile'}
 
-COMPLETE 30-DAY MONTHLY PANCHANGA SCHEDULE (${userProfile?.location || 'Current Living Location'}):
+=== COMPLETE 30-DAY MONTHLY PANCHANGA SCHEDULE (${userProfile?.location || 'Current Living Location'}) ===
 ${monthlyScheduleText}
 
-AUTHENTIC RETRIEVED VEDIC SHASTRA PASSAGES (RAG):
+=== AUTHENTIC RETRIEVED VEDIC SHASTRA PASSAGES (RAG) ===
 ${ragRetrieval.passages.join('\n\n')}
 
-CRITICAL MULTILINGUAL, HOMA/MUHURTA & VOICE MANDATE:
-1. STRICT CROSS-LANGUAGE LOCK: The devotee chose "${langName}". Even if their question or speech-to-text transcript arrived in English or transliterated Latin words (for example "Ganahoma", "Satyanarayana Puja", "muhurta"), write 100% of EVERY JSON field ("verdict", "title", "answer", "actionPoints", "voiceNarrationScript", "suggestedQuestions") in authentic everyday ${langName} using its native script (Kannada script for Kannada, Telugu script for Telugu, Malayalam script for Malayalam, Devanagari for Hindi and Sanskrit, Tamil script for Tamil, English for English).
-2. COMBINE SHASTRAS + 30-DAY CALENDAR: Never say "there is no information regarding Ganahoma" or refuse any valid Panchanga, Homa, Puja, Vrata, or Muhurta question! Combine classical Vedic Shastra / Muhurta rules (Tithi, Vara, Nakshatra, Prithvi Agni Vasa for Homas, Sarvartha/Amrita Siddhi Yoga) with the 30-DAY MONTHLY PANCHANGA SCHEDULE above.
-3. EXACT DATES & WINDOWS FOR MONTHLY QUESTIONS: Whenever the devotee asks about good dates/times for Ganahoma, Satyanarayana Puja, Griha Pravesha, Ayushya Homa, Navagraha Homa, Rudrabhishekam, Ekadashi, Upanayana, or any ritual this month or upcoming months, inspect EVERY day in the 30-DAY MONTHLY PANCHANGA SCHEDULE above and return the top 3 to 5 exact auspicious dates (formatted clearly as dd/mm/yyyy), their weekday, Tithi, Nakshatra, Agni Vasa (preferring Prithvi Agni Vasa for Homas), recommended morning or Abhijit Shubha time window, and Rahu Kalam to avoid.
-4. NATURAL HUMAN SPEECH: Start directly without robotic openers ("Certainly!", "As an AI...", "Here is the Panchang data:") or closers, and use ZERO markdown symbols (no **, ##, bullet asterisks, pipes, or raw brackets [ ]) in "answer", "actionPoints", or "voiceNarrationScript".
-5. "voiceNarrationScript" MUST be in ${langName} script (approx 55-100 words), naturally reading out the recommended dates and timings so TTS sounds warm, relaxed, and completely human.
+CRITICAL INSTRUCTIONS:
+1. ANSWER THE EXACT QUESTION SPECIFICALLY & CONCISELY: Address precisely what the devotee asked (whether about today's Rahu Kalam, Tithi, Nakshatra, Tara Bala, Ekadashi dates, or best auspicious dates/times in the month for Ganahoma, Satyanarayana Puja, Griha Pravesha, Vehicle Puja, or Marriage). Do NOT give generic boilerplate that ignores their question.
+2. LANGUAGE LOCK (SPOKEN & TEXT): ${hasAudio ? 'Detect the exact language spoken in the attached audio clip AND respect the selected UI language (' + langName + '). Write "userTranscript" verbatim in the spoken language/script, and write ALL answer fields & "voiceNarrationScript" 100% in that authentic native script.' : 'The devotee selected "' + langName + '". Even if query words use English or Latin transliteration (e.g. "Ganahoma"), write 100% of EVERY JSON field in authentic everyday ' + langName + ' native script.'}
+3. COMBINE SHASTRAS + 30-DAY CALENDAR: Never refuse valid Panchanga, Homa, Puja, Vrata, or Muhurta questions. When monthly dates are relevant, inspect the 30-day schedule above and return 3 to 5 exact dates in dd/mm/yyyy format with weekday, Tithi, Nakshatra, Agni Vasa (preferring Prithvi for Homas), morning/Abhijit Muhurta window, and Rahu Kalam to avoid.
+4. NATURAL OCCUPATION FIT: Where relevant, weave brief practical guidance suited to their occupation (${userProfile?.occupation || userProfile?.role || 'general'}).
+5. VOICE-READY PROSE: Use ZERO markdown symbols (**, ##, *, pipes, raw brackets [ ]). Write "answer" and "voiceNarrationScript" (55-100 words) in warm, natural human sentences.
 
 Respond ONLY with valid JSON matching:
 {
-  "verdict": "Auspicious" | "Caution" | "Neutral" | "Highly Favorable" (in ${langName} script),
-  "title": "Short warm title in ${langName} (under 8 words, no markdown)",
-  "answer": "Smooth spoken-style answer in ${langName} (2-4 natural sentences, no markdown)",
+  ${hasAudio ? `"userTranscript": "Exact verbatim transcription of what the user spoke in audio",` : ''}
+  "verdict": "Auspicious" | "Caution" | "Neutral" | "Highly Favorable" (in target script),
+  "title": "Short warm title in target script matching exact question (under 9 words, no markdown)",
+  "answer": "Direct, specific, grounded answer in target script (2-5 natural sentences, dd/mm/yyyy dates, no markdown)",
   "citations": ["Array of cited Shastras from RAG"],
-  "actionPoints": ["2 to 4 crisp practical steps in ${langName}, no markdown"],
-  "voiceNarrationScript": "Natural speech-ready text in ${langName} for warm voice playback, zero markdown",
-  "suggestedQuestions": ["2 natural follow-up questions in ${langName}"]
+  "actionPoints": ["2 to 5 crisp practical steps or auspicious dates/timings in target script, no markdown"],
+  "voiceNarrationScript": "Natural speech-ready text in target script summarizing the exact answer & dates warmly, zero markdown",
+  "suggestedQuestions": ["2 natural follow-up questions in target script"]
 }`;
 
+    const geminiContents = hasAudio
+      ? {
+          role: 'user',
+          parts: [
+            {
+              inlineData: {
+                data: audioBase64.trim(),
+                mimeType:
+                  typeof audioMimeType === 'string' && audioMimeType.includes('/')
+                    ? audioMimeType.split(';')[0].trim()
+                    : 'audio/webm',
+              },
+            },
+            { text: prompt },
+          ],
+        }
+      : prompt;
+
     const response = await generateWithModelFallback({
-      contents: prompt,
+      contents: geminiContents,
       config: {
         systemInstruction: buildScholarSystemInstruction(langName, systemInstruction),
         responseMimeType: 'application/json',
@@ -1910,6 +1970,7 @@ Respond ONLY with valid JSON matching:
     });
 
     const parsed = JSON.parse(response.text || '{}');
+    if (parsed.userTranscript) parsed.userTranscript = String(parsed.userTranscript).trim();
     if (parsed.title) parsed.title = stripMarkdownForSpeech(parsed.title);
     if (parsed.answer) parsed.answer = stripMarkdownForSpeech(parsed.answer);
     if (parsed.voiceNarrationScript) {
@@ -1924,218 +1985,12 @@ Respond ONLY with valid JSON matching:
       parsed.citations = ragRetrieval.sources;
     }
     res.json(parsed);
-  } catch (_err: unknown) {
-    const ragFallback = retrieveVedicRAGContext(req.body?.query || '');
-    const langCode = (req.body?.language || 'en').toLowerCase();
-    const fallbackTime = getTimeAwareGreeting(req.body?.timeOfDay, langCode, req.body?.localTimeStr);
-    const monthScan = scanMonthlySummaryFallback(req.body?.monthlyPanchangSummary, req.body?.query || '');
-
-    if (monthScan) {
-      const { ritualLabel, summaryLine, datesShort, actionPoints } = monthScan;
-      if (langCode === 'kn' || langCode === 'kannada') {
-        res.json({
-          verdict: 'ಶುಭ ಮುಹೂರ್ತ ಪಟ್ಟಿ',
-          title: `${ritualLabel} · ಶುಭ ದಿನಾಂಕಗಳು`,
-          answer: `ಈ ತಿಂಗಳ ಪಂಚಾಂಗದ ಪ್ರಕಾರ ${ritualLabel}ಕ್ಕೆ ಅತ್ಯುತ್ತಮ ದಿನಾಂಕಗಳು: ${summaryLine}. ಬೆಳಗಿನ ಶುಭ ಸಮಯ ಅಥವಾ ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಮಾಡಿ ಮತ್ತು ರಾಹುಕಾಲವನ್ನು ತಪ್ಪಿಸಿ.`,
-          citations: ragFallback.sources,
-          actionPoints,
-          voiceNarrationScript: `${fallbackTime.greeting}. ಪಂಚಾಂಗದ ಪ್ರಕಾರ ${ritualLabel} ಮಾಡಲು ಉತ್ತಮ ದಿನಾಂಕಗಳು: ${datesShort}. ರಾಹುಕಾಲವನ್ನು ತಪ್ಪಿಸಿ ಶುಭ ಮುಹೂರ್ತದಲ್ಲಿ ಆರಂಭಿಸಿ.`,
-          suggestedQuestions: ['ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?', 'ಮುಂದಿನ ಏಕಾದಶಿ ಯಾವಾಗ?'],
-        });
-        return;
-      }
-      if (langCode === 'hi' || langCode === 'hindi') {
-        res.json({
-          verdict: 'मासिक शुभ मुहूर्त',
-          title: `${ritualLabel} · उत्तम तिथियाँ`,
-          answer: `इस माह के पंचांग के अनुसार ${ritualLabel} के लिए श्रेष्ठ तिथियाँ: ${summaryLine}। प्रातःकाल या अभिजित मुहूर्त चुनें और राहुकाल टालें।`,
-          citations: ragFallback.sources,
-          actionPoints,
-          voiceNarrationScript: `${fallbackTime.greeting}। पंचांग के अनुसार ${ritualLabel} के लिए श्रेष्ठ तिथियाँ ${datesShort} हैं। राहुकाल से बचकर शुभ मुहूर्त में आरंभ करें।`,
-          suggestedQuestions: ['आज मेरा ताराबल कैसा है?', 'अगली एकादशी कब है?'],
-        });
-        return;
-      }
-      if (langCode === 'te' || langCode === 'telugu') {
-        res.json({
-          verdict: 'శుభ ముహూర్తాలు',
-          title: `${ritualLabel} · శుభ తేదీలు`,
-          answer: `ఈ నెల పంచాంగం ప్రకారం ${ritualLabel} కోసం ఉత్తమ తేదీలు: ${summaryLine}. ఉదయం లేదా అభిజిత్ ముహూర్తంలో చేసి రాహుకాలాన్ని నివారించండి.`,
-          citations: ragFallback.sources,
-          actionPoints,
-          voiceNarrationScript: `${fallbackTime.greeting}. పంచాంగం ప్రకారం ${ritualLabel} చేయడానికి మంచి తేదీలు ${datesShort}. రాహుకాలాన్ని తప్పించి శుభ సమయంలో ప్రారంభించండి.`,
-          suggestedQuestions: ['నేడు నా తారాబలం ఎలా ఉంది?', 'తదుపరి ఏకాదశి ఎప్పుడు?'],
-        });
-        return;
-      }
-      if (langCode === 'ta' || langCode === 'tamil') {
-        res.json({
-          verdict: 'சுப முகூர்த்த நாட்கள்',
-          title: `${ritualLabel} · சிறந்த நாட்கள்`,
-          answer: `இந்த மாத பஞ்சாங்கப்படி ${ritualLabel} செய்ய சிறந்த நாட்கள்: ${summaryLine}. காலை சுப நேரம் அல்லது அபிஜித் முகூர்த்தத்தைத் தேர்ந்தெடுத்து இராகு காலத்தைத் தவிர்க்கவும்.`,
-          citations: ragFallback.sources,
-          actionPoints,
-          voiceNarrationScript: `${fallbackTime.greeting}. பஞ்சாங்கப்படி ${ritualLabel} செய்ய சிறந்த நாட்கள் ${datesShort}. இராகு காலத்தைத் தவிர்த்து நல்ல நேரத்தில் தொடங்குங்கள்.`,
-          suggestedQuestions: ['இன்று என் தாரா பலன் எப்படி உள்ளது?', 'அடுத்த ஏகாதசி எப்போது?'],
-        });
-        return;
-      }
-      if (langCode === 'ml' || langCode === 'malayalam') {
-        res.json({
-          verdict: 'ശുഭ മുഹൂർത്തങ്ങൾ',
-          title: `${ritualLabel} · നല്ല തീയതികൾ`,
-          answer: `ഈ മാസത്തെ പഞ്ചാംഗം അനുസരിച്ച് ${ritualLabel} നടത്താൻ ഉത്തമമായ തീയതികൾ: ${summaryLine}. രാഹുകാലം ഒഴിവാക്കി ശുഭസമയത്ത് തുടങ്ങുക.`,
-          citations: ragFallback.sources,
-          actionPoints,
-          voiceNarrationScript: `${fallbackTime.greeting}. പഞ്ചാംഗം അനുസരിച്ച് ${ritualLabel} നടത്താൻ നല്ല തീയതികൾ ${datesShort}. രാഹുകാലം ഒഴിവാക്കി ശുഭ മുഹൂർത്തത്തിൽ തുടങ്ങൂ.`,
-          suggestedQuestions: ['ഇന്ന് എന്റെ താരാബലം എങ്ങനെയുണ്ട്?', 'അടുത്ത ഏകാദശി എന്നാണ്?'],
-        });
-        return;
-      }
-      if (langCode === 'sa' || langCode === 'sanskrit') {
-        res.json({
-          verdict: 'शुभमुहूर्ताः',
-          title: `${ritualLabel} · शुभदिनानि`,
-          answer: `मासिकपञ्चाङ्गानुसारं ${ritualLabel} कृते उत्तमाः तिथयः: ${summaryLine}। प्रातःकाले अभिजित्मुहूर्ते वा आरभध्वं, राहुकालं वर्जयन्तु।`,
-          citations: ragFallback.sources,
-          actionPoints,
-          voiceNarrationScript: `${fallbackTime.greeting}। पञ्चाङ्गानुसारं ${ritualLabel} कृते उत्तमाः तिथयः ${datesShort} सन्ति। राहुकालं त्यक्त्वा शुभवेलायाम् आरभन्ताम्।`,
-          suggestedQuestions: ['अद्य मम ताराबलं कीदृशम् अस्ति?', 'अग्रिमा एकादशी कदा अस्ति?'],
-        });
-        return;
-      }
-      res.json({
-        verdict: 'Auspicious Dates Found',
-        title: `${ritualLabel} · Top Dates This Month`,
-        answer: `From the 30-day Panchanga schedule, the top auspicious dates for ${ritualLabel} are: ${summaryLine}. Favor morning hours after sunrise or Abhijit Muhurta and avoid Rahu Kalam.`,
-        citations: ragFallback.sources,
-        actionPoints,
-        voiceNarrationScript: `${fallbackTime.greeting}. Based on this month's Panchanga, the best dates for ${ritualLabel} are ${datesShort}. Choose a morning or Abhijit window while avoiding Rahu Kalam.`,
-        suggestedQuestions: ['What is my Tara Bala star strength today?', 'When is the next Ekadashi fast?'],
-      });
-      return;
-    }
-
-    if (langCode === 'kn' || langCode === 'kannada') {
-      res.json({
-        verdict: 'ಅತ್ಯಂತ ಶುಭಕರ',
-        title: 'ವೈದಿಕ ಪಂಚಾಂಗ ಮಾರ್ಗದರ್ಶನ',
-        answer: 'ಇಂದಿನ ನಕ್ಷತ್ರ ಮತ್ತು ತಿಥಿಯು ಸತ್ಕಾರ್ಯಗಳಿಗೆ ಅನುಕೂಲಕರವಾಗಿದೆ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ ಮುಖ್ಯ ಕಾರ್ಯಗಳನ್ನು ಆರಂಭಿಸಿ ಹಾಗೂ ರಾಹುಕಾಲವನ್ನು ತ್ಯಜಿಸಿ.',
-        citations: ragFallback.sources,
-        actionPoints: [
-          `ಅಭಿಜಿತ್ ಮುಹೂರ್ತದಲ್ಲಿ (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) ಮಹತ್ವದ ನಿರ್ಧಾರಗಳನ್ನು ಕೈಗೊಳ್ಳಿ`,
-          `ರಾಹುಕಾಲದ ಸಮಯದಲ್ಲಿ (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) ಹೊಸ ಕಾರ್ಯಗಳನ್ನು ಮುಂದೂಡಿ`,
-          'ಸಂಜೆ ಕುಲದೇವರಿಗೆ ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪ್ರಾರ್ಥಿಸಿ',
-        ],
-        voiceNarrationScript: `${fallbackTime.greeting}. ಹರಿಃ ಓಂ. ಇಂದು ಒಳ್ಳೆಯ ಕೆಲಸಗಳಿಗೆ ಬಹಳ ಅನುಕೂಲಕರ ದಿನವಾಗಿದೆ. ಅಭಿಜಿತ್ ಮುಹೂರ್ತವನ್ನು ಬಳಸಿಕೊಂಡು, ರಾಹುಕಾಲದಲ್ಲಿ ಸ್ವಲ್ಪ ಎಚ್ಚರದಿಂದಿರಿ. ನಿಮಗೆ ಮತ್ತು ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೆ ಶುಭವಾಗಲಿ.`,
-        suggestedQuestions: [
-          'ಇಂದು ನನ್ನ ತಾರಾಬಲ ಹೇಗಿದೆ?',
-          'ಈ ವಾರ ಯಾವ ದೇವಾಲಯದಲ್ಲಿ ಜಾತ್ರೆ ಇದೆ?',
-        ],
-      });
-    } else if (langCode === 'ml' || langCode === 'malayalam') {
-      res.json({
-        verdict: 'ശുഭകരം',
-        title: 'വൈദിക പഞ്ചാംഗ മാർഗ്ഗനിർദ്ദേശം',
-        answer: 'ഇന്നത്തെ നക്ഷത്രവും തിഥിയും സൽക്കർമ്മങ്ങൾക്ക് അനുകൂലമാണ്. അഭിജിത്ത് മുഹൂർത്തത്തിൽ പ്രധാന കാര്യങ്ങൾ തുടങ്ങുക, രാഹുകാലം ഒഴിവാക്കുക.',
-        citations: ragFallback.sources,
-        actionPoints: [
-          `അഭിജിത്ത് മുഹൂർത്തത്തിൽ (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) പ്രധാന തീരുമാനങ്ങൾ എടുക്കുക`,
-          `രാഹുകാലത്തിൽ (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) പുതിയ സംരംഭങ്ങൾ മാറ്റിവെക്കുക`,
-          'വൈകുന്നേരം കുലദേവതയെ ധ്യാനിച്ച് നെയ് വിളക്ക് തെളിയിക്കുക',
-        ],
-        voiceNarrationScript: `${fallbackTime.greeting}. ഹരിഃ ഓം. ഇന്ന് ശുഭകാര്യങ്ങൾക്ക് വളരെ നല്ല ദിവസമാണ്. അഭിജിത്ത് മുഹൂർത്തത്തിൽ പ്രധാന കാര്യങ്ങൾ ചെയ്യുക, രാഹുകാലത്തിൽ ജാഗ്രത പാലിക്കുക.`,
-        suggestedQuestions: [
-          'ഇന്ന് എന്റെ താരാബലം എങ്ങനെയുണ്ട്?',
-          'അടുത്തുള്ള ക്ഷേത്രങ്ങളിൽ ഈ ആഴ്ച ഉത്സവങ്ങളുണ്ടോ?',
-        ],
-      });
-    } else if (langCode === 'sa' || langCode === 'sanskrit') {
-      res.json({
-        verdict: 'अतिशुभकरम्',
-        title: 'वैदिकपञ्चाङ्गमार्गदर्शनम्',
-        answer: 'अद्यतनं नक्षत्रं तिथिः च सत्कर्मभ्यः अनुकूले स्तः। अभिजित्मुहूर्ते मुख्यकार्याणि आरभध्वं, राहुकालं च परिहरन्तु।',
-        citations: ragFallback.sources,
-        actionPoints: [
-          `अभिजित्मुहूर्ते (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) मुख्यनिर्णयान् कुर्वन्तु`,
-          `राहुकाले (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) नूतनकार्याणि स्थगयन्तु`,
-          'सायं कुलदेवतायाः पुरतः घृतदीपं प्रज्वालयन्तु',
-        ],
-        voiceNarrationScript: `${fallbackTime.greeting}। हरिः ॐ। अद्य शुभकर्मभ्यः अतीव अनुकूलं दिनम् अस्ति। अभिजित्मुहूर्ते कार्याणि कुर्वन्तु, राहुकाले च सावधानतया वर्तन्ताम्।`,
-        suggestedQuestions: [
-          'अद्य मम ताराबलं कीदृशम् अस्ति?',
-          'समीपस्थमन्दिरेषु कानि पर्वाणि सन्ति?',
-        ],
-      });
-    } else if (langCode === 'te' || langCode === 'telugu') {
-      res.json({
-        verdict: 'శుభకరం',
-        title: 'వైదిక పంచాంగ మార్గదర్శకత్వం',
-        answer: 'నేటి నక్షత్రం మరియు తిథి శుభకార్యాలకు అనుకూలంగా ఉన్నాయి. అభిజిత్ ముహూర్తంలో ముఖ్యమైన పనులు ప్రారంభించి, రాహుకాలాన్ని నివారించండి.',
-        citations: ragFallback.sources,
-        actionPoints: [
-          `అభిజిత్ ముహూర్తంలో (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) కీలక పనులు ప్రారంభించండి`,
-          `రాహుకాలంలో (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) కొత్త ఒప్పందాలు వాయిదా వేయండి`,
-          'సాయంత్రం కులదైవానికి నేతి దీపం వెలిగించి ప్రార్థించండి',
-        ],
-        voiceNarrationScript: `${fallbackTime.greeting}. హరిః ఓం. నేడు మంచి పనులు చేయడానికి అనుకూలమైన రోజు. అభిజిత్ ముహూర్తాన్ని ఉపయోగించుకోండి, రాహుకాలంలో జాగ్రత్తగా ఉండండి.`,
-        suggestedQuestions: [
-          'నేడు నా తారాబలం ఎలా ఉంది?',
-          'సమీపంలోని ఆలయాల్లో ఈ వారం ఏవైనా ఉత్సవాలు ఉన్నాయా?',
-        ],
-      });
-    } else if (langCode === 'ta' || langCode === 'tamil') {
-      res.json({
-        verdict: 'மிக சுபம்',
-        title: 'வைதிக பஞ்சாங்க வழிகாட்டல்',
-        answer: 'இன்றைய நட்சத்திரமும் திதியும் நற்செயல்களுக்குச் சாதகமாக உள்ளன. அபிஜித் முகூர்த்தத்தில் முக்கியப் பணிகளைத் தொடங்கி, இராகு காலத்தைத் தவிர்க்கவும்.',
-        citations: ragFallback.sources,
-        actionPoints: [
-          `அபிஜித் முகூர்த்தத்தில் (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) முக்கிய முடிவுகளை எடுங்கள்`,
-          `இராகு காலத்தில் (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) புதிய முயற்சிகளைத் தவிர்க்கவும்`,
-          'மாலையில் குலதெய்வத்திற்கு நெய் விளக்கேற்றி வழிபடுங்கள்',
-        ],
-        voiceNarrationScript: `${fallbackTime.greeting}. ஹரி ஓம். இன்று சுப காரியங்களுக்கு மிகவும் நல்ல நாள். அபிஜித் முகூர்த்தத்தைப் பயன்படுத்திக் கொண்டு, இராகு காலத்தில் கவனமாக இருங்கள்.`,
-        suggestedQuestions: [
-          'இன்று என் தாரா பலன் எப்படி உள்ளது?',
-          'அருகிலுள்ள கோயில்களில் இந்த வாரம் என்ன திருவிழாக்கள் உள்ளன?',
-        ],
-      });
-    } else if (langCode === 'hi' || langCode === 'hindi') {
-      res.json({
-        verdict: 'अति शुभ',
-        title: 'वैदिक पंचांग मार्गदर्शन',
-        answer: 'आज का नक्षत्र एवं तिथि धर्मपूर्ण कार्यों हेतु शुभ है। अभिजित मुहूर्त का सदुपयोग करें एवं राहुकाल से बचें।',
-        citations: ragFallback.sources,
-        actionPoints: [
-          `अभिजित मुहूर्त में (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'}) महत्वपूर्ण कार्य आरंभ करें`,
-          `राहुकाल (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'}) में यात्रा व अनुबंध टालें`,
-          'संध्या समय कुलदेवता के सम्मुख शुद्ध घृत का दीपक प्रज्वलित करें',
-        ],
-        voiceNarrationScript: `${fallbackTime.greeting}। हरिः ॐ। आज का दिन शुभ कार्यों हेतु मंगलकारी है। अभिजित मुहूर्त में कार्य करें और राहुकाल से बचें। भगवान आपका कल्याण करें।`,
-        suggestedQuestions: [
-          'आज मेरा ताराबल कैसा है?',
-          'निकटवर्ती किस मंदिर में उत्सव है?',
-        ],
-      });
-    } else {
-      res.json({
-        verdict: 'Highly Favorable',
-        title: 'Vedic Panchanga Guidance',
-        answer: `According to today's Nakshatra (${req.body?.panchangData?.nakshatra?.name || 'Rohini'}) and Tithi, cosmic vibrations are aligned for virtuous beginnings. Utilize the Abhijit Shubha window and steer clear of Rahu Kalam.`,
-        citations: ragFallback.sources,
-        actionPoints: [
-          `Commence important activities during Abhijit Muhurta (${req.body?.panchangData?.shubhaTimings?.abhijit || '11:45 AM - 12:35 PM'})`,
-          `Avoid signing or travel during Rahu Kalam (${req.body?.panchangData?.ashubhaTimings?.rahuKalam || '04:30 PM - 06:00 PM'})`,
-          `Light a ghee lamp and chant your Kuladevata prayer calmly`,
-        ],
-        voiceNarrationScript: `${fallbackTime.greeting}. Hari Om. Please handle your important activities during Abhijit Muhurta and hold off during Rahu Kalam. Blessings to you and your family.`,
-        suggestedQuestions: [
-          'What is my Tara Bala star strength today?',
-          'Which neighboring temple has a festival this week?',
-        ],
-      });
-    }
+  } catch (err: unknown) {
+    const exactMessage = err instanceof Error ? err.message : 'Unable to consult AI Guru right now.';
+    console.error('[AI Guru] Request failed:', exactMessage);
+    res.status(502).json({
+      error: `AI Guru service error: ${exactMessage}`,
+    });
   }
 });
 

@@ -1,15 +1,31 @@
 import { SupportedLanguage } from '../utils/translations';
 
-export type UserRole = 'business' | 'marriage' | 'general' | 'professional' | 'farmer' | 'priest' | 'elder' | 'student';
+export type UserRole =
+  | 'student'
+  | 'business'
+  | 'teacher'
+  | 'doctor'
+  | 'homemaker'
+  | 'professional'
+  | 'farmer'
+  | 'other'
+  | 'general'
+  | 'priest'
+  | 'elder'
+  | 'marriage';
 
-export type OccupationType = 
+export type OccupationType =
+  | 'student' // Student / Academic
   | 'business' // Business & Commerce
-  | 'professional' // IT, Corporate & Working Professionals
-  | 'farmer' // Agriculture & Farming
-  | 'priest' // Priests, Astrologers & Vedic Scholars
-  | 'elder' // Elder Devotees & Homemakers
-  | 'student' // Students & Academics
-  | 'marriage'; // Matrimony & Marriage Planning
+  | 'teacher' // Teacher / Educator
+  | 'doctor' // Doctor / Healthcare
+  | 'homemaker' // Homemaker / Housewife
+  | 'professional' // IT / Corporate Professional
+  | 'farmer' // Agriculture / Farming
+  | 'other' // Other
+  | 'priest' // Legacy Priests & Vedic Scholars
+  | 'elder' // Legacy Elder Devotees
+  | 'marriage'; // Legacy Matrimony Planning
 
 export type Sampradaya = 'smartha' | 'vaishnava' | 'shaiva' | 'madhva' | 'general';
 

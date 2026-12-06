@@ -399,11 +399,43 @@ export function generatePersonalizedAdvice(
       : (lang === 'kn' ? 'ವಿವಾಹ ಸಿದ್ಧತೆ ಮತ್ತು ಒಡವೆ ಖರೀದಿಗೆ ಶುಭ ದಿನ.' : 'General day for wedding preparations and shopping.');
     roleTime = day.marriageSuitability.muhurtaWindow || day.shubhaTimings.godhuliMuhurta;
   } else if (role === 'student') {
-    roleTitle = lang === 'kn' ? 'ಅಧ್ಯಯನ & ಜ್ಞಾನ ವೃದ್ಧಿ' : lang === 'hi' ? 'अध्ययन एवं एकाग्रता' : 'Study, Focus & Knowledge Retention';
-    roleDesc = lang === 'kn' ? `ನೆನಪಿನಲ್ಲಿಟ್ಟುಕೊಳ್ಳಲು ಬ್ರಹ್ಮ ಮುಹೂರ್ತವನ್ನು (${day.shubhaTimings.brahmaMuhurta}) ಬಳಸಿ. ಗಾಯತ್ರಿ ಮಂತ್ರ ಪಠಿಸಿ.`
-      : lang === 'hi' ? `स्मरणशक्ति हेतु ब्रह्म मुहूर्त (${day.shubhaTimings.brahmaMuhurta}) का उपयोग करें। गायत्री मंत्र जपें।`
-      : `Utilize Brahma Muhurta (${day.shubhaTimings.brahmaMuhurta}) for memorization and revision. Chant Gayatri Mantra.`;
+    roleTitle = lang === 'kn' ? 'ಅಧ್ಯಯನ, ಏಕಾಗ್ರತೆ & ವಿದ್ಯಾ ಮುಹೂರ್ತ' : lang === 'hi' ? 'अध्ययन, एकाग्रता एवं सरस्वती वेला' : 'Study Focus, Vidyarambha & Saraswati Timings';
+    roleDesc = lang === 'kn'
+      ? `ಬ್ರಹ್ಮ ಮುಹೂರ್ತ (${day.shubhaTimings.brahmaMuhurta}) ಹಾಗೂ ಅಭಿಜಿತ್ ಸಮಯ (${day.shubhaTimings.abhijit}) ಅಧ್ಯಯನ ಮತ್ತು ಸ್ಮರಣಶಕ್ತಿಗೆ ಶ್ರೇಷ್ಠ.`
+      : lang === 'hi'
+        ? `ब्रह्म मुहूर्त (${day.shubhaTimings.brahmaMuhurta}) एवं अभिजित समय (${day.shubhaTimings.abhijit}) अध्ययन और एकाग्रता के लिए उत्तम हैं।`
+        : `Brahma Muhurta (${day.shubhaTimings.brahmaMuhurta}) and Budha/Saraswati study hours around ${day.shubhaTimings.abhijit} strongly support retention and exam readiness.`;
     roleTime = day.shubhaTimings.brahmaMuhurta;
+  } else if (role === 'teacher') {
+    roleTitle = lang === 'kn' ? 'ಬೋಧನೆ, ಜ್ಞಾನ ದಾನ & ಗುರು ಹೋರಾ' : lang === 'hi' ? 'अध्यापन, मार्गदर्शन एवं गुरु वेला' : 'Teaching, Mentoring & Clarity Timings';
+    roleDesc = lang === 'kn'
+      ? `ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (${day.shubhaTimings.abhijit}) ಪ್ರಮುಖ ಪಾಠ ಮತ್ತು ಮಾರ್ಗದರ್ಶನಕ್ಕೆ ಶ್ರೇಷ್ಠ. ರಾಹುಕಾಲ (${day.ashubhaTimings.rahuKalam}) ತಪ್ಪಿಸಿ.`
+      : lang === 'hi'
+        ? `अभिजित मुहूर्त (${day.shubhaTimings.abhijit}) मुख्य शिक्षण व मार्गदर्शन के लिए श्रेष्ठ है। राहुकाल (${day.ashubhaTimings.rahuKalam}) से बचें।`
+        : `Schedule key lectures, academic planning, and student mentoring around Abhijit Muhurta (${day.shubhaTimings.abhijit}); avoid critical decisions in Rahu Kalam (${day.ashubhaTimings.rahuKalam}).`;
+    roleTime = day.shubhaTimings.abhijit;
+  } else if (role === 'doctor') {
+    roleTitle = lang === 'kn' ? 'ವೈದ್ಯಕೀಯ ಸೇವೆ & ಧನ್ವಂತರಿ ಶಕ್ತಿ' : lang === 'hi' ? 'चिकित्सा सेवा एवं धन्वंतरि अनुग्रह' : 'Healing Service, Clarity & Dhanvantari Focus';
+    roleDesc = lang === 'kn'
+      ? `ಶಾಂತ ಮನಸ್ಸಿನಿಂದ ರೋಗಿಗಳ ಸೇವೆಗೆ ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (${day.shubhaTimings.abhijit}) ಉತ್ತಮ. ರಾಹುಕಾಲ (${day.ashubhaTimings.rahuKalam}) ಅವಧಿಯಲ್ಲಿ ವಿಶೇಷ ಎಚ್ಚರಿಕೆ ವಹಿಸಿ.`
+      : lang === 'hi'
+        ? `प्रसन्न चित्त से चिकित्सा सेवा हेतु अभिजित मुहूर्त (${day.shubhaTimings.abhijit}) उत्तम है। राहुकाल (${day.ashubhaTimings.rahuKalam}) में सजग रहें।`
+        : `Steady clinical clarity peaks during Abhijit Muhurta (${day.shubhaTimings.abhijit}) and morning sunrise hours; pause high-stress administrative choices during Rahu Kalam (${day.ashubhaTimings.rahuKalam}).`;
+    roleTime = day.shubhaTimings.abhijit;
+  } else if (role === 'homemaker') {
+    roleTitle = lang === 'kn' ? 'ಗೃಹ ಮಂಗಳ, ವ್ರತ & ಕುಟುಂಬ ಶ್ರೇಯಸ್ಸು' : lang === 'hi' ? 'गृह मंगल, व्रत एवं परिवार कल्याण' : 'Home Sacred Rituals, Vrat & Family Wellness';
+    roleDesc = lang === 'kn'
+      ? `ಗೋಧೂಳಿ ವೇಳೆ (${day.shubhaTimings.godhuliMuhurta}) ತುಪ್ಪದ ದೀಪ ಹಚ್ಚಿ ಪೂಜೆ ಮಾಡಲು ಮಂಗಳಕರ. ಅಡುಗೆ ಮತ್ತು ಮನೆಯ ಪ್ರಮುಖ ಕೆಲಸಗಳಿಗೆ ಅಭಿಜಿತ್ (${day.shubhaTimings.abhijit}) ಬಳಸಿ.`
+      : lang === 'hi'
+        ? `गोधूलि वेला (${day.shubhaTimings.godhuliMuhurta}) दीप प्रज्वलन एवं घर की सुख-शांति हेतु पावन है।`
+        : `Begin family rituals, kitchen Sankalpa, or home wellness tasks before Rahu Kalam (${day.ashubhaTimings.rahuKalam}), and light a ghee lamp at Godhuli (${day.shubhaTimings.godhuliMuhurta}).`;
+    roleTime = day.shubhaTimings.godhuliMuhurta;
+  } else if (role === 'professional') {
+    roleTitle = lang === 'kn' ? 'ಕಾರ್ಯಕ್ಷಮತೆ, ಸಭೆ & ವೃತ್ತಿ ಪ್ರಗತಿ' : lang === 'hi' ? 'कार्यकुशलता, बैठक एवं प्रगति' : 'Focused Execution & Career Alignment';
+    roleDesc = lang === 'kn'
+      ? `ಪ್ರಮುಖ ಮೀಟಿಂಗ್ ಹಾಗೂ ನಿರ್ಧಾರಗಳಿಗೆ ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (${day.shubhaTimings.abhijit}) ಬಳಸಿ. ರಾಹುಕಾಲ (${day.ashubhaTimings.rahuKalam}) ಸಮಯದಲ್ಲಿ ಹೊಸ ಒಪ್ಪಂದ ಬೇಡ.`
+      : `Prioritize deep work and leadership presentations during Abhijit Muhurta (${day.shubhaTimings.abhijit}); avoid major sign-offs during Rahu Kalam (${day.ashubhaTimings.rahuKalam}).`;
+    roleTime = day.shubhaTimings.abhijit;
   } else if (role === 'farmer') {
     roleTitle = lang === 'kn' ? 'ಕೃಷಿ & ಬಿತ್ತನೆ ಮುಹೂರ್ತ' : lang === 'hi' ? 'कृषि एवं बीजारोपण' : 'Agriculture, Seeding & Irrigation';
     roleDesc = lang === 'kn' ? 'ಬೆಳಗಿನ ಶುಭ ಚೋಘಡಿಯಾ ಸಮಯದಲ್ಲಿ ಕೃಷಿ ಕಾರ್ಯಗಳು ಶ್ರೇಷ್ಠ.'

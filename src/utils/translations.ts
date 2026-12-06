@@ -2476,13 +2476,53 @@ export function getLocalizedOccupationTitle(type: string, lang: SupportedLanguag
       }
     case 'professional':
       switch (lang) {
-        case 'kn': return 'ಉದ್ಯೋಗಿ / ಐಟಿ / ಕಾರ್ಪೊರೇಟ್';
-        case 'hi': return 'कर्मचारी / आईटी / कॉर्पोरेट';
-        case 'ta': return 'பணியாளர் / ஐடி / கார்ப்பரேட்';
-        case 'te': return 'ఉద్యోగి / ఐటీ / కార్పొరేట్';
-        case 'ml': return 'ഉദ്യോഗസ്ഥൻ / ഐടി';
-        case 'sa': return 'उद्योगी कार्पोरेट्-कर्मचारी';
-        default: return 'Working Professional & IT';
+        case 'kn': return 'ಐಟಿ / ಕಾರ್ಪೊರೇಟ್ ವೃತ್ತಿಪರರು';
+        case 'hi': return 'आईटी / कॉर्पोरेट प्रोफेशनल';
+        case 'ta': return 'ஐடி / கார்ப்பரேட் நிபுணர்';
+        case 'te': return 'ఐటీ / కార్పొరేట్ నిపుణులు';
+        case 'ml': return 'ഐടി / കോർപ്പറേറ്റ് പ്രൊഫഷണൽ';
+        case 'sa': return 'कार्पोरेट्-प्रौद्योगिकीवृत्तिकः';
+        default: return 'IT / Corporate Professional';
+      }
+    case 'teacher':
+      switch (lang) {
+        case 'kn': return 'ಶಿಕ್ಷಕ / ಅಧ್ಯಾಪಕ';
+        case 'hi': return 'शिक्षक / प्राध्यापक';
+        case 'ta': return 'ஆசிரியர் / பேராசிரியர்';
+        case 'te': return 'ఉపాధ్యాయుడు / అధ్యాపకుడు';
+        case 'ml': return 'അധ്യാപകൻ / അധ്യാപിക';
+        case 'sa': return 'अध्यापकः आचार्यः वा';
+        default: return 'Teacher / Educator';
+      }
+    case 'doctor':
+      switch (lang) {
+        case 'kn': return 'ವೈದ್ಯರು / ಆರೋಗ್ಯ ಸೇವೆ';
+        case 'hi': return 'चिकित्सक / स्वास्थ्य सेवा';
+        case 'ta': return 'மருத்துவர் / சுகாதார சேவை';
+        case 'te': return 'వైద్యులు / ఆరోగ్య సేవ';
+        case 'ml': return 'ഡോക്ടർ / ആരോഗ്യ പ്രവർത്തകൻ';
+        case 'sa': return 'चिकित्सकः वैद्यः वा';
+        default: return 'Doctor / Healthcare';
+      }
+    case 'homemaker':
+      switch (lang) {
+        case 'kn': return 'ಗೃಹಿಣಿ / ಕುಟುಂಬ ನಿರ್ವಹಣೆ';
+        case 'hi': return 'गृहिणी / गृहस्थ';
+        case 'ta': return 'இல்லத்தரசி / குடும்பப் பொறுப்பு';
+        case 'te': return 'గృహిణి / కుటుంబ నిర్వహణ';
+        case 'ml': return 'വീട്ടമ്മ / കുടുംബനാഥ';
+        case 'sa': return 'गृहिणी गृहस्थश्च';
+        default: return 'Homemaker / Housewife';
+      }
+    case 'other':
+      switch (lang) {
+        case 'kn': return 'ಇತರೆ';
+        case 'hi': return 'अन्य';
+        case 'ta': return 'மற்றவை';
+        case 'te': return 'ఇతరులు';
+        case 'ml': return 'മറ്റുള്ളവ';
+        case 'sa': return 'अन्यत्';
+        default: return 'Other';
       }
     case 'farmer':
       switch (lang) {
@@ -2516,13 +2556,13 @@ export function getLocalizedOccupationTitle(type: string, lang: SupportedLanguag
       }
     case 'student':
       switch (lang) {
-        case 'kn': return 'ವಿದ್ಯಾರ್ಥಿ / ಅಧ್ಯಯನ';
-        case 'hi': return 'विद्यार्थी एवं अध्ययन';
-        case 'ta': return 'மாணவர் & கல்வி';
-        case 'te': return 'విద్యార్థి & అధ్యయనం';
-        case 'ml': return 'വിദ്യാർത്ഥിയും പഠനവും';
-        case 'sa': return 'विद्यार्थी अध्ययनं च';
-        default: return 'Student & Academic';
+        case 'kn': return 'ವಿದ್ಯಾರ್ಥಿ / ಶೈಕ್ಷಣಿಕ';
+        case 'hi': return 'विद्यार्थी / शैक्षणिक';
+        case 'ta': return 'மாணவர் / கல்வி';
+        case 'te': return 'విద్యార్థి / విద్యావేత్త';
+        case 'ml': return 'വിദ്യാർത്ഥി / അക്കാദമിക്';
+        case 'sa': return 'विद्यार्थी अध्ययनम् च';
+        default: return 'Student / Academic';
       }
     case 'marriage':
       switch (lang) {
@@ -2612,6 +2652,12 @@ export function getLocalizedOccupationDesc(type: string, lang: SupportedLanguage
         case 'sa': return 'शास्त्रसम्मतं विवाहमुहूर्तं, नक्षत्रमैत्रीं, भद्राकरणसचेतनां पाणिग्रहणवेलां च विशदयति।';
         default: return 'Approved Vivaha Muhurtas, Nakshatra compatibility & Bhadra Karana alerts.';
       }
+    case 'teacher':
+      return 'Highlights Guru Hora, clear lecture windows, and auspicious study/mentoring periods.';
+    case 'doctor':
+      return 'Emphasizes Ashwini/Dhanvantari clarity windows and calm clinical service pacing.';
+    case 'homemaker':
+      return 'Highlights daily vrat rules, home lamp/puja timings, and family wellness windows.';
     default:
       return '';
   }

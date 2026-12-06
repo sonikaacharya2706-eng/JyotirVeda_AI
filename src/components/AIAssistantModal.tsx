@@ -21,15 +21,15 @@ import { SupportedLanguage, LANGUAGE_OPTIONS, getTranslation } from '../utils/tr
 import { audioNarration } from '../utils/audioNarration';
 import { AppRoomDatabase } from '../db/room/AppDatabase';
 import { parseJsonResponse } from '../utils/safeApiJson';
-import {
-  buildJyotirVedaSystemInstruction,
-  buildTranscriptionPrompt,
-} from '../utils/aiVoicePersona';
+import { buildJyotirVedaSystemInstruction } from '../utils/aiVoicePersona';
 import {
   generateDailyPanchanga,
   buildMonthlyPanchangSummary,
   findAuspiciousDatesInMonth,
+  getRegionalTradition,
+  formatDateDDMMYYYY,
 } from '../utils/panchangaEngine';
+import { getLocalizedOccupationTitle } from '../utils/translations';
 import { getClientTimeContext, getLocalizedTimeOfDayGreeting } from '../utils/timeOfDayGreeting';
 
 interface AIAssistantModalProps {
@@ -41,6 +41,7 @@ interface AIAssistantModalProps {
 }
 
 interface AssistantResponse {
+  userTranscript?: string;
   verdict: string;
   title: string;
   answer: string;
@@ -65,15 +66,36 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   const [feedbackGiven, setFeedbackGiven] = useState<'liked' | 'disliked' | null>(null);
   const [useSearchGrounding, setUseSearchGrounding] = useState(false);
 
-  // Voice Input via Mic (Speech-to-Text via Gemini 3.5 Transcribe -> RAG/Search + Audio reply)
+  // Hybrid MediaRecorder + Gemini Multimodal Audio Voice Input + VAD Silence Detection
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [isTranscribingVoice, setIsTranscribingVoice] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [spokenTranscript, setSpokenTranscript] = useState<string | null>(null);
+  const [voiceWaveform, setVoiceWaveform] = useState<number[]>([0.25, 0.45, 0.3, 0.55, 0.35, 0.4, 0.25]);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const dictationStreamRef = useRef<MediaStream | null>(null);
+  const vadCtxRef = useRef<AudioContext | null>(null);
+  const vadRafRef = useRef<number | null>(null);
+  const hasSpokenRef = useRef<boolean>(false);
+  const lastSpeechAtRef = useRef<number>(0);
+  const maxRecordTimerRef = useRef<number | null>(null);
 
   const stopDictationResources = () => {
+    if (vadRafRef.current !== null) {
+      cancelAnimationFrame(vadRafRef.current);
+      vadRafRef.current = null;
+    }
+    if (maxRecordTimerRef.current !== null) {
+      window.clearTimeout(maxRecordTimerRef.current);
+      maxRecordTimerRef.current = null;
+    }
+    if (vadCtxRef.current) {
+      try {
+        void vadCtxRef.current.close();
+      } catch (_) {}
+      vadCtxRef.current = null;
+    }
     try {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
@@ -84,6 +106,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       dictationStreamRef.current.getTracks().forEach((t) => t.stop());
       dictationStreamRef.current = null;
     }
+    hasSpokenRef.current = false;
     setIsRecordingVoice(false);
   };
 
@@ -218,18 +241,27 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     });
   };
 
-  const handleAsk = async (textToAsk: string, autoSpeak = false) => {
+  const handleAsk = async (
+    textToAsk: string,
+    autoSpeak = false,
+    voicePayload?: { audioBase64: string; audioMimeType: string }
+  ) => {
     const q = textToAsk.trim();
-    if (!q) return;
+    const hasAudio = Boolean(voicePayload?.audioBase64);
+    if (!q && !hasAudio) return;
 
     audioNarration.unlock();
     setVoiceError(null);
+    setSpokenTranscript(null);
     setIsLoading(true);
     setResponse(null);
     setFeedbackGiven(null);
     audioNarration.stop();
     setIsPlayingAudio(false);
 
+    const activeOccupation = profile.occupation || profile.role || 'other';
+    const occupationLabel = getLocalizedOccupationTitle(activeOccupation, language);
+    const regionalTradition = getRegionalTradition(profile.location, profile.state, profile.district);
     const systemInstruction = buildJyotirVedaSystemInstruction(activeLanguageName);
     const enrichedPanchang: PanchangaDay | null = (() => {
       if (todayPanchang) {
@@ -300,12 +332,70 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       const timeCtx = getClientTimeContext();
       const offlineGreeting = getLocalizedTimeOfDayGreeting(language);
 
+      const isRahuQuery = /\brahu\b|rahu\s*kalam|yamaganda|durmuhurta|ರಾಹು|राहु|இராகு|రాహు|രാഹു/.test(ql);
+      const isTithiQuery = /\btithi\b|paksha|ತಿಥಿ|तिथि|திதி|తిథి|തിഥಿ/.test(ql);
+      const isNakshatraOnlyQuery =
+        /\bnakshatra\b|ನಕ್ಷತ್ರ|नक्षत्र|நட்சத்திர|నక్షత్రం|നക്ഷത്രം/.test(ql) &&
+        !/tara|bala|tara\s*bala|ganahoma|homa|puja|marriage|griha|this month/.test(ql);
+      const isTaraBalaQuery = /tara|bala|tara\s*bala|chandrabala|chandrashtama|ತಾರಾ|तारा|தாரா|తారా|താരാ/.test(ql);
       const isMonthlyOrRitualQuery =
         /ganahoma|ganapati|ganapathi|ganesh|homa|homam|havan|puja|pooja|satyanarayana|rudra|mrityunjaya|ayushya|navagraha|chandi|durga|upanayana|annaprashana|vidyarambha|aksharabhyasa|namakarana|griha|house|vehicle|business|ekadashi|pradosh|sankashti|this month|next month|month|muhurta|date|when|ಹೋಮ|ಗಣಹೋಮ|ಪೂಜೆ|ಮುಹೂರ್ತ|ತಿಂಗಳು|होम|पूजा|मुहूर्त|महीने|ഹോമം|പൂജ|മുഹൂർത്തം|ஹோமம்|பூஜை|முகூர்த்தம்|హోమం|పూజ|ముహూర్తం/.test(
           ql
         );
 
-      if (isMonthlyOrRitualQuery && monthlyPanchangSummary.length > 0) {
+      if (isRahuQuery) {
+        const todayDate = formatDateDDMMYYYY(p?.dateStr) || 'Today';
+        const durStr = Array.isArray(p?.durMuhurtas) ? p.durMuhurtas.join(', ') : p?.ashubhaTimings?.durMuhurta || '';
+        return {
+          verdict: 'Offline Ephemeris · Rahu Kalam',
+          title: `Inauspicious Windows Today (${todayDate})`,
+          answer: `For ${profile.location || 'your living location'} on ${todayDate} (${p?.vara || ''}), Rahu Kalam is ${rahu}, Yamaganda is ${p?.ashubhaTimings?.yamaganda || 'N/A'}, and Durmuhurta is ${durStr || 'N/A'}. Avoid starting new ventures during Rahu Kalam.`,
+          citations: ['Surya Siddhanta (Local Ephemeris)'],
+          actionPoints: [
+            `Rahu Kalam: ${rahu}`,
+            `Yamaganda: ${p?.ashubhaTimings?.yamaganda || 'Check calendar'}`,
+            `Safe Auspicious Window: Abhijit Muhurta (${abhijit})`,
+          ],
+          voiceNarrationScript: `${offlineGreeting}. Today for ${profile.location?.split(',')[0] || 'your location'}, Rahu Kalam is ${rahu}, and Yamaganda is ${p?.ashubhaTimings?.yamaganda || ''}. The auspicious Abhijit window is ${abhijit}.`,
+          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+        };
+      }
+
+      if (isTithiQuery && !isMonthlyOrRitualQuery) {
+        const todayDate = formatDateDDMMYYYY(p?.dateStr) || 'Today';
+        return {
+          verdict: 'Offline Ephemeris · Tithi',
+          title: `Today's Tithi (${todayDate})`,
+          answer: `On ${todayDate} at ${profile.location || 'your living location'}, active Tithi is ${tithiLabel}${p?.tithi?.endTime ? ` until ${p.tithi.endTime}` : ''}${p?.tithi?.deity ? ` (Presiding Deity: ${p.tithi.deity})` : ''}.`,
+          citations: ['Drik Ganita Ephemeris (Offline)'],
+          actionPoints: [
+            `Tithi: ${tithiLabel}${p?.tithi?.endTime ? ` (Ends: ${p.tithi.endTime})` : ''}`,
+            `Yoga: ${yogaLabel} | Karana: ${p?.karana?.name || 'N/A'}`,
+            `Abhijit Muhurta: ${abhijit}`,
+          ],
+          voiceNarrationScript: `${offlineGreeting}. Today's Tithi at ${profile.location?.split(',')[0] || 'your location'} is ${tithiLabel}${p?.tithi?.endTime ? `, continuing until ${p.tithi.endTime}` : ''}.`,
+          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+        };
+      }
+
+      if (isNakshatraOnlyQuery) {
+        const todayDate = formatDateDDMMYYYY(p?.dateStr) || 'Today';
+        return {
+          verdict: 'Offline Ephemeris · Nakshatra',
+          title: `Today's Nakshatra (${todayDate})`,
+          answer: `On ${todayDate} at ${profile.location || 'your living location'}, today's Nakshatra is ${nakLabel}${p?.nakshatra?.pada ? ` (Pada ${p.nakshatra.pada})` : ''}${p?.nakshatra?.endTime ? ` until ${p.nakshatra.endTime}` : ''}${p?.nakshatra?.rulingPlanet ? `, ruled by ${p.nakshatra.rulingPlanet}` : ''}.`,
+          citations: ['Drik Ganita Ephemeris (Offline)'],
+          actionPoints: [
+            `Nakshatra: ${nakLabel}${p?.nakshatra?.endTime ? ` (Ends: ${p.nakshatra.endTime})` : ''}`,
+            `Best Window: Abhijit Muhurta (${abhijit})`,
+            `Avoid Rahu Kalam: ${rahu}`,
+          ],
+          voiceNarrationScript: `${offlineGreeting}. Today's Nakshatra is ${nakLabel}${p?.nakshatra?.endTime ? `, active until ${p.nakshatra.endTime}` : ''}.`,
+          suggestedQuestions: quickPrompts.slice(0, 2).map((item) => item.text),
+        };
+      }
+
+      if (isMonthlyOrRitualQuery && monthlyPanchangSummary.length > 0 && !isTaraBalaQuery) {
         const scan = findAuspiciousDatesInMonth(monthlyPanchangSummary, q, 4);
         const top = scan.matches;
         const dateListEn = top
@@ -406,7 +496,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         };
       }
 
-      if (/tara|bala|star|ನಕ್ಷತ್ರ|नक्षत्र|நட்சத்திர|తారా/.test(ql)) {
+      if (isTaraBalaQuery) {
         const answerEn = `Computed locally for your birth star ${birthStar}${birthRashi ? ` (${birthRashi})` : ''}: Today features ${tithiLabel} with ${nakLabel} nakshatra and ${yogaLabel} yoga at ${profile.location || 'your location'}. Best auspicious window is Abhijit Muhurta (${abhijit}); avoid Rahu Kalam (${rahu}).`;
         return {
           verdict: language === 'kn' ? 'ಶುಭ ತಾರಾಬಲ' : language === 'hi' ? 'शुभ ताराबल' : 'Local Vedic RAG · Tara Bala',
@@ -465,8 +555,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
       return {
         verdict: 'Offline Vedic RAG',
-        title: `Local Panchanga Guidance (${profile.location?.split(',')[0] || 'India'})`,
-        answer: `Computed locally offline for ${p?.dateStr || 'Today'}: ${tithiLabel}, ${nakLabel} Nakshatra, and ${yogaLabel} Yoga. Recommended Shubha Muhurta is Abhijit (${abhijit}); avoid starting new ventures during Rahu Kalam (${rahu}).`,
+        title: `Local Panchanga Guidance · ${occupationLabel}`,
+        answer: `Computed locally offline for ${profile.location || 'your living location'} (${formatDateDDMMYYYY(p?.dateStr) || 'Today'}): ${tithiLabel}, ${nakLabel} Nakshatra, and ${yogaLabel} Yoga. Tailored for ${occupationLabel}: focus key work during Abhijit Muhurta (${abhijit}) and pause high-stakes starts during Rahu Kalam (${rahu}).`,
         citations: ['Muhurta Chintamani', 'Drik Ganita Ephemeris (Offline)'],
         actionPoints: [
           `Best Window Today: Abhijit Muhurta (${abhijit})`,
@@ -484,6 +574,11 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
     if (!isOnline) {
+      if (hasAudio) {
+        setVoiceError('You are offline. Voice audio needs an internet connection; type your question to use the local offline calculator.');
+        setIsLoading(false);
+        return;
+      }
       const localResp = buildOfflineLocalResponse();
       setResponse(localResp);
       if (autoSpeak) speakResponse(localResp);
@@ -491,7 +586,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       return;
     }
 
-    if (useSearchGrounding) {
+    if (useSearchGrounding && !hasAudio) {
       try {
         const { timeOfDay, localTimeStr } = getClientTimeContext();
         const res = await fetch('/api/gemini/grounded-search-panchang', {
@@ -552,7 +647,14 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: q,
-          userProfile: profile,
+          audioBase64: voicePayload?.audioBase64,
+          audioMimeType: voicePayload?.audioMimeType,
+          userProfile: {
+            ...profile,
+            occupation: activeOccupation,
+            role: activeOccupation,
+            livingTradition: regionalTradition.badgeLabel,
+          },
           panchangData: enrichedPanchang,
           udupiExtras,
           monthlyPanchangSummary,
@@ -564,10 +666,18 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         }),
       });
 
-      const data = await parseJsonResponse<AssistantResponse>(res);
-      if (!data) {
-        throw new Error(`Status ${res.status}`);
+      const data = await parseJsonResponse<AssistantResponse & { error?: string }>(res);
+      if (!res.ok || !data || data.error) {
+        const errMsg = data?.error || `AI Guru could not complete your request (Status ${res.status}). Please try again.`;
+        throw new Error(errMsg);
       }
+
+      if (data.userTranscript && data.userTranscript.trim()) {
+        const transcriptClean = data.userTranscript.trim();
+        setSpokenTranscript(transcriptClean);
+        setQuery(transcriptClean);
+      }
+
       const speechSafeResp: AssistantResponse = {
         ...data,
         answer: audioNarration.formatForSpeech(data.answer || ''),
@@ -577,16 +687,22 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       };
       setResponse(speechSafeResp);
       if (autoSpeak) speakResponse(speechSafeResp);
-    } catch (_err) {
-      const fallbackResp = buildOfflineLocalResponse();
-      setResponse(fallbackResp);
-      if (autoSpeak) speakResponse(fallbackResp);
+    } catch (err) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const fallbackResp = buildOfflineLocalResponse();
+        setResponse(fallbackResp);
+        if (autoSpeak) speakResponse(fallbackResp);
+      } else {
+        const msg = err instanceof Error ? err.message : 'Unable to reach AI Guru right now. Please try again.';
+        setVoiceError(msg);
+      }
     } finally {
       setIsLoading(false);
+      setIsTranscribingVoice(false);
     }
   };
 
-  // --- Voice Input via Mic (Gemini-style Mic button in prompt bar) ---
+  // --- Hybrid MediaRecorder + Silence VAD -> Gemini Multimodal Audio Input ---
   const handleToggleVoiceDictation = async () => {
     if (isRecordingVoice) {
       try {
@@ -602,7 +718,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     setIsPlayingAudio(false);
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setVoiceError('Voice transcription requires an internet connection. Please type or tap a quick question below for instant offline Vedic answers.');
+      setVoiceError('Voice input requires an internet connection. Please type or tap a quick question below for instant offline Vedic answers.');
       return;
     }
 
@@ -615,11 +731,81 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       dictationStreamRef.current = stream;
       recordedChunksRef.current = [];
+      hasSpokenRef.current = false;
+      lastSpeechAtRef.current = performance.now();
 
       const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
       const chosenType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t));
       const recorder = chosenType ? new MediaRecorder(stream, { mimeType: chosenType }) : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
+
+      // Setup live waveform visualizer & ~2-second post-speech silence auto-stop
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const audioCtx = new AudioCtx();
+          vadCtxRef.current = audioCtx;
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 1024;
+          source.connect(analyser);
+          const dataArr = new Uint8Array(analyser.fftSize);
+
+          let lastBarUpdate = 0;
+          const tick = () => {
+            if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') return;
+            analyser.getByteTimeDomainData(dataArr);
+            let sumSq = 0;
+            for (let i = 0; i < dataArr.length; i++) {
+              const norm = (dataArr[i] - 128) / 128;
+              sumSq += norm * norm;
+            }
+            const rms = Math.sqrt(sumSq / dataArr.length);
+            const nowMs = performance.now();
+
+            if (nowMs - lastBarUpdate > 75) {
+              lastBarUpdate = nowMs;
+              const amp = Math.min(1, Math.max(0.18, rms * 10));
+              setVoiceWaveform([
+                Math.max(0.2, amp * 0.65),
+                Math.max(0.25, amp * 0.9),
+                amp,
+                Math.max(0.28, amp * 0.95),
+                Math.max(0.22, amp * 0.8),
+                Math.max(0.25, amp * 0.85),
+                Math.max(0.2, amp * 0.6),
+              ]);
+            }
+
+            if (rms > 0.022) {
+              hasSpokenRef.current = true;
+              lastSpeechAtRef.current = nowMs;
+            } else if (hasSpokenRef.current && nowMs - lastSpeechAtRef.current > 2000) {
+              try {
+                mediaRecorderRef.current?.stop();
+              } catch (_) {
+                stopDictationResources();
+              }
+              return;
+            }
+
+            vadRafRef.current = requestAnimationFrame(tick);
+          };
+          vadRafRef.current = requestAnimationFrame(tick);
+        }
+      } catch {
+        // Non-fatal if AudioContext analyser blocked; manual stop still works
+      }
+
+      maxRecordTimerRef.current = window.setTimeout(() => {
+        if (mediaRecorderRef.current?.state === 'recording') {
+          try {
+            mediaRecorderRef.current.stop();
+          } catch (_) {
+            stopDictationResources();
+          }
+        }
+      }, 25000);
 
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) {
@@ -628,6 +814,20 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       };
 
       recorder.onstop = async () => {
+        if (vadRafRef.current !== null) {
+          cancelAnimationFrame(vadRafRef.current);
+          vadRafRef.current = null;
+        }
+        if (maxRecordTimerRef.current !== null) {
+          window.clearTimeout(maxRecordTimerRef.current);
+          maxRecordTimerRef.current = null;
+        }
+        if (vadCtxRef.current) {
+          try {
+            void vadCtxRef.current.close();
+          } catch (_) {}
+          vadCtxRef.current = null;
+        }
         setIsRecordingVoice(false);
         stream.getTracks().forEach((t) => t.stop());
         dictationStreamRef.current = null;
@@ -654,37 +854,22 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
             reader.readAsDataURL(audioBlob);
           });
 
-          const res = await fetch('/api/gemini/transcribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              audioBase64: base64Audio,
-              mimeType: audioBlob.type || 'audio/webm',
-              language,
-              transcriptionPrompt: buildTranscriptionPrompt(activeLanguageName),
-            }),
-          });
+          if (!base64Audio) {
+            throw new Error('Did not catch speech clearly. Please speak again or type.');
+          }
 
-          const data = await parseJsonResponse<{ text?: string }>(res);
-          if (!data) {
-            throw new Error('Could not transcribe your voice.');
-          }
-          // Preserve exact natural verbatim transcription in original script without sanitizing or over-formalizing
-          const verbatimTranscript = (data?.text || '').trim();
-          if (verbatimTranscript) {
-            setQuery(verbatimTranscript);
-            await handleAsk(verbatimTranscript, true);
-          } else {
-            setVoiceError('Did not catch speech clearly. Please speak again or type.');
-          }
+          // Directly invoke multimodal AI Guru endpoint with recorded audio (single-pass hear + transcribe + answer)
+          await handleAsk('', true, {
+            audioBase64: base64Audio,
+            audioMimeType: audioBlob.type || 'audio/webm',
+          });
         } catch (err) {
-          setVoiceError(err instanceof Error ? err.message : 'Voice transcription failed.');
-        } finally {
+          setVoiceError(err instanceof Error ? err.message : 'Voice question failed.');
           setIsTranscribingVoice(false);
         }
       };
 
-      recorder.start();
+      recorder.start(250);
       setIsRecordingVoice(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Microphone permission denied.';
@@ -794,11 +979,23 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
         {/* Response Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {spokenTranscript && (
+            <div className="flex justify-end animate-in fade-in">
+              <div className="max-w-[85%] rounded-2xl rounded-br-md bg-amber-600 text-white px-4 py-2.5 text-xs sm:text-sm shadow-xs">
+                <div className="text-[10px] uppercase tracking-wider text-amber-100 font-bold mb-0.5 flex items-center gap-1">
+                  <Mic className="w-3 h-3" />
+                  <span>Spoken Question</span>
+                </div>
+                <p className="font-medium leading-relaxed">{spokenTranscript}</p>
+              </div>
+            </div>
+          )}
+
           {(isLoading || isTranscribingVoice) && (
             <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
               <Loader2 className="w-8 h-8 text-amber-600 animate-spin" />
               <div className="text-xs font-bold text-slate-700">
-                {isTranscribingVoice ? 'Transcribing your voice...' : t('consultingShastras')}
+                {isTranscribingVoice ? 'Listening to your voice & consulting Shastras...' : t('consultingShastras')}
               </div>
               <p className="text-[11px] text-stone-500 max-w-xs">
                 {language === 'kn'
@@ -1024,6 +1221,26 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
                 : 'Mic or text · Canonical Shastras RAG'}
             </span>
           </div>
+
+          {isRecordingVoice && (
+            <div className="px-3.5 py-2 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 animate-in fade-in">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-ping shrink-0" />
+                <span className="text-xs font-bold text-rose-900 truncate">
+                  Listening... Speak your Panchanga question
+                </span>
+              </div>
+              <div className="flex items-center gap-1 h-6 shrink-0" aria-hidden="true">
+                {voiceWaveform.map((bar, idx) => (
+                  <span
+                    key={idx}
+                    style={{ height: `${Math.round(bar * 22)}px` }}
+                    className="w-1 rounded-full bg-rose-500 transition-all duration-75"
+                  />
+                ))}
+              </div>
+            </div>
+          )}
 
           {voiceError && (
             <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] flex items-center justify-between gap-2">

@@ -675,7 +675,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                             </span>
                           </div>
 
-                          {!profile.isGuestMode && profile.isLoggedIn !== false && (profile.rashi || profile.nakshatra) ? (
+                          {!profile.isGuestMode && profile.isLoggedIn !== false && (profile.rashi || profile.nakshatra) && (
                             <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-extrabold max-w-full truncate">
                               <Sparkles className="w-3 h-3 text-amber-700 shrink-0" />
                               <span className="truncate">
@@ -687,11 +687,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                                   .join(' • ')}
                               </span>
                             </div>
-                          ) : (
-                            <div className="text-xs text-amber-900 font-medium truncate mt-0.5">
-                              {getLocalizedOccupationTitle(profile.occupation, profile.language)}
-                            </div>
                           )}
+
+                          <div className="text-[11px] text-amber-900 font-semibold truncate mt-0.5">
+                            {getLocalizedOccupationTitle(profile.occupation, profile.language)}
+                          </div>
 
                           <div className="text-[11px] text-stone-500 truncate mt-0.5">
                             {profile.gmail ? `${profile.gmail} · ` : (profile.gotra ? `${profile.gotra} · ` : '')}{getLocalizedLocation(profile.location, profile.language)}
@@ -790,7 +790,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <span>{t('switchAccount')} / {t('signIn')}</span>
                       </button>
 
-                      {/* Edit Birth Details */}
+                      {/* Edit Profile / Birth Details */}
                       <button
                         onClick={() => {
                           setShowProfileDropdown(false);
@@ -799,7 +799,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-stone-50 transition-colors flex items-center gap-2.5"
                       >
                         <Settings className="w-4 h-4 text-stone-600" />
-                        <span>{!profile.isGuestMode && profile.isLoggedIn !== false ? 'Edit Birth Details' : t('profileSettings')}</span>
+                        <span>{!profile.isGuestMode && profile.isLoggedIn !== false ? 'Edit Profile / Birth Details' : t('profileSettings')}</span>
                       </button>
 
                       {/* Remove Account Option (for currently active account) */}
