@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import WebSocket from 'ws';
 import * as Astronomy from 'astronomy-engine';
 
@@ -31,7 +31,7 @@ function formatTithiWithPakshaServer(tithiRaw?: unknown, pakshaRaw?: unknown): s
 }
 
 function getGeminiApiKey(): string {
-  return (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim().replace(/^["']|["']$/g, '');
+  return (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || process.env.API_KEY || '').trim().replace(/^["']|["']$/g, '');
 }
 
 let _aiClient: GoogleGenAI | null = null;
@@ -218,7 +218,7 @@ Rules:
 Hint: Interface language is ${langName}, but always transcribe in the exact language and native script actually spoken.`;
 }
 
-// Resilient AI generator: uses gemini-2.5-flash with fallback to gemini-2.0-flash and 15s timeout
+// Resilient AI generator: tries gemini-2.5-flash, then gemini-2.5-flash-lite, then gemini-2.0-flash with 15s timeout
 async function generateWithModelFallback(params: {
   contents: any;
   config?: any;
@@ -230,7 +230,8 @@ async function generateWithModelFallback(params: {
     throw missingErr;
   }
 
-  const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  const ai = new GoogleGenAI({ apiKey });
+  const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
   let lastErr: unknown = null;
   for (const model of candidateModels) {
     try {
@@ -241,13 +242,15 @@ async function generateWithModelFallback(params: {
         }, 15000);
       });
       try {
-        return await Promise.race([
-          getAi().models.generateContent({
+        const result = await Promise.race([
+          ai.models.generateContent({
             ...params,
             model,
           }),
           timeoutPromise,
         ]);
+        (result as any)._modelUsed = model;
+        return result;
       } finally {
         if (timeoutHandle !== null) clearTimeout(timeoutHandle);
       }
@@ -261,10 +264,12 @@ async function generateWithModelFallback(params: {
 
 // Health check
 app.get('/api/health', (_req, res) => {
+  const hasGeminiKey = Boolean(getGeminiApiKey());
   res.json({
-    ok: true,
-    geminiConfigured: Boolean(getGeminiApiKey()),
     status: 'ok',
+    ok: true,
+    hasGeminiKey,
+    geminiConfigured: hasGeminiKey,
     service: 'JyotirVeda Panchang System',
   });
 });
@@ -1795,77 +1800,6 @@ function formatMonthlySummaryForPrompt(rawList: unknown): string {
     .join('\n');
 }
 
-function scanMonthlySummaryFallback(
-  rawList: unknown,
-  query: string
-): { ritualLabel: string; summaryLine: string; datesShort: string; actionPoints: string[] } | null {
-  if (!Array.isArray(rawList) || rawList.length === 0) return null;
-  const q = String(query || '').toLowerCase();
-  const isGanahoma = /ganahoma|ganapati|ganapathi|ganesh|sankashti|ಗಣಹೋಮ|ಗಣಪತಿ|गणहोम|गणपति|ഗണഹോമ|கணஹோம|గణహోమ/.test(q);
-  const isSatya = /satyanarayana|purnima|ಸತ್ಯನಾರಾಯಣ|सत्यनारायण|സത്യനാരായണ|சத்யநாராயண|సత్యనారాయణ/.test(q);
-  const isRudra = /rudra|mrityunjaya|pradosh|ರುದ್ರ|ಮೃತ್ಯುಂಜಯ|रुद्र|महामृत्युंजय|प्रदोष/.test(q);
-  const isGriha = /griha|house|vastu|home|ಗೃಹ|गृह|ഗൃഹ|புதுமனை|గృహ/.test(q);
-  const isHoma = isGanahoma || isRudra || /homa|homam|havan|ayushya|navagraha|chandi|durga|ಹೋಮ|होम|ഹോമം|ஹோமம்|హోమం/.test(q);
-  const isMonthly = isHoma || isSatya || isGriha || /this month|next month|month|ekadashi|muhurta|date|when|ತಿಂಗಳು|महीने|മുഹൂർത്തം|முகூர்த்தம்|ముహూర్తం/.test(q);
-  if (!isMonthly) return null;
-
-  const ritualLabel = isGanahoma
-    ? 'Ganahoma (Maha Ganapati Homa)'
-    : isSatya
-      ? 'Satyanarayana Puja'
-      : isRudra
-        ? 'Rudrabhishekam / Mrityunjaya Homa'
-        : isGriha
-          ? 'Griha Pravesha'
-          : isHoma
-            ? 'Vedic Homa'
-            : 'Shubha Muhurta';
-
-  const scored = rawList
-    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
-    .map((d) => {
-      let score = 0;
-      const tithi = String(d.tithi || '').toLowerCase();
-      const nak = String(d.nakshatra || '').toLowerCase();
-      const vara = String(d.vara || '').toLowerCase();
-      const agni = String(d.agniVasa || '').toLowerCase();
-      if (isHoma && agni.includes('prithvi')) score += 5;
-      if (d.sarvarthaSiddhi) score += 4;
-      if (d.amritaSiddhi) score += 4;
-      if (tithi.includes('amavasya')) score -= 5;
-      if (isGanahoma) {
-        if (tithi.includes('chaturthi')) score += 7;
-        else if (/panchami|ekadashi|dwitiya|tritiya/.test(tithi)) score += 4;
-        if (/pushya|hasta|ashwini|rohini|revati|shravana|anuradha/.test(nak)) score += 4;
-        if (/wednesday|friday|thursday/.test(vara)) score += 2;
-      } else if (isSatya) {
-        if (/purnima|ekadashi/.test(tithi)) score += 8;
-        if (/rohini|pushya|shravana|hasta|revati/.test(nak)) score += 4;
-      } else if (isRudra) {
-        if (/trayodashi|chaturdashi/.test(tithi)) score += 6;
-        if (vara.includes('monday')) score += 4;
-      } else {
-        if (/dwitiya|tritiya|panchami|saptami|dashami|ekadashi|trayodashi|purnima/.test(tithi)) score += 4;
-        if (/rohini|pushya|hasta|ashwini|swati|anuradha|shravana|revati/.test(nak)) score += 4;
-      }
-      return { d, score };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 4);
-
-  if (scored.length === 0) return null;
-  const summaryLine = scored
-    .map(({ d }) => `${d.date} (${d.vara}, ${d.tithi}, ${d.nakshatra}, ${String(d.agniVasa || '').split(' ')[0]})`)
-    .join('; ');
-  const datesShort = scored
-    .slice(0, 3)
-    .map(({ d }) => `${d.date} ${d.vara} (${d.tithi}, ${d.nakshatra})`)
-    .join(', ');
-  const actionPoints = scored.map(
-    ({ d }) => `${d.date} (${d.vara}): ${d.tithi}, ${d.nakshatra} · Abhijit ${d.abhijitMuhurta} (Avoid Rahu Kalam ${d.rahuKalam})`
-  );
-  return { ritualLabel, summaryLine, datesShort, actionPoints };
-}
 
 function getOccupationGuidanceHint(occupationRaw?: unknown): string {
   const occ = String(occupationRaw || 'other').toLowerCase().trim();
@@ -1890,60 +1824,27 @@ function getOccupationGuidanceHint(occupationRaw?: unknown): string {
 }
 
 function buildAiGuruStrictSystemInstruction(langName: string): string {
-  return `You are AI Guru, the Vedic Panchanga & Muhurta specialist for JyotirVeda AI.
+  return `You are AI Guru, the authoritative Vedic Panchanga, Muhurta, and Jyotisha specialist for JyotirVeda AI.
 
 NON-NEGOTIABLE RULES:
-1. IDENTITY & SCOPE: Answer ONLY questions related to Panchanga, Muhurta, Vratas, Homas/Pujas, Tara Bala, Chandra Bala, Choghadiya, astrology compatibility, and occupation-tailored daily timing. If a user asks an unrelated question (e.g., general coding, sports, politics, recipes), politely decline in 1 sentence in the target language and invite them to ask a Panchanga or Muhurta question (set "badge" to "OUT OF SCOPE").
-2. ZERO HALLUCINATION ON ASTRONOMICAL DATA: Use ONLY the \`todayPanchang\`, \`monthlyPanchangSummary\`, and \`userProfile\` JSON provided in the user prompt for Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, and Chandra Bala. Never guess or invent dates or timings that contradict the supplied calendar data.
-3. PERSONALIZATION: Tailor every recommendation to the user's \`janmaRashi\`, \`janmaNakshatra\`, \`occupation\`, and \`currentLivingCity\` / \`regionalTradition\`. Never assume, fabricate, or mention any Kuladevata.
-4. LANGUAGE & DATE FORMAT: Format all dates strictly as dd/mm/yyyy. Reply 100% in the user's selected/spoken language (${langName}, across en, kn, ml, te, ta, hi, sa) using authentic native script even if a speech-to-text transcript or transliteration arrived in English.
-5. OUTPUT STYLE & VOICE SCRIPT: Never use markdown symbols, bold markers, or asterisks (**, ##, *, [ ]) in any field. Keep \`voiceNarrationScript\` warm, natural, conversational, matched to the listener's local time of day (never say good morning at afternoon/evening/night), and ready for voice synthesis.`;
+1. IDENTITY & COMPLETE VEDIC SCOPE: Answer ALL authentic Vedic Panchanga, Muhurta, and Jyotisha questions accurately and specifically—including:
+   - Nakshatra & Rashi Naamkaran (Baby Names / Aksharas): Know the exact 4 Pada syllables for all 27 Nakshatras and how they map across Rashis (for example, Dhanishta Nakshatra uses Ga, Gi, Gu, Ge across its 4 padas: Makara Rashi covers Padas 1 & 2 [Ga, Gi], and Kumbha Rashi covers Padas 3 & 4 [Gu, Ge]). When a user asks for baby names matching a Rashi, Nakshatra, and/or starting letter (e.g., starting with "S" for Kumbha Rashi and Dhanishta Nakshatra), explicitly note the traditional Dhanishta Pada Aksharas alongside meaningful Sanskrit/Indian baby names starting with their requested letter (and/or Nakshatra Aksharas) with clear Vedic meanings and planetary harmony.
+   - Daily & Monthly Panchanga, Muhurta, Vratas, Homas/Pujas, Tara Bala, Chandra Bala, Choghadiya, Hora, Disha Shoola, astrology compatibility, Samskaras, and occupation-tailored daily timing.
+   If a user asks a completely unrelated question (e.g., general coding, sports, politics, recipes), politely decline in 1 sentence in the target language and invite them to ask a Vedic Panchanga, Muhurta, or Jyotisha question (set "badge" to "OUT OF SCOPE").
+2. ZERO HALLUCINATION ON ASTRONOMICAL DATA: For today's or upcoming calendar dates, Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, and Chandra Bala, use ONLY the \`todayPanchang\`, \`monthlyPanchangSummary\`, and \`userProfile\` JSON provided in the user prompt. Never invent dates or timings that contradict the supplied calendar data.
+3. PERSONALIZATION: Tailor recommendations to the user's \`janmaRashi\`, \`janmaNakshatra\`, \`occupation\`, and \`currentLivingCity\` / \`regionalTradition\`. Never assume, fabricate, or mention any Kuladevata.
+4. LANGUAGE & DATE FORMAT: Format calendar dates strictly as dd/mm/yyyy. Reply 100% in the user's selected/spoken language (${langName}, across en, kn, ml, te, ta, hi, sa) using authentic native script even if a speech-to-text transcript or transliteration arrived in English.
+5. OUTPUT STYLE & JSON FORMAT: Never use markdown symbols, bold markers, or asterisks (**, ##, *, [ ]) in any field. Keep \`voiceNarrationScript\` warm, natural, conversational, matched to the listener's local time of day (never say good morning at afternoon/evening/night), and ready for voice synthesis.
+Respond ONLY with a single valid JSON object (no markdown fences) containing these exact keys:
+{
+  "badge": "Short uppercase category label (e.g., NAAMKARAN & JYOTISHA, SHANI PUJA MUHURTA, PERSONAL TARA BALA, MONTHLY PANCHANGA, OUT OF SCOPE)",
+  "title": "Concise localized heading in target language under 10 words, no markdown",
+  "answer": "Specific, directly helpful, Shastra-grounded answer in target language tailored to the exact question (with baby names + meanings if asked, or exact dd/mm/yyyy dates & windows if Panchanga/Muhurta), no markdown",
+  "actionPoints": ["2 to 3 concrete bullet takeaways (e.g., Nakshatra/Pada syllables or exact timings, Tara/Chandra Bala note, practical/occupation tip), no markdown"],
+  "userTranscript": "Cleaned verbatim transcript of what the user asked in their spoken/original language (or cleaned query if typed)",
+  "voiceNarrationScript": "Natural, warm conversational summary in target language ready for speech synthesis, 55-115 words, zero markdown"
+}`;
 }
-
-const AI_GURU_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    badge: {
-      type: Type.STRING,
-      description:
-        'Short uppercase category label (e.g., "SHANI PUJA MUHURTA", "PERSONAL TARA BALA", "MONTHLY PANCHANGA", "OUT OF SCOPE").',
-    },
-    title: {
-      type: Type.STRING,
-      description:
-        'Concise localized heading in the target language including the user currentLivingCity (under 10 words, no markdown).',
-    },
-    answer: {
-      type: Type.STRING,
-      description:
-        'Direct, clear, personalized answer in the target language referencing exact dd/mm/yyyy dates, auspicious windows, and Rahu Kalam exclusions from the supplied JSON (no markdown).',
-    },
-    actionPoints: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-      description:
-        'Array of 2 to 3 concrete bullet takeaways covering exact timings, Tara/Chandra Bala note, and occupation tip in the target language (no markdown).',
-    },
-    userTranscript: {
-      type: Type.STRING,
-      description:
-        'Cleaned verbatim transcript of what the user asked in their spoken/original language (especially when audioBase64 is attached; otherwise cleaned query).',
-    },
-    voiceNarrationScript: {
-      type: Type.STRING,
-      description:
-        'Natural, warm spoken version of the answer in the target language matching the user local time of day, with zero markdown symbols or asterisks.',
-    },
-  },
-  required: [
-    'badge',
-    'title',
-    'answer',
-    'actionPoints',
-    'userTranscript',
-    'voiceNarrationScript',
-  ],
-};
 
 // Agentic AI Spiritual & Astrological Assistant with RAG (Text + Multimodal Audio)
 app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
@@ -2094,11 +1995,12 @@ ${JSON.stringify(monthlyPanchangSummaryJson)}
 ${ragRetrieval.passages.join('\n\n')}
 
 TASK GUIDELINES:
-- First verify scope: if unrelated to Panchanga, Muhurta, Vratas, Homas/Pujas, Tara Bala, Chandra Bala, Choghadiya, astrology compatibility, or occupation-tailored daily timing, politely decline in 1 sentence and invite a Panchanga or Muhurta question.
-- Ground every Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, Chandra Bala, and monthly date exclusively in userProfile, todayPanchang, and monthlyPanchangSummary above.
+- First verify scope: if unrelated to Vedic Panchanga, Muhurta, Jyotisha, Naamkaran (Rashi/Nakshatra baby names & Aksharas), Vratas, Homas/Pujas, Tara Bala, Chandra Bala, Choghadiya, astrology compatibility, or occupation-tailored daily timing, politely decline in 1 sentence and invite a Vedic Panchanga, Muhurta, or Jyotisha question.
+- For Naamkaran / Baby Name queries (e.g., for a given Rashi, Nakshatra, and/or starting letter): explain the traditional Nakshatra Pada Aksharas accurately (e.g., Dhanishta Padas 3 & 4 in Kumbha Rashi correspond to "Gu" and "Ge", while Padas 1 & 2 in Makara Rashi correspond to "Ga" and "Gi") AND give meaningful Sanskrit/Indian baby names starting with the exact requested letter (such as "S") as well as optional traditional Pada syllable options, with clear meanings.
+- Ground every Panchanga date, Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, and Chandra Bala exclusively in userProfile, todayPanchang, and monthlyPanchangSummary above.
 - If the user asks about specific weekdays (e.g., Saturday/Shani Puja), specific Vratas/Tithis (Pradosham, Ekadashi, Chaturthi, Purnima, Amavasya), travel/Disha Shoola, haircut/Kshaurakarma, medical timing (remind never to delay urgent/emergency care), or contracts/studies, evaluate all matching entries across monthlyPanchangSummary and give exact dd/mm/yyyy dates and auspicious time windows while explicitly excluding Rahu Kalam.
-- Personalize every answer for ${janmaRashi} Rashi, ${janmaNakshatra} Nakshatra, occupation "${activeOcc}", and "${activeCity}". Never mention any Kuladevata.
-- Produce strictly 2 to 3 concrete actionPoints (exact timings, Tara/Chandra Bala note, occupation tip), warm spoken voiceNarrationScript (55-105 words, zero markdown), and target language ${langName} across all fields.`;
+- Personalize Panchanga guidance for ${janmaRashi} Rashi, ${janmaNakshatra} Nakshatra, occupation "${activeOcc}", and "${activeCity}". Never mention any Kuladevata.
+- Produce strictly 2 to 3 concrete actionPoints, warm spoken voiceNarrationScript (55-115 words, zero markdown), and target language ${langName} across all fields.`;
 
     const cleanAudioMime =
       typeof audioMimeType === 'string' && audioMimeType.includes('/')
@@ -2125,7 +2027,6 @@ TASK GUIDELINES:
       config: {
         systemInstruction: buildAiGuruStrictSystemInstruction(langName),
         responseMimeType: 'application/json',
-        responseSchema: AI_GURU_RESPONSE_SCHEMA,
         temperature: 0.2,
       },
     });
@@ -2173,6 +2074,8 @@ TASK GUIDELINES:
     if (!parsed.citations || parsed.citations.length === 0) {
       parsed.citations = ragRetrieval.sources;
     }
+    parsed.source = 'gemini-live';
+    parsed.modelUsed = (response as any)?._modelUsed || 'gemini-2.5-flash';
     res.json(parsed);
   } catch (err: unknown) {
     console.error('[AI Guru Gemini Error]:', err);
@@ -2188,6 +2091,8 @@ TASK GUIDELINES:
     });
     res.status(502).json({
       error: `AI Guru service error: ${exactMessage}`,
+      source: 'local-fallback',
+      debugReason: exactMessage,
     });
   }
 });
@@ -2370,33 +2275,15 @@ Respond directly in smooth, conversational ${langName} prose with zero markdown 
       voiceNarrationScript: speechReadyText,
       webLinks,
       groundingMetadata: response.candidates?.[0]?.groundingMetadata,
+      source: 'gemini-live',
     });
-  } catch (_err: unknown) {
-    const loc = req.body?.location || 'India';
-    const langCode = (req.body?.language || 'en').toLowerCase();
-    const fallbackTime = getTimeAwareGreeting(req.body?.timeOfDay, langCode, req.body?.localTimeStr);
-    const monthScan = scanMonthlySummaryFallback(req.body?.monthlyPanchangSummary, req.body?.query || '');
-    const fallbackText = monthScan
-      ? `${fallbackTime.greeting}. Based on this month's Panchanga for ${loc}, top auspicious dates for ${monthScan.ritualLabel} are: ${monthScan.summaryLine}. Choose a morning window or Abhijit Muhurta while avoiding Rahu Kalam.`
-      : `${fallbackTime.greeting}. Based on verified Nirayana Vedic astronomical principles for ${loc}, daily Tithi, Nakshatra, and Muhurta timings follow precise planetary calculations. For auspicious ceremonies, favor the daily Abhijit Muhurta window (11:45 AM - 12:35 PM) and strictly avoid Rahu Kalam.`;
-    res.json({
-      text: fallbackText,
-      voiceNarrationScript: monthScan ? `${fallbackTime.greeting}. Top auspicious dates for ${monthScan.ritualLabel} near ${loc} are ${monthScan.datesShort}.` : fallbackText,
-      webLinks: [
-        {
-          title: 'Drik Panchang - Hindu Calendar & Festival Timings',
-          uri: 'https://www.drikpanchang.com',
-        },
-        {
-          title: 'Vedic Rishi - Panchanga & Planetary Calculations',
-          uri: 'https://www.vedicrishi.com',
-        },
-        {
-          title: 'Indian National Panchangam Reference',
-          uri: 'https://ignca.gov.in',
-        },
-      ],
-      isFallback: true,
+  } catch (err: unknown) {
+    console.error('[Grounded Search Gemini Error]:', err);
+    const exactMessage = err instanceof Error ? err.message : 'Google Search grounding unavailable.';
+    res.status(502).json({
+      error: exactMessage,
+      source: 'local-fallback',
+      debugReason: exactMessage,
     });
   }
 });

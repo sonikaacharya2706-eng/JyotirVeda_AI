@@ -56,6 +56,9 @@ interface AssistantResponse {
   voiceNarrationScript?: string;
   suggestedQuestions?: string[];
   webLinks?: { title: string; uri: string }[];
+  source?: 'gemini-live' | 'local-fallback';
+  modelUsed?: string;
+  debugReason?: string;
 }
 
 export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
@@ -336,10 +339,10 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         }
       : undefined;
 
-    const buildOfflineLocalResponse = (): AssistantResponse => {
+    const buildOfflineLocalResponse = (debugReason?: string): AssistantResponse => {
       const timeCtx = getClientTimeContext();
       const offlineGreeting = getLocalizedTimeOfDayGreeting(language);
-      return generateLocalPanchangaAnswer({
+      const localResult = generateLocalPanchangaAnswer({
         query: q,
         todayPanchang: enrichedPanchang,
         monthlySummary: monthlyPanchangSummary,
@@ -357,6 +360,12 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         timeOfDay: timeCtx.timeOfDay,
         quickSuggestions: quickPrompts.map((item) => item.text),
       });
+      return {
+        ...localResult,
+        badge: localResult.verdict,
+        source: 'local-fallback',
+        debugReason,
+      };
     };
 
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -366,7 +375,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         setIsLoading(false);
         return;
       }
-      const localResp = buildOfflineLocalResponse();
+      const localResp = buildOfflineLocalResponse('Device is offline (navigator.onLine === false)');
       setResponse(localResp);
       if (autoSpeak) speakResponse(localResp);
       setIsLoading(false);
@@ -395,24 +404,26 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         const data = await parseJsonResponse<{
           text?: string;
           voiceNarrationScript?: string;
-          isFallback?: boolean;
+          source?: 'gemini-live' | 'local-fallback';
           webLinks?: { title: string; uri: string }[];
         }>(res);
-        if (data && data.text) {
+        if (res.ok && data && data.text && data.source === 'gemini-live') {
             const speechScript = audioNarration.formatForSpeech(
               data.voiceNarrationScript || data.text
             ).slice(0, 900);
             const groundedResp: AssistantResponse = {
-              verdict: data.isFallback ? 'Verified Shastra' : 'Verified Online',
-              title: data.isFallback ? 'Vedic Shastra & Verified Sources' : 'Google Search Grounded Result',
+              badge: 'VERIFIED ONLINE',
+              verdict: 'Verified Online',
+              title: 'Google Search Grounded Result',
               answer: audioNarration.formatForSpeech(data.text),
-              citations: data.isFallback ? ['Nirayana Astronomical Ephemeris', 'Drik Panchang Reference'] : ['Google Search Live Web'],
+              citations: ['Google Search Live Web', 'Nirayana Astronomical Ephemeris'],
               actionPoints: [
-                'Verified with astronomical ephemeris and shastric sources',
+                'Verified live with Google Search and JyotirVeda Panchanga data',
                 'Cross-check regional sunrise and sunset timings before starting your puja',
               ],
-              webLinks: data.webLinks || [],
+              webLinks: Array.isArray(data.webLinks) ? data.webLinks : [],
               voiceNarrationScript: speechScript,
+              source: 'gemini-live',
             };
             setResponse(groundedResp);
             if (autoSpeak) speakResponse(groundedResp);
@@ -420,7 +431,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
             return;
           }
       } catch (_err) {
-        // Fall back to shastra RAG
+        // Fall through cleanly to /api/gemini/agentic-rag-assistant
       }
     }
 
@@ -486,6 +497,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         ...data,
         badge: resolvedBadge,
         verdict: resolvedBadge,
+        source: data.source || 'gemini-live',
         answer: audioNarration.formatForSpeech(data.answer || ''),
         voiceNarrationScript: audioNarration.formatForSpeech(
           data.voiceNarrationScript || data.answer || ''
@@ -494,13 +506,13 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       setResponse(speechSafeResp);
       if (autoSpeak) speakResponse(speechSafeResp);
     } catch (err) {
+      const debugReason = err instanceof Error ? err.message : 'Unable to reach Gemini API right now.';
       if (q || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-        const fallbackResp = buildOfflineLocalResponse();
+        const fallbackResp = buildOfflineLocalResponse(debugReason);
         setResponse(fallbackResp);
         if (autoSpeak) speakResponse(fallbackResp);
       } else {
-        const msg = err instanceof Error ? err.message : 'Unable to reach AI Guru right now. Please try again.';
-        setVoiceError(msg);
+        setVoiceError(debugReason);
       }
     } finally {
       setIsLoading(false);
@@ -947,10 +959,29 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
                     >
                       {response.badge || response.verdict || 'VEDIC PANCHANGA'}
                     </span>
-                    <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-                      {response.title}
-                    </h3>
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${
+                        response.source === 'gemini-live'
+                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                          : 'bg-stone-100 text-stone-600 border-stone-300'
+                      }`}
+                      title={
+                        response.source === 'gemini-live'
+                          ? `Powered live by ${response.modelUsed || 'gemini-2.5-flash'}`
+                          : response.debugReason || 'Computed by local Panchanga engine'
+                      }
+                    >
+                      {response.source === 'gemini-live' ? 'Gemini AI Guru' : 'Offline Panchanga Engine'}
+                    </span>
                   </div>
+                  <h3 className="font-bold text-slate-900 text-sm sm:text-base mt-1">
+                    {response.title}
+                  </h3>
+                  {response.source === 'local-fallback' && response.debugReason && (
+                    <p className="text-[10px] text-amber-700/90 mt-0.5">
+                      Fallback reason: {response.debugReason}
+                    </p>
+                  )}
                 </div>
 
                 {/* Audio Button */}
@@ -1011,7 +1042,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
               )}
 
               {/* Verified Web Grounding Sources */}
-              {response.webLinks && response.webLinks.length > 0 && (
+              {useSearchGrounding && response.source === 'gemini-live' && response.webLinks && response.webLinks.length > 0 && (
                 <div className="space-y-2 p-3 rounded-2xl bg-blue-50/70 border border-blue-200">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-blue-900 flex items-center justify-between">
                     <span>🌐 Verified Google Search Sources ({response.webLinks.length})</span>
