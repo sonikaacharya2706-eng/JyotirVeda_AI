@@ -47,7 +47,8 @@ interface AIAssistantModalProps {
 
 interface AssistantResponse {
   userTranscript?: string;
-  verdict: string;
+  badge?: string;
+  verdict?: string;
   title: string;
   answer: string;
   citations: string[];
@@ -474,14 +475,17 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         throw new Error(errMsg);
       }
 
-      if (data.userTranscript && data.userTranscript.trim()) {
+      if (hasAudio && data.userTranscript && data.userTranscript.trim()) {
         const transcriptClean = data.userTranscript.trim();
         setSpokenTranscript(transcriptClean);
         setQuery(transcriptClean);
       }
 
+      const resolvedBadge = (data.badge || data.verdict || 'VEDIC PANCHANGA').trim();
       const speechSafeResp: AssistantResponse = {
         ...data,
+        badge: resolvedBadge,
+        verdict: resolvedBadge,
         answer: audioNarration.formatForSpeech(data.answer || ''),
         voiceNarrationScript: audioNarration.formatForSpeech(
           data.voiceNarrationScript || data.answer || ''
@@ -928,17 +932,20 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
               {/* Verdict Header */}
               <div className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span
                       className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                        response.verdict.toLowerCase().includes('auspicious') ||
-                        response.verdict.toLowerCase().includes('favorable') ||
-                        response.verdict.includes('ಶುಭ')
+                        (response.badge || response.verdict || '').toLowerCase().includes('auspicious') ||
+                        (response.badge || response.verdict || '').toLowerCase().includes('favorable') ||
+                        (response.badge || response.verdict || '').toLowerCase().includes('muhurta') ||
+                        (response.badge || response.verdict || '').includes('ಶುಭ')
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                          : (response.badge || response.verdict || '').toLowerCase().includes('out of scope')
+                          ? 'bg-stone-200 text-stone-700 border border-stone-300'
                           : 'bg-amber-100 text-amber-800 border border-amber-300'
                       }`}
                     >
-                      {response.verdict}
+                      {response.badge || response.verdict || 'VEDIC PANCHANGA'}
                     </span>
                     <h3 className="font-bold text-slate-900 text-sm sm:text-base">
                       {response.title}

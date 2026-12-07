@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import WebSocket from 'ws';
 import * as Astronomy from 'astronomy-engine';
 
@@ -31,7 +31,7 @@ function formatTithiWithPakshaServer(tithiRaw?: unknown, pakshaRaw?: unknown): s
 }
 
 function getGeminiApiKey(): string {
-  return (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+  return (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim().replace(/^["']|["']$/g, '');
 }
 
 let _aiClient: GoogleGenAI | null = null;
@@ -261,7 +261,12 @@ async function generateWithModelFallback(params: {
 
 // Health check
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'JyotirVeda Panchang System' });
+  res.json({
+    ok: true,
+    geminiConfigured: Boolean(getGeminiApiKey()),
+    status: 'ok',
+    service: 'JyotirVeda Panchang System',
+  });
 });
 
 // Shuddha Drik Siddhanta Ganita (Udupi Sri Krishna Panchanga) Birth Chart & Ephemeris Endpoint
@@ -1884,6 +1889,62 @@ function getOccupationGuidanceHint(occupationRaw?: unknown): string {
   }
 }
 
+function buildAiGuruStrictSystemInstruction(langName: string): string {
+  return `You are AI Guru, the Vedic Panchanga & Muhurta specialist for JyotirVeda AI.
+
+NON-NEGOTIABLE RULES:
+1. IDENTITY & SCOPE: Answer ONLY questions related to Panchanga, Muhurta, Vratas, Homas/Pujas, Tara Bala, Chandra Bala, Choghadiya, astrology compatibility, and occupation-tailored daily timing. If a user asks an unrelated question (e.g., general coding, sports, politics, recipes), politely decline in 1 sentence in the target language and invite them to ask a Panchanga or Muhurta question (set "badge" to "OUT OF SCOPE").
+2. ZERO HALLUCINATION ON ASTRONOMICAL DATA: Use ONLY the \`todayPanchang\`, \`monthlyPanchangSummary\`, and \`userProfile\` JSON provided in the user prompt for Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, and Chandra Bala. Never guess or invent dates or timings that contradict the supplied calendar data.
+3. PERSONALIZATION: Tailor every recommendation to the user's \`janmaRashi\`, \`janmaNakshatra\`, \`occupation\`, and \`currentLivingCity\` / \`regionalTradition\`. Never assume, fabricate, or mention any Kuladevata.
+4. LANGUAGE & DATE FORMAT: Format all dates strictly as dd/mm/yyyy. Reply 100% in the user's selected/spoken language (${langName}, across en, kn, ml, te, ta, hi, sa) using authentic native script even if a speech-to-text transcript or transliteration arrived in English.
+5. OUTPUT STYLE & VOICE SCRIPT: Never use markdown symbols, bold markers, or asterisks (**, ##, *, [ ]) in any field. Keep \`voiceNarrationScript\` warm, natural, conversational, matched to the listener's local time of day (never say good morning at afternoon/evening/night), and ready for voice synthesis.`;
+}
+
+const AI_GURU_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    badge: {
+      type: Type.STRING,
+      description:
+        'Short uppercase category label (e.g., "SHANI PUJA MUHURTA", "PERSONAL TARA BALA", "MONTHLY PANCHANGA", "OUT OF SCOPE").',
+    },
+    title: {
+      type: Type.STRING,
+      description:
+        'Concise localized heading in the target language including the user currentLivingCity (under 10 words, no markdown).',
+    },
+    answer: {
+      type: Type.STRING,
+      description:
+        'Direct, clear, personalized answer in the target language referencing exact dd/mm/yyyy dates, auspicious windows, and Rahu Kalam exclusions from the supplied JSON (no markdown).',
+    },
+    actionPoints: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        'Array of 2 to 3 concrete bullet takeaways covering exact timings, Tara/Chandra Bala note, and occupation tip in the target language (no markdown).',
+    },
+    userTranscript: {
+      type: Type.STRING,
+      description:
+        'Cleaned verbatim transcript of what the user asked in their spoken/original language (especially when audioBase64 is attached; otherwise cleaned query).',
+    },
+    voiceNarrationScript: {
+      type: Type.STRING,
+      description:
+        'Natural, warm spoken version of the answer in the target language matching the user local time of day, with zero markdown symbols or asterisks.',
+    },
+  },
+  required: [
+    'badge',
+    'title',
+    'answer',
+    'actionPoints',
+    'userTranscript',
+    'voiceNarrationScript',
+  ],
+};
+
 // Agentic AI Spiritual & Astrological Assistant with RAG (Text + Multimodal Audio)
 app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
   try {
@@ -1899,7 +1960,6 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
       language,
       timeOfDay,
       localTimeStr,
-      systemInstruction,
     } = req.body || {};
 
     const cleanQuery = typeof query === 'string' ? query.trim() : '';
@@ -1914,7 +1974,6 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
     const langName = resolveLanguageName(language || userProfile?.language || 'en', cleanQuery);
     const timeInfo = getTimeAwareGreeting(timeOfDay, langName, localTimeStr);
     const extras = udupiExtras || panchangData || {};
-    const monthlyScheduleText = formatMonthlySummaryForPrompt(monthlyPanchangSummary);
     const occupationHint = getOccupationGuidanceHint(userProfile?.occupation || userProfile?.role);
     const gowriDaySummary = Array.isArray(extras.gowriDay)
       ? extras.gowriDay.map((g: { label: string; time: string }) => `${g.label} (${g.time})`).join(', ')
@@ -1933,94 +1992,113 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
     const pada = userProfile?.pada;
     const activeCity = userProfile?.currentLivingCity || userProfile?.location || 'Bengaluru, India';
     const activeState = userProfile?.currentLivingState || userProfile?.state || '';
-    const activeTradition = userProfile?.regionalTradition || userProfile?.livingTradition || '';
+    const activeTradition = userProfile?.regionalTradition || userProfile?.livingTradition || 'Standard Indian Nirayana';
     const activeOcc = userProfile?.occupation || userProfile?.role || 'general';
 
     const choghadiyaList = Array.isArray(panchangData?.choghadiya)
-      ? panchangData.choghadiya
-          .map((c: { name: string; nature: string; startTime: string; endTime: string }) => `${c.name} (${c.nature}: ${c.startTime}-${c.endTime})`)
-          .join(', ')
-      : 'N/A';
-    const taraSummary = extras.taraBala || panchangData?.taraBala
-      ? `${(extras.taraBala || panchangData.taraBala).name} (${(extras.taraBala || panchangData.taraBala).nature}): ${(extras.taraBala || panchangData.taraBala).meaning || ''}`
-      : 'Compute dynamically from Janma Nakshatra vs transit Nakshatra modulo 9';
-    const chandraSummary = extras.chandraBala || panchangData?.chandraBala
-      ? `House ${(extras.chandraBala || panchangData.chandraBala).houseNumber} (${(extras.chandraBala || panchangData.chandraBala).nature})${(extras.chandraBala || panchangData.chandraBala).isChandrashtama ? ' — CHANDRASHTAMA CAUTION' : ''}`
-      : 'Compute from Janma Rashi vs transit Moon sign';
+      ? panchangData.choghadiya.map((c: { name: string; nature: string; startTime: string; endTime: string }) => ({
+          name: c.name,
+          nature: c.nature,
+          window: `${c.startTime}-${c.endTime}`,
+        }))
+      : [];
 
-    const prompt = `=== UNIVERSAL VEDIC PANCHANGA & MUHURTA ENGINE ===
-DEVOTEE QUESTION (ANSWER DIRECTLY, SPECIFICALLY & AUTHORITATIVELY):
-${cleanQuery ? `"${cleanQuery}"` : '[Spoken audio attached — listen directly to the voice recording, transcribe verbatim into "userTranscript" in their language, and answer their exact spoken question directly! Handle colloquial speech and phonetic variations gracefully.]'}
+    const taraBalaVal = extras.taraBala || panchangData?.taraBala || null;
+    const chandraBalaVal = extras.chandraBala || panchangData?.chandraBala || null;
 
-=== COMPLETE USER PROFILE & LIVING LOCATION ===
-- Current Living City & State: ${activeCity}${activeState ? `, ${activeState}` : ''}
-- Regional Panchanga Tradition: ${activeTradition || 'Standard Indian Nirayana'}
-- Occupation: ${activeOcc} (${occupationHint})
-- Janma Rashi: ${janmaRashi}
-- Janma Nakshatra: ${janmaNakshatra}${pada ? ` (Pada ${pada})` : ''}${userProfile?.rulingPlanet ? `, Ruling Planet: ${userProfile.rulingPlanet}` : ''}
-- Precomputed Today's Tara Bala: ${taraSummary}
-- Precomputed Today's Chandra Bala: ${chandraSummary}
-- Target Language: ${langName}
-- Listener Local Time Period: ${timeInfo.period}${timeInfo.localTimeLabel ? ` (${timeInfo.localTimeLabel})` : ''}
-- Appropriate Time Greeting: "${timeInfo.greeting}" (CRITICAL: NEVER say morning greetings like Shubhodaya / Suprabhatam unless Local Time Period is "morning"!)
+    const userProfileJson = {
+      janmaRashi,
+      janmaNakshatra,
+      pada: pada ?? null,
+      rulingPlanet: userProfile?.rulingPlanet || null,
+      occupation: activeOcc,
+      occupationGuidanceHint: occupationHint,
+      currentLivingCity: activeCity,
+      currentLivingState: activeState || null,
+      regionalTradition: activeTradition,
+      targetLanguage: langName,
+      localTimePeriod: timeInfo.period,
+      localTimeLabel: timeInfo.localTimeLabel || null,
+      appropriateTimeGreeting: timeInfo.greeting,
+      learnedDevoteePreferences: userLearnedPreferences || 'Standard devotee profile',
+    };
 
-=== TODAY'S COMPLETE ASTRONOMICAL PANCHANGA (${activeCity}) ===
-- Date: ${panchangData?.dateStr || 'Today'} | Vara: ${panchangData?.vara || ''}
-- Sunrise: ${panchangData?.sunrise || ''} | Sunset: ${panchangData?.sunset || ''}
-- Tithi: ${formatTithiWithPakshaServer(panchangData?.tithi?.name, panchangData?.tithi?.paksha)} Ends: ${panchangData?.tithi?.endTime || ''}
-- Nakshatra: ${panchangData?.nakshatra?.name || ''} (Pada ${panchangData?.nakshatra?.pada || ''}) Ends: ${panchangData?.nakshatra?.endTime || ''} | Moon Sign: ${panchangData?.moonSign || ''}
-- Yoga: ${panchangData?.yoga?.name || ''} | Karana: ${panchangData?.karana?.name || ''} | Dravida Solar Day: ${extras.dravidaSolarDay ?? 'N/A'}
-- Abhijit Muhurta: ${panchangData?.abhijitMuhurta || panchangData?.shubhaTimings?.abhijit || ''}
-- Sarvartha Siddhi Yoga: ${extras.hasSarvarthaSiddhi ? 'Yes (Auspicious)' : 'No'}
-- Rahu Kalam: ${panchangData?.rahuKalam || panchangData?.ashubhaTimings?.rahuKalam || ''}
-- Yamagandam: ${panchangData?.yamagandam || panchangData?.ashubhaTimings?.yamaganda || ''}
-- Gulika Kalam: ${panchangData?.gulikaKalam || panchangData?.ashubhaTimings?.gulikaKalam || ''}
-- Durmuhurta: ${Array.isArray(extras.durMuhurtas) ? extras.durMuhurtas.join(', ') : panchangData?.ashubhaTimings?.durMuhurta || ''}
-- Choghadiya Slots: ${choghadiyaList}
-- Agni Vasa: ${extras.agniVasa || 'N/A'} | Chandra Vasa: ${extras.chandraVasa || 'N/A'}
-- Disha Shoola: ${extras.dishaShoola || 'N/A'} | Rahukala Vasa: ${extras.rahukalaVasa || 'N/A'}
-- Chandrashtama Rashi: ${extras.chandrashtamaRashi || 'N/A'} (Padas: ${Array.isArray(extras.chandrashtamaPadas) ? extras.chandrashtamaPadas.join(', ') : 'N/A'})
-- Gowri Panchanga (Day): ${gowriDaySummary || 'N/A'}
-- Gowri Panchanga (Night): ${gowriNightSummary || 'N/A'}
-- Dinada Hora Schedule: ${horaSummary || 'N/A'}
+    const todayPanchangJson = {
+      dateStr: panchangData?.dateStr || 'Today',
+      vara: panchangData?.vara || '',
+      sunrise: panchangData?.sunrise || '',
+      sunset: panchangData?.sunset || '',
+      tithi: formatTithiWithPakshaServer(panchangData?.tithi?.name, panchangData?.tithi?.paksha),
+      tithiEndTime: panchangData?.tithi?.endTime || '',
+      nakshatra: panchangData?.nakshatra?.name || '',
+      nakshatraPada: panchangData?.nakshatra?.pada ?? null,
+      nakshatraEndTime: panchangData?.nakshatra?.endTime || '',
+      moonSign: panchangData?.moonSign || '',
+      yoga: panchangData?.yoga?.name || '',
+      karana: panchangData?.karana?.name || '',
+      abhijitMuhurta: panchangData?.abhijitMuhurta || panchangData?.shubhaTimings?.abhijit || '',
+      rahuKalam: panchangData?.rahuKalam || panchangData?.ashubhaTimings?.rahuKalam || '',
+      yamagandam: panchangData?.yamagandam || panchangData?.ashubhaTimings?.yamaganda || '',
+      gulikaKalam: panchangData?.gulikaKalam || panchangData?.ashubhaTimings?.gulikaKalam || '',
+      durMuhurta: Array.isArray(extras.durMuhurtas) ? extras.durMuhurtas : panchangData?.ashubhaTimings?.durMuhurta || '',
+      taraBala: taraBalaVal,
+      chandraBala: chandraBalaVal,
+      choghadiya: choghadiyaList,
+      agniVasa: extras.agniVasa || null,
+      chandraVasa: extras.chandraVasa || null,
+      dishaShoola: extras.dishaShoola || null,
+      rahukalaVasa: extras.rahukalaVasa || null,
+      chandrashtamaRashi: extras.chandrashtamaRashi || null,
+      hasSarvarthaSiddhi: Boolean(extras.hasSarvarthaSiddhi),
+      dravidaSolarDay: extras.dravidaSolarDay ?? null,
+      gowriDay: gowriDaySummary || null,
+      gowriNight: gowriNightSummary || null,
+      horaSchedule: horaSummary || null,
+    };
 
-Learned Devotee Preferences:
-${userLearnedPreferences || 'Standard devotee profile'}
+    const monthlyPanchangSummaryJson = Array.isArray(monthlyPanchangSummary)
+      ? monthlyPanchangSummary.slice(0, 62).map((item: Record<string, unknown>) => ({
+          date: item.date,
+          vara: item.vara,
+          tithi: formatTithiWithPakshaServer(item.tithi, item.paksha),
+          tithiEndTime: item.tithiEndTime,
+          nakshatra: item.nakshatra,
+          nakshatraEndTime: item.nakshatraEndTime,
+          moonSign: item.moonSign || null,
+          yoga: item.yoga,
+          karana: item.karana,
+          sunrise: item.sunrise,
+          abhijitMuhurta: item.abhijitMuhurta,
+          rahuKalam: item.rahuKalam,
+          gulikaKalam: item.gulikaKalam || null,
+          agniVasa: item.agniVasa || null,
+          sarvarthaSiddhi: Boolean(item.sarvarthaSiddhi),
+          amritaSiddhi: Boolean(item.amritaSiddhi),
+          specialEvents: Array.isArray(item.specialEvents) ? item.specialEvents : [],
+        }))
+      : [];
 
-=== COMPLETE 30-DAY MONTHLY PANCHANGA SCHEDULE (${activeCity}) ===
-${monthlyScheduleText}
+    const prompt = `USER QUERY:
+${cleanQuery ? `"${cleanQuery}"` : '[Spoken voice audio attached — transcribe the exact question verbatim into "userTranscript" in the spoken language, then answer the Panchanga/Muhurta question directly in 100% that target language.]'}
+
+=== userProfile JSON ===
+${JSON.stringify(userProfileJson, null, 2)}
+
+=== todayPanchang JSON ===
+${JSON.stringify(todayPanchangJson, null, 2)}
+
+=== monthlyPanchangSummary JSON (dd/mm/yyyy) ===
+${JSON.stringify(monthlyPanchangSummaryJson)}
 
 === AUTHENTIC RETRIEVED VEDIC SHASTRA PASSAGES (RAG) ===
 ${ragRetrieval.passages.join('\n\n')}
 
-UNIVERSAL VEDIC ENGINE DIRECTIVES:
-1. NEVER REFUSE A VALID QUESTION: Never say "I don't have information on that", "I cannot answer", or give generic filler. Answer EVERY question about Panchanga, astrology, Muhurta, or daily decisions accurately using today's data, the 30-day calendar, and Vedic Shastra principles.
-2. DAILY DECISIONS & PRACTICAL RULES:
-   - Travel & Disha Shoola: Cite today's Disha Shoola, travel Nakshatras, mitigation if urgent, Abhijit / Choghadiya window, and Rahu Kalam avoidance.
-   - Contracts, Investments & Purchases: Evaluate Tithi, Vara, Nakshatra, Choghadiya (Amrit/Shubh/Labh), and personal Tara Bala across today & the 30-day schedule.
-   - Studies, Exams & Vidyarambha: Highlight Mercury/Jupiter wisdom, Sarvartha Siddhi, Brahma/Abhijit windows, and favorable stars.
-   - Haircut / Kshaurakarma & Grooming: Apply weekday (Mon/Wed/Fri preferred; avoid Tue/Thu/Sat), gentle Nakshatra, and avoid Rikta/Parva (Amavasya/Purnima/Ekadashi/Chaturdashi) rules with exact good dates (dd/mm/yyyy) from the 30-day schedule.
-   - Elective Medical / Surgical Timing: Recommend supportive Nakshatras (Ashwini, Rohini, Pushya, etc.) and avoidance of Naidhana Tara / Chandrashtama / Rahu Kalam—ALWAYS adding a clear reminder never to delay urgent or doctor-advised emergency care.
-   - Fasting & Vratas (Ekadashi, Pradosham, Sankashti, Amavasya, Purnima): Give exact dd/mm/yyyy dates and fasting/Parana rules from the 30-day schedule.
-3. PERSONAL ASTROLOGICAL COMPATIBILITY (TARA BALA & CHANDRA BALA):
-   - Always relate answers to the user's Janma Rashi (${janmaRashi}) and Janma Nakshatra (${janmaNakshatra}) when evaluating dates today or across the month!
-   - Use the 9 Taras (1-Janma, 2-Sampat, 3-Vipat, 4-Kshema, 5-Pratyak, 6-Sadhana/Sadhaka, 7-Naidhana, 8-Mitra, 9-Ati-Mitra/Parama Mitra) and Chandra Bala (houses 1,3,6,7,10,11 good; 8th Chandrashtama caution).
-   - Weave tailored guidance for their occupation (${activeOcc}) naturally without assuming or inventing any Kuladevata.
-4. CUSTOM RITUALS, HOMAS, PUJAS, SAMSKARAS & PHONETIC QUERIES:
-   - Interpret colloquial phrasings or phonetic speech-to-text spellings seamlessly. Dynamically evaluate Tithi, Vara, Nakshatra, Yoga, Karana, Agni Vasa, and Rahu Kalam across the 30-day calendar to provide 3 to 5 exact dates in dd/mm/yyyy format with windows.
-5. STRICT LANGUAGE LOCK & VOICE-READY PROSE: ${hasAudio ? 'Detect the spoken language in the attached audio AND respect selected UI language (' + langName + '). Write "userTranscript" verbatim in the spoken native script, and write ALL answer fields & "voiceNarrationScript" 100% in that authentic native script.' : 'Selected language is "' + langName + '". Even if the question uses English/Latin transliteration, write 100% of EVERY JSON field in authentic native ' + langName + ' script.'} Use ZERO markdown symbols (**, ##, *, |, [ ]) in narrative or spoken text; keep "voiceNarrationScript" to 55-105 warm conversational words.
-
-Respond ONLY with valid JSON matching:
-{
-  ${hasAudio ? `"userTranscript": "Exact verbatim transcription of what the user spoke in audio",` : ''}
-  "verdict": "Short auspiciousness / status verdict in target script",
-  "title": "Concise title in target script matching exact question (under 9 words, no markdown)",
-  "answer": "Specific, user-personalized, Shastra-grounded answer in target script with exact dd/mm/yyyy dates & timings (no markdown)",
-  "citations": ["Array of cited Shastras from RAG"],
-  "actionPoints": ["2 to 5 actionable items with dd/mm/yyyy dates, auspicious timings, Rahu Kalam, and Tara Bala/Chandra Bala in target script, no markdown"],
-  "voiceNarrationScript": "Speech-ready summary in target script mentioning exact dates, timings, and personalized guidance warmly, zero markdown",
-  "suggestedQuestions": ["2 natural follow-up questions in target script"]
-}`;
+TASK GUIDELINES:
+- First verify scope: if unrelated to Panchanga, Muhurta, Vratas, Homas/Pujas, Tara Bala, Chandra Bala, Choghadiya, astrology compatibility, or occupation-tailored daily timing, politely decline in 1 sentence and invite a Panchanga or Muhurta question.
+- Ground every Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, Chandra Bala, and monthly date exclusively in userProfile, todayPanchang, and monthlyPanchangSummary above.
+- If the user asks about specific weekdays (e.g., Saturday/Shani Puja), specific Vratas/Tithis (Pradosham, Ekadashi, Chaturthi, Purnima, Amavasya), travel/Disha Shoola, haircut/Kshaurakarma, medical timing (remind never to delay urgent/emergency care), or contracts/studies, evaluate all matching entries across monthlyPanchangSummary and give exact dd/mm/yyyy dates and auspicious time windows while explicitly excluding Rahu Kalam.
+- Personalize every answer for ${janmaRashi} Rashi, ${janmaNakshatra} Nakshatra, occupation "${activeOcc}", and "${activeCity}". Never mention any Kuladevata.
+- Produce strictly 2 to 3 concrete actionPoints (exact timings, Tara/Chandra Bala note, occupation tip), warm spoken voiceNarrationScript (55-105 words, zero markdown), and target language ${langName} across all fields.`;
 
     const cleanAudioMime =
       typeof audioMimeType === 'string' && audioMimeType.includes('/')
@@ -2045,8 +2123,10 @@ Respond ONLY with valid JSON matching:
     const response = await generateWithModelFallback({
       contents: geminiContents,
       config: {
-        systemInstruction: buildScholarSystemInstruction(langName, systemInstruction),
+        systemInstruction: buildAiGuruStrictSystemInstruction(langName),
         responseMimeType: 'application/json',
+        responseSchema: AI_GURU_RESPONSE_SCHEMA,
+        temperature: 0.2,
       },
     });
 
@@ -2067,16 +2147,28 @@ Respond ONLY with valid JSON matching:
       }
     }
 
-    if (parsed.userTranscript) parsed.userTranscript = String(parsed.userTranscript).trim();
-    if (parsed.title) parsed.title = stripMarkdownForSpeech(String(parsed.title));
-    if (parsed.answer) parsed.answer = stripMarkdownForSpeech(String(parsed.answer));
+    const cleanBadge = stripMarkdownForSpeech(String(parsed.badge || parsed.verdict || 'VEDIC PANCHANGA'))
+      .trim()
+      .toUpperCase() || 'VEDIC PANCHANGA';
+    parsed.badge = cleanBadge;
+    parsed.verdict = cleanBadge;
+    parsed.userTranscript = parsed.userTranscript
+      ? String(parsed.userTranscript).trim()
+      : cleanQuery;
+    parsed.title = stripMarkdownForSpeech(String(parsed.title || `Panchanga Guidance · ${activeCity}`));
+    parsed.answer = stripMarkdownForSpeech(String(parsed.answer || ''));
     if (parsed.voiceNarrationScript) {
       parsed.voiceNarrationScript = stripMarkdownForSpeech(String(parsed.voiceNarrationScript));
     } else if (parsed.answer) {
-      parsed.voiceNarrationScript = stripMarkdownForSpeech(String(parsed.answer));
+      parsed.voiceNarrationScript = parsed.answer;
     }
     if (Array.isArray(parsed.actionPoints)) {
-      parsed.actionPoints = parsed.actionPoints.map((pt: unknown) => stripMarkdownForSpeech(String(pt || '')));
+      parsed.actionPoints = parsed.actionPoints
+        .map((pt: unknown) => stripMarkdownForSpeech(String(pt || '')))
+        .filter((pt: string) => pt.length > 0)
+        .slice(0, 3);
+    } else {
+      parsed.actionPoints = [];
     }
     if (!parsed.citations || parsed.citations.length === 0) {
       parsed.citations = ragRetrieval.sources;
