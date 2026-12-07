@@ -592,7 +592,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
 };
 
-const TTS_CACHE_VERSION = 'v13-gemini-aoede-en-indian-prosody';
+const TTS_CACHE_VERSION = 'v14-gemini-aoede-en-in-bengaluru';
 
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {
@@ -1001,7 +1001,7 @@ async function synthesizeWithGemini25Tts(
   const normalizedLang = String(shortCode || 'en').toLowerCase().slice(0, 2);
   const promptText =
     normalizedLang === 'en'
-      ? `Read this aloud in a warm, gentle, natural Indian-English female voice with clear pronunciation of Sanskrit and Vedic terms (like Rashi, Nakshatra, Muhurta, Samhita, Sahana): ${spokenText}`
+      ? `Speak in a clear, gentle, natural Indian English accent (en-IN) as spoken in Bengaluru/Mangaluru, pronouncing Sanskrit words authentically (like Rashi, Nakshatra, Muhurta, Samhita, Sahana): ${spokenText}`
       : `Speak warmly, gently, and naturally like a caring Indian friend in ${profile.languageName}: ${spokenText}`;
   const candidateModels = [
     { model: 'gemini-2.5-flash-preview-tts', referenceMode: 'gemini_25_flash_tts_aoede' },
@@ -1120,7 +1120,7 @@ async function synthesizeWithGemini25Tts(
 }
 
 const GOOGLE_TTS_LANG_MAP: Record<string, string> = {
-  en: 'en',
+  en: 'en-IN',
   kn: 'kn',
   ml: 'ml',
   te: 'te',

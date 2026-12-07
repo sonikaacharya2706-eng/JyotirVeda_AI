@@ -354,7 +354,7 @@ class AudioNarrationService {
   }
 
   private getCacheKey(shortLang: string, chunk: string): string {
-    return `v13::${shortLang}::${chunk}`;
+    return `v14::${shortLang}::${chunk}`;
   }
 
   private async getPersistedTtsAudio(key: string): Promise<TtsAudioPayload | null> {
@@ -741,8 +741,9 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Never trigger window.speechSynthesis during online playback; allow offline fallback strictly when offline
-        if (i === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        // Fallback to browser SpeechSynthesis strictly when offline OR after /api/gemini/tts explicitly failed;
+        // never override active/pending Gemini Aoede playback and never allow robotic en-US voices.
+        if (i === 0 && (!ttsPayload || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
           const fullText = chunks.join(' ');
           const spokeOffline = await this.playOfflineSpeechSynthesisOnly(
             fullText,
@@ -797,6 +798,35 @@ class AudioNarrationService {
     void runQueue();
   }
 
+  private async getLoadedBrowserVoices(): Promise<SpeechSynthesisVoice[]> {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return [];
+    }
+    const initial = window.speechSynthesis.getVoices() || [];
+    if (initial.length > 0) return initial;
+
+    return await new Promise<SpeechSynthesisVoice[]>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        try {
+          window.speechSynthesis.removeEventListener('voiceschanged', finish);
+        } catch {
+          /* ignore */
+        }
+        resolve(window.speechSynthesis.getVoices() || []);
+      };
+
+      try {
+        window.speechSynthesis.addEventListener('voiceschanged', finish, { once: true });
+      } catch {
+        window.speechSynthesis.onvoiceschanged = finish;
+      }
+      setTimeout(finish, 1200);
+    });
+  }
+
   private async playOfflineSpeechSynthesisOnly(
     fullText: string,
     targetLang: string,
@@ -806,14 +836,41 @@ class AudioNarrationService {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return false;
     }
-    const voices = window.speechSynthesis.getVoices() || [];
+    const voices = await this.getLoadedBrowserVoices();
+    if (this.playbackToken !== token) return false;
+
     const targetLower = (targetLang || 'en-IN').toLowerCase();
     const short = targetLower.slice(0, 2);
-    const matchedVoice =
-      voices.find((v) => v.lang.toLowerCase() === targetLower) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-in`)) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(`${short}-`)) ||
-      voices.find((v) => v.lang.toLowerCase() === short);
+    const isBlockedUsVoice = (v: SpeechSynthesisVoice) =>
+      /\b(david|mark|zira|george|hazel|susan)\b/i.test(v.name) ||
+      (/^(en-us|en_us|en-gb|en_gb)$/i.test(v.lang) && !/india|neerja|heera|priya/i.test(v.name));
+
+    let matchedVoice: SpeechSynthesisVoice | undefined;
+    if (short === 'en') {
+      const candidates = voices.filter((v) => !isBlockedUsVoice(v));
+      matchedVoice =
+        candidates.find((v) => /microsoft neerja online/i.test(v.name)) ||
+        candidates.find((v) => /\bneerja\b/i.test(v.name)) ||
+        candidates.find((v) => /google english.*india/i.test(v.name)) ||
+        candidates.find((v) => /google हिन्दी|google hindi/i.test(v.name)) ||
+        candidates.find((v) => /\b(heera|priya)\b/i.test(v.name)) ||
+        candidates.find(
+          (v) =>
+            v.lang.toLowerCase().includes('en-in') ||
+            v.lang.toLowerCase().includes('en_in') ||
+            /india/i.test(v.name)
+        );
+    } else {
+      const candidates = voices.filter((v) => !isBlockedUsVoice(v));
+      matchedVoice =
+        candidates.find((v) => v.lang.toLowerCase() === targetLower) ||
+        candidates.find((v) => v.lang.toLowerCase().startsWith(`${short}-in`)) ||
+        candidates.find((v) => v.lang.toLowerCase().startsWith(`${short}-`)) ||
+        candidates.find((v) => v.lang.toLowerCase() === short) ||
+        (short === 'sa'
+          ? candidates.find((v) => v.lang.toLowerCase().startsWith('hi-'))
+          : undefined);
+    }
 
     if (!matchedVoice) return false;
 
@@ -822,7 +879,7 @@ class AudioNarrationService {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(fullText);
         utterance.voice = matchedVoice;
-        utterance.lang = matchedVoice.lang || targetLang || 'en-IN';
+        utterance.lang = short === 'en' ? 'en-IN' : matchedVoice.lang || targetLang || 'en-IN';
         utterance.rate = 0.96;
         utterance.onstart = () => {
           if (this.playbackToken !== token) {
