@@ -354,13 +354,13 @@ class AudioNarrationService {
   }
 
   private getCacheKey(shortLang: string, chunk: string): string {
-    return `v12::${shortLang}::${chunk}`;
+    return `v13::${shortLang}::${chunk}`;
   }
 
   private async getPersistedTtsAudio(key: string): Promise<TtsAudioPayload | null> {
     if (typeof window === 'undefined' || !('caches' in window)) return null;
     try {
-      const cache = await window.caches.open('jyotirveda-tts-audio-v1');
+      const cache = await window.caches.open('jyotirveda-tts-audio-v2');
       const reqUrl = `https://jyotirveda.local/tts-cache/${encodeURIComponent(key)}`;
       const res = await cache.match(reqUrl);
       if (!res) return null;
@@ -382,7 +382,7 @@ class AudioNarrationService {
   private async persistTtsAudio(key: string, payload: TtsAudioPayload): Promise<void> {
     if (typeof window === 'undefined' || !('caches' in window)) return;
     try {
-      const cache = await window.caches.open('jyotirveda-tts-audio-v1');
+      const cache = await window.caches.open('jyotirveda-tts-audio-v2');
       const reqUrl = `https://jyotirveda.local/tts-cache/${encodeURIComponent(key)}`;
       const response = new Response(JSON.stringify(payload), {
         headers: { 'Content-Type': 'application/json' },
@@ -396,7 +396,7 @@ class AudioNarrationService {
   private fetchChunkTts(
     chunk: string,
     shortLang: string,
-    timeoutMs = 15000
+    timeoutMs = 25000
   ): Promise<TtsAudioPayload | null> {
     const key = this.getCacheKey(shortLang, chunk);
     const cached = this.ttsWavCache.get(key);
@@ -670,9 +670,8 @@ class AudioNarrationService {
   }
 
   /**
-   * Speaks text exclusively via the unified /api/gemini/tts (Aoede) pipeline.
-   * Never runs window.speechSynthesis in parallel or on chunk 2+; falls back to
-   * window.speechSynthesis strictly when offline OR if chunk 0 /api/gemini/tts explicitly fails.
+   * Speaks text across all 7 languages (including English 'en') exclusively via the unified
+   * /api/gemini/tts (Aoede) pipeline. Never invokes window.speechSynthesis unless navigator.onLine === false.
    */
   public speak(text: string, options: SpeakOptions = {}): void {
     // Synchronously unlock Web Audio and stop any previous audio or SpeechSynthesis inside click gesture

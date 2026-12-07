@@ -592,7 +592,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
 };
 
-const TTS_CACHE_VERSION = 'v12-gemini-aoede-all-langs';
+const TTS_CACHE_VERSION = 'v13-gemini-aoede-en-indian-prosody';
 
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {
@@ -987,17 +987,22 @@ function loadReferenceSamplePcm16Base64(relPath: string): string | null {
 // Track per-model rate-limit cooldown so users never wait on quota-exhausted TTS models
 const modelCooldownUntil = new Map<string, number>();
 
-// Synthesize warm, natural Indian female narration via public Gemini 2.5 TTS models (Aoede)
+// Synthesize warm, natural Indian female narration via public Gemini TTS models (Aoede)
 async function synthesizeWithGemini25Tts(
   spokenText: string,
-  profile: (typeof VOICE_PERSONA_PROFILES)[string]
+  profile: (typeof VOICE_PERSONA_PROFILES)[string],
+  shortCode = 'en'
 ): Promise<{ wavBase64: string; modelUsed: string; referenceMode: string }> {
   const ttsClient = getAi();
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is missing or empty on the server environment.');
   }
-  const promptText = `Speak warmly, gently, and naturally like a caring Indian friend in ${profile.languageName}: ${spokenText}`;
+  const normalizedLang = String(shortCode || 'en').toLowerCase().slice(0, 2);
+  const promptText =
+    normalizedLang === 'en'
+      ? `Read this aloud in a warm, gentle, natural Indian-English female voice with clear pronunciation of Sanskrit and Vedic terms (like Rashi, Nakshatra, Muhurta, Samhita, Sahana): ${spokenText}`
+      : `Speak warmly, gently, and naturally like a caring Indian friend in ${profile.languageName}: ${spokenText}`;
   const candidateModels = [
     { model: 'gemini-2.5-flash-preview-tts', referenceMode: 'gemini_25_flash_tts_aoede' },
     { model: 'gemini-2.5-pro-preview-tts', referenceMode: 'gemini_25_pro_tts_aoede' },
@@ -1045,77 +1050,73 @@ async function synthesizeWithGemini25Tts(
   for (const candidate of candidateModels) {
     if ((modelCooldownUntil.get(candidate.model) || 0) > now) continue;
     try {
-      const response = await ttsClient.models.generateContent({
-        model: candidate.model,
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: promptText }],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Aoede' },
-            },
-          },
-        },
-      });
-      const part = response.candidates?.[0]?.content?.parts?.[0];
-      if (part?.inlineData?.data) {
-        const wavBase64 = ensureWavBase64(part.inlineData.data, part.inlineData.mimeType);
+      const restInline = await callRestTts(candidate.model, true);
+      if (restInline?.data) {
         return {
-          wavBase64,
+          wavBase64: ensureWavBase64(restInline.data, restInline.mimeType),
           modelUsed: candidate.model,
-          referenceMode: candidate.referenceMode,
+          referenceMode: `${candidate.referenceMode}_rest`,
         };
       }
-      errorReasons.push(`${candidate.model}: Empty audio response`);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('speechConfig') && apiKey) {
+    } catch (restErr1: unknown) {
+      const restMsg1 = restErr1 instanceof Error ? restErr1.message : String(restErr1);
+      if (restMsg1.includes('speechConfig')) {
         try {
-          const restInline = await callRestTts(candidate.model, true);
-          if (restInline?.data) {
+          const restInlineNoSpeech = await callRestTts(candidate.model, false);
+          if (restInlineNoSpeech?.data) {
             return {
-              wavBase64: ensureWavBase64(restInline.data, restInline.mimeType),
+              wavBase64: ensureWavBase64(restInlineNoSpeech.data, restInlineNoSpeech.mimeType),
               modelUsed: candidate.model,
-              referenceMode: `${candidate.referenceMode}_rest`,
+              referenceMode: `${candidate.referenceMode}_rest_audio`,
             };
           }
-        } catch (restErr1: unknown) {
-          const restMsg1 = restErr1 instanceof Error ? restErr1.message : String(restErr1);
-          if (restMsg1.includes('speechConfig')) {
-            try {
-              const restInlineNoSpeech = await callRestTts(candidate.model, false);
-              if (restInlineNoSpeech?.data) {
-                return {
-                  wavBase64: ensureWavBase64(restInlineNoSpeech.data, restInlineNoSpeech.mimeType),
-                  modelUsed: candidate.model,
-                  referenceMode: `${candidate.referenceMode}_rest_audio`,
-                };
-              }
-            } catch (restErr2: unknown) {
-              errorReasons.push(
-                `${candidate.model} (REST fallback): ${restErr2 instanceof Error ? restErr2.message : String(restErr2)}`
-              );
-            }
-          } else {
-            errorReasons.push(`${candidate.model} (REST): ${restMsg1}`);
-          }
+        } catch (restErr2: unknown) {
+          errorReasons.push(
+            `${candidate.model} (REST fallback): ${restErr2 instanceof Error ? restErr2.message : String(restErr2)}`
+          );
         }
       } else {
-        errorReasons.push(`${candidate.model}: ${msg}`);
+        try {
+          const response = await ttsClient.models.generateContent({
+            model: candidate.model,
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: promptText }],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Aoede' },
+                },
+              },
+            },
+          });
+          const part = response.candidates?.[0]?.content?.parts?.[0];
+          if (part?.inlineData?.data) {
+            const wavBase64 = ensureWavBase64(part.inlineData.data, part.inlineData.mimeType);
+            return {
+              wavBase64,
+              modelUsed: candidate.model,
+              referenceMode: candidate.referenceMode,
+            };
+          }
+          errorReasons.push(`${candidate.model}: Empty audio response`);
+        } catch (sdkErr: unknown) {
+          const sdkMsg = sdkErr instanceof Error ? sdkErr.message : String(sdkErr);
+          errorReasons.push(`${candidate.model}: ${restMsg1} | SDK: ${sdkMsg}`);
+        }
       }
-      const joined = errorReasons[errorReasons.length - 1] || msg;
+      const joined = errorReasons[errorReasons.length - 1] || restMsg1;
       if (joined.includes('429') || joined.includes('RESOURCE_EXHAUSTED') || joined.includes('quota')) {
         modelCooldownUntil.set(candidate.model, Date.now() + 15 * 60 * 1000);
       }
     }
   }
 
-  throw new Error(errorReasons.join(' | ') || 'No audio generated from Gemini 2.5 TTS');
+  throw new Error(errorReasons.join(' | ') || 'No audio generated from Gemini TTS');
 }
 
 const GOOGLE_TTS_LANG_MAP: Record<string, string> = {
@@ -1229,10 +1230,14 @@ async function synthesizeMultilingualTts(
   const hasGeminiKey = Boolean(getGeminiApiKey());
   if (hasGeminiKey) {
     try {
-      const geminiResult = await synthesizeWithGemini25Tts(spokenText, {
-        ...profile,
-        voiceName: 'Aoede',
-      });
+      const geminiResult = await synthesizeWithGemini25Tts(
+        spokenText,
+        {
+          ...profile,
+          voiceName: 'Aoede',
+        },
+        shortCode
+      );
       return {
         audioBase64: geminiResult.wavBase64,
         mimeType: 'audio/wav',
