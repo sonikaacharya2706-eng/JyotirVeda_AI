@@ -219,7 +219,7 @@ Rules:
 Hint: Interface language is ${langName}, but always transcribe in the exact language and native script actually spoken.`;
 }
 
-// Resilient AI generator: tries gemini-2.5-flash, then gemini-2.5-flash-lite, then gemini-2.0-flash
+// Resilient AI generator: tries active Gemini 3.8 / 3.5 / 4 models first, with fallback and collected diagnostics
 async function generateWithModelFallback(params: {
   contents: any;
   config?: any;
@@ -232,41 +232,67 @@ async function generateWithModelFallback(params: {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-  let lastErr: unknown = null;
-  for (const model of candidateModels) {
-    try {
-      const modelConfig = params.config ? { ...params.config } : undefined;
-      if (modelConfig && !model.startsWith('gemini-2.5') && 'thinkingConfig' in modelConfig) {
-        delete modelConfig.thinkingConfig;
-      }
+  const candidateModels = [
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-4-hydrogen',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+  ];
+  const modelErrors: string[] = [];
 
-      let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
-      const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        timeoutHandle = setTimeout(() => {
-          reject(new Error(`Gemini model ${model} timed out after 12000ms`));
-        }, 12000);
-      });
-      try {
-        const result = await Promise.race([
-          ai.models.generateContent({
-            contents: params.contents,
-            ...(modelConfig ? { config: modelConfig } : {}),
-            model,
-          }),
-          timeoutPromise,
-        ]);
-        (result as any)._modelUsed = model;
-        return result;
-      } finally {
-        if (timeoutHandle !== null) clearTimeout(timeoutHandle);
-      }
+  const invokeWithTimeout = async (model: string, modelConfig?: Record<string, any>) => {
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutHandle = setTimeout(() => {
+        reject(new Error(`Gemini model ${model} timed out after 12000ms`));
+      }, 12000);
+    });
+    try {
+      const result = await Promise.race([
+        ai.models.generateContent({
+          contents: params.contents,
+          ...(modelConfig ? { config: modelConfig } : {}),
+          model,
+        }),
+        timeoutPromise,
+      ]);
+      (result as any)._modelUsed = model;
+      return result;
+    } finally {
+      if (timeoutHandle !== null) clearTimeout(timeoutHandle);
+    }
+  };
+
+  for (const model of candidateModels) {
+    const modelConfig = params.config ? { ...params.config } : undefined;
+    // thinkingBudget is legacy Gemini 2.5-only; strip it on 3.x / 4.x models so they do not reject 400
+    if (modelConfig && !model.startsWith('gemini-2.5') && 'thinkingConfig' in modelConfig) {
+      delete modelConfig.thinkingConfig;
+    }
+
+    try {
+      return await invokeWithTimeout(model, modelConfig);
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      // If Gemini 2.5 auto-routed to 3.5 and rejected thinkingConfig, retry once without thinkingConfig
+      if (modelConfig && 'thinkingConfig' in modelConfig && /thinking|invalid_argument|400/i.test(errMsg)) {
+        try {
+          const strippedConfig = { ...modelConfig };
+          delete strippedConfig.thinkingConfig;
+          return await invokeWithTimeout(model, strippedConfig);
+        } catch (retryErr) {
+          const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+          console.error(`[AI Guru Gemini Error] (${model} retry):`, retryErr);
+          modelErrors.push(`${model}: ${retryMsg}`);
+          continue;
+        }
+      }
       console.error(`[AI Guru Gemini Error] (${model}):`, err);
-      lastErr = err;
+      modelErrors.push(`${model}: ${errMsg}`);
     }
   }
-  throw lastErr;
+  throw new Error(`All Gemini models failed: ${modelErrors.join(' | ')}`);
 }
 
 // Health check
@@ -2092,8 +2118,7 @@ app.post('/api/gemini/transcribe', async (req, res) => {
       ],
     };
 
-    const response = await getAi().models.generateContent({
-      model: 'gemini-2.5-flash',
+    const response = await generateWithModelFallback({
       contents: transcribeContents,
     });
 
