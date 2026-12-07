@@ -324,13 +324,13 @@ class AudioNarrationService {
   }
 
   /**
-   * Keeps normal narrations (<= 700 chars) in ONE single /api/gemini/tts (Aoede) request
-   * with zero mid-speech transitions, only splitting very long text on sentence boundaries.
+   * Keeps full narration scripts (<= 1800 chars) in ONE single /api/gemini/tts (Aoede) request
+   * with zero mid-speech transitions, only splitting extra-long scripts on sentence boundaries.
    */
   private splitIntoSpeechChunks(text: string): string[] {
     const cleaned = this.cleanForSpeech(text);
     if (!cleaned) return [];
-    if (cleaned.length <= 700) return [cleaned];
+    if (cleaned.length <= 1800) return [cleaned];
 
     const sentences = cleaned
       .split(/(?<=[.!?।॥])\s+/)
@@ -341,7 +341,7 @@ class AudioNarrationService {
     let buffer = '';
     for (const part of sentences) {
       const candidate = buffer ? `${buffer} ${part}` : part;
-      if (candidate.length <= 650 || !buffer) {
+      if (candidate.length <= 1400 || !buffer) {
         buffer = candidate;
       } else {
         chunks.push(buffer);
@@ -354,7 +354,7 @@ class AudioNarrationService {
   }
 
   private getCacheKey(shortLang: string, chunk: string): string {
-    return `v11::${shortLang}::${chunk}`;
+    return `v12::${shortLang}::${chunk}`;
   }
 
   private async getPersistedTtsAudio(key: string): Promise<TtsAudioPayload | null> {
@@ -718,10 +718,10 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Only fetch if online; sequentially fetch each chunk via /api/gemini/tts (Aoede)
+        // Only fetch if online; sequentially synthesize via /api/gemini/tts (Aoede)
         let ttsPayload: TtsAudioPayload | null = null;
         if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-          ttsPayload = await this.fetchChunkTts(chunk, shortLang, 15000);
+          ttsPayload = await this.fetchChunkTts(chunk, shortLang, 25000);
         }
         if (this.playbackToken !== token) return;
 
@@ -729,7 +729,7 @@ class AudioNarrationService {
           options.onLoadingChange?.(false);
           // Warm next chunk in background strictly AFTER current Gemini Aoede chunk succeeded
           if (i + 1 < chunks.length) {
-            void this.fetchChunkTts(chunks[i + 1], shortLang, 15000);
+            void this.fetchChunkTts(chunks[i + 1], shortLang, 25000);
           }
           const played = await this.playWavBase64Promise(
             ttsPayload.audioBase64,
@@ -742,9 +742,8 @@ class AudioNarrationService {
           if (played) continue;
         }
 
-        // Only fall back to local browser SpeechSynthesis on initial chunk 0 when truly offline
-        // or when /api/gemini/tts failed completely — NEVER switch voices mid-playback on chunk 2+
-        if (i === 0 && (navigator.onLine === false || !ttsPayload)) {
+        // Never trigger window.speechSynthesis during online playback; allow offline fallback strictly when offline
+        if (i === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
           const fullText = chunks.join(' ');
           const spokeOffline = await this.playOfflineSpeechSynthesisOnly(
             fullText,

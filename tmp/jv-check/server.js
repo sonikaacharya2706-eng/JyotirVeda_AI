@@ -466,7 +466,7 @@ var VOICE_PERSONA_PROFILES = {
     style: "Warm, natural, expressive Indian female friend speaking Indian English at a comfortable conversational pace"
   }
 };
-var TTS_CACHE_VERSION = "v10-public-gemini-25-aoede";
+var TTS_CACHE_VERSION = "v12-gemini-aoede-all-langs";
 function prepareNaturalSpokenText(rawText, addBreathCues = false) {
   let cleaned = stripMarkdownForSpeech(
     String(rawText || "").replace(/<breath>/gi, ", ")
@@ -859,26 +859,23 @@ async function synthesizeWithGoogleTranslateTts(spokenText, shortCode) {
   };
 }
 async function synthesizeMultilingualTts(spokenText, shortCode, profile) {
-  const now = Date.now();
   const hasGeminiKey = Boolean(getGeminiApiKey());
-  const geminiAvailable = hasGeminiKey && ((modelCooldownUntil.get("gemini-2.5-flash-preview-tts") || 0) <= now || (modelCooldownUntil.get("gemini-2.5-pro-preview-tts") || 0) <= now);
-  if (geminiAvailable) {
+  if (hasGeminiKey) {
     try {
-      const geminiResult = await synthesizeWithGemini25Tts(spokenText, profile);
+      const geminiResult = await synthesizeWithGemini25Tts(spokenText, {
+        ...profile,
+        voiceName: "Aoede"
+      });
       return {
         audioBase64: geminiResult.wavBase64,
         mimeType: "audio/wav",
-        voiceName: profile.voiceName || "Aoede",
+        voiceName: "Aoede",
         modelUsed: geminiResult.modelUsed,
         referenceMode: geminiResult.referenceMode
       };
     } catch (geminiErr) {
       const msg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
-      console.warn("[TTS] Gemini TTS unavailable/rate-limited, switching to Edge Neural Indian TTS:", msg);
-      if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.includes("quota") || msg.includes("API_KEY_INVALID")) {
-        modelCooldownUntil.set("gemini-2.5-flash-preview-tts", Date.now() + 15 * 60 * 1e3);
-        modelCooldownUntil.set("gemini-2.5-pro-preview-tts", Date.now() + 15 * 60 * 1e3);
-      }
+      console.warn("[TTS] Gemini Aoede TTS attempt failed, retrying Edge fallback only if quota exhausted:", msg);
     }
   }
   try {

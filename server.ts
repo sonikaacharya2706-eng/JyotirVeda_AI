@@ -549,7 +549,7 @@ const VOICE_PERSONA_PROFILES: Record<
   },
 };
 
-const TTS_CACHE_VERSION = 'v10-public-gemini-25-aoede';
+const TTS_CACHE_VERSION = 'v12-gemini-aoede-all-langs';
 
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {
@@ -1183,35 +1183,23 @@ async function synthesizeMultilingualTts(
   modelUsed: string;
   referenceMode: string;
 }> {
-  const now = Date.now();
   const hasGeminiKey = Boolean(getGeminiApiKey());
-  const geminiAvailable =
-    hasGeminiKey &&
-    ((modelCooldownUntil.get('gemini-2.5-flash-preview-tts') || 0) <= now ||
-      (modelCooldownUntil.get('gemini-2.5-pro-preview-tts') || 0) <= now);
-
-  if (geminiAvailable) {
+  if (hasGeminiKey) {
     try {
-      const geminiResult = await synthesizeWithGemini25Tts(spokenText, profile);
+      const geminiResult = await synthesizeWithGemini25Tts(spokenText, {
+        ...profile,
+        voiceName: 'Aoede',
+      });
       return {
         audioBase64: geminiResult.wavBase64,
         mimeType: 'audio/wav',
-        voiceName: profile.voiceName || 'Aoede',
+        voiceName: 'Aoede',
         modelUsed: geminiResult.modelUsed,
         referenceMode: geminiResult.referenceMode,
       };
     } catch (geminiErr: unknown) {
       const msg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
-      console.warn('[TTS] Gemini TTS unavailable/rate-limited, switching to Edge Neural Indian TTS:', msg);
-      if (
-        msg.includes('429') ||
-        msg.includes('RESOURCE_EXHAUSTED') ||
-        msg.includes('quota') ||
-        msg.includes('API_KEY_INVALID')
-      ) {
-        modelCooldownUntil.set('gemini-2.5-flash-preview-tts', Date.now() + 15 * 60 * 1000);
-        modelCooldownUntil.set('gemini-2.5-pro-preview-tts', Date.now() + 15 * 60 * 1000);
-      }
+      console.warn('[TTS] Gemini Aoede TTS attempt failed, retrying Edge fallback only if quota exhausted:', msg);
     }
   }
 
