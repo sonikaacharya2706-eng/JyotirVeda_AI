@@ -3150,6 +3150,128 @@ export function generateLocalPanchangaAnswer(params: {
     return parts.join(' | ');
   })();
 
+  const isNaamkaranQuery = /\b(baby|names?|naming|naamkaran|namakarana|akshara|syllable|letter|starting with|girl|boy|son|daughter)\b|ಹೆಸರು|ನಾಮಕರಣ|अक्षर|नामकरण|बच्च|பேர்|பெயர்|పేరు|നാമകരണം|പേര്/.test(
+    ql
+  );
+  if (isNaamkaranQuery) {
+    const NAKSHATRA_AKSHARAS: { match: RegExp; label: string; padas: string; kumbhaNote?: string }[] = [
+      { match: /ashwini|aswini/, label: 'Ashwini', padas: 'Chu, Che, Cho, La' },
+      { match: /bharani/, label: 'Bharani', padas: 'Li, Lu, Le, Lo' },
+      { match: /krittika|kritika/, label: 'Krittika', padas: 'A, I, U, E' },
+      { match: /rohini/, label: 'Rohini', padas: 'O, Va/Ba, Vi/Bi, Vu/Bu' },
+      { match: /mrigashir|mrigasir/, label: 'Mrigashira', padas: 'Ve, Vo, Ka, Ki' },
+      { match: /ardra|arudra|thiruvathira/, label: 'Ardra', padas: 'Ku, Gha, Nga, Chha' },
+      { match: /punarvasu/, label: 'Punarvasu', padas: 'Ke, Ko, Ha, Hi' },
+      { match: /pushya|poosam/, label: 'Pushya', padas: 'Hu, He, Ho, Da' },
+      { match: /ashlesha|aslesha/, label: 'Ashlesha', padas: 'Di, Du, De, Do' },
+      { match: /magha|makha/, label: 'Magha', padas: 'Ma, Mi, Mu, Me' },
+      { match: /purva\s*phalguni|pubba/, label: 'Purva Phalguni', padas: 'Mo, Ta, Ti, Tu' },
+      { match: /uttara\s*phalguni|uthram/, label: 'Uttara Phalguni', padas: 'Te, To, Pa, Pi' },
+      { match: /hasta|hastham/, label: 'Hasta', padas: 'Pu, Sha, Na, Tha' },
+      { match: /chitra|chithira/, label: 'Chitra', padas: 'Pe, Po, Ra, Ri' },
+      { match: /swati|swathi/, label: 'Swati', padas: 'Ru, Re, Ro, Ta' },
+      { match: /vishakha|visakha/, label: 'Vishakha', padas: 'Ti, Tu, Te, To' },
+      { match: /anuradha|anusham/, label: 'Anuradha', padas: 'Na, Ni, Nu, Ne' },
+      { match: /jyeshtha|jyeshta|kettai/, label: 'Jyeshtha', padas: 'No, Ya, Yi, Yu' },
+      { match: /mula|moola/, label: 'Mula', padas: 'Ye, Yo, Bha, Bhi' },
+      { match: /purvashadha|pooradam/, label: 'Purva Ashadha', padas: 'Bhu, Dha, Pha, Dha' },
+      { match: /uttarashadha|uthiradam/, label: 'Uttara Ashadha', padas: 'Bhe, Bho, Ja, Ji' },
+      { match: /shravana|sravana|thiruvonam/, label: 'Shravana', padas: 'Ju/Khi, Je/Khu, Jo/Khe, Gha/Kho' },
+      {
+        match: /dhanisht|dhanist|avittam/,
+        label: 'Dhanishta',
+        padas: 'Ga, Gi, Gu, Ge',
+        kumbhaNote: 'In Kumbha Rashi (Padas 3 & 4), the traditional Dhanishta syllables are Gu and Ge (while Makara Rashi covers Padas 1 & 2: Ga, Gi).',
+      },
+      { match: /shatabhisha|sadayam|shatabhishak/, label: 'Shatabhisha', padas: 'Go, Sa, Si, Su' },
+      { match: /purva\s*bhadrapada|poorattathi/, label: 'Purva Bhadrapada', padas: 'Se, So, Da, Di' },
+      { match: /uttara\s*bhadrapada|uthirattathi/, label: 'Uttara Bhadrapada', padas: 'Du, Tha, Jha, Na' },
+      { match: /revati|revathi/, label: 'Revati', padas: 'De, Do, Cha, Chi' },
+    ];
+
+    const matchedNak =
+      NAKSHATRA_AKSHARAS.find((entry) => entry.match.test(ql)) ||
+      NAKSHATRA_AKSHARAS.find((entry) => entry.match.test(String(profile.janmaNakshatra || '').toLowerCase()));
+    const isKumbha = /kumbh|khumbh|aquarius|ಕುಂಭ|कुंभ|கும்பம்|కుంభ|കുംഭം/.test(
+      `${ql} ${String(profile.janmaRashi || '').toLowerCase()}`
+    );
+    const isGirl = /\bgirl|daughter|female|baby girl|ಕನ್ಯೆ|लड़की|बेटी|பெண்|అమ్మాయి|പെൺകുട്ടി/.test(ql);
+    const isBoy = /\bboy|son|male|baby boy|ಹುಡುಗ|लड़का|बेटा|ஆண்|అబ్బాయి|ആൺകുട്ടി/.test(ql) && !isGirl;
+    const letterMatch =
+      ql.match(/(?:starting with|letter|starts with|begin(?:ning)? with)\s+["']?([a-z])["']?\b/i) ||
+      ql.match(/\bwith\s+["']?([a-z])["']?\b/i);
+    const reqLetter = (letterMatch?.[1] || '').toUpperCase();
+
+    const GIRL_NAMES_BY_LETTER: Record<string, string[]> = {
+      S: [
+        'Saanvi (Goddess Lakshmi, sacred wisdom)',
+        'Sahasra (New beginning, thousand-fold grace)',
+        'Samaira (Enchanting, guided by harmony)',
+        'Sharanya (Refuge of compassion, Goddess Durga)',
+        'Shreya (Auspicious, fortunate and serene)',
+        'Suhani (Pleasant, gentle and luminous)',
+      ],
+      G: [
+        'Gunita (Virtuous, rich in noble qualities)',
+        'Gunjana (Melodious hum of devotion)',
+        'Geetika (Sacred melodious hymn)',
+        'Gaurika (Radiant, form of Devi Parvati)',
+      ],
+    };
+    const BOY_NAMES_BY_LETTER: Record<string, string[]> = {
+      S: [
+        'Samarth (Capable, powerful and steadied)',
+        'Siddharth (One who accomplishes noble purpose)',
+        'Shaurya (Courage and valor)',
+        'Shreyas (Auspicious merit and wisdom)',
+      ],
+      G: [
+        'Gurudatta (Bestowed by the Guru)',
+        'Gaurav (Honor, dignity and grace)',
+        'Girish (Lord of the mountains, Shiva)',
+        'Gautam (Remover of darkness, enlightener)',
+      ],
+    };
+
+    const sampleSet = reqLetter
+      ? (isBoy ? BOY_NAMES_BY_LETTER[reqLetter] : GIRL_NAMES_BY_LETTER[reqLetter]) ||
+        (isBoy
+          ? [`Sanskrit-rooted names starting with "${reqLetter}" harmoniously paired with your child's Janma Nakshatra.`]
+          : [`Auspicious Indian names starting with "${reqLetter}" harmoniously paired with your child's Janma Nakshatra.`])
+      : matchedNak?.label === 'Dhanishta'
+        ? isBoy
+          ? BOY_NAMES_BY_LETTER.G
+          : GIRL_NAMES_BY_LETTER.G
+        : [];
+
+    const nakName = matchedNak?.label || profile.janmaNakshatra || 'your Janma Nakshatra';
+    const rashiLabel = isKumbha ? 'Kumbha Rashi' : profile.janmaRashi || 'your Rashi';
+    const padaNote = matchedNak
+      ? isKumbha && matchedNak.kumbhaNote
+        ? matchedNak.kumbhaNote
+        : `Traditional ${matchedNak.label} Nakshatra Pada syllables: ${matchedNak.padas}.`
+      : 'Check your child’s exact Nakshatra Pada to match the traditional Avakahada Chakra Akshara.';
+
+    const suggestedListText =
+      sampleSet.length > 0
+        ? sampleSet.join('; ')
+        : `Choose positive, melodious Sanskrit names beginning with "${reqLetter || matchedNak?.padas || 'Nakshatra Aksharas'}" honoring ${rashiLabel}.`;
+
+    return {
+      verdict: `Naamkaran · ${nakName}`,
+      title: `${reqLetter ? `Letter "${reqLetter}" ` : ''}Baby Names (${rashiLabel} · ${nakName})`,
+      answer: `${padaNote} ${reqLetter ? `For names starting with "${reqLetter}" (${rashiLabel}, ${nakName}): ` : ''}${suggestedListText}.`,
+      citations: ['Avakahada Chakra (Naamkaran Shastra)', 'Brihat Parashara Hora Shastra'],
+      actionPoints: [
+        padaNote,
+        sampleSet[0] ? `Top ${reqLetter || 'Traditional'} Names: ${sampleSet.slice(0, 3).join(' · ')}` : suggestedListText,
+        `Namakarana Samskara: Favor Shukla Paksha or ${nakName} compatibility outside Rahu Kalam (${rahu}).`,
+      ],
+      voiceNarrationScript: `${timeGreeting}. ${padaNote} ${reqLetter ? `Meaningful names starting with ${reqLetter} include ${sampleSet.slice(0, 4).map((s) => s.split(' (')[0]).join(', ')}.` : ''}`,
+      suggestedQuestions: quickSuggestions.slice(0, 2),
+    };
+  }
+
   const isRahuOrTimingQuery = /\brahu\b|rahu\s*kalam|yamaganda|gulika|durmuhurta|abhijit|brahma\s*muhurta|choghadiya|hora|gowri|sunrise|sunset|ರಾಹು|ಯಮಗಂಡ|ಗುಳಿಕ|अभिजित|राहु|यमगंड|गुलिक|इராகு|రాహు|രാഹു/.test(ql);
   const isTravelQuery = /travel|journey|trip|fly|train|drive|disha|shoola|direction|north|south|east|west|ಪ್ರಯಾಣ|ದಿಕ್ಕು|यात्रा|दिशा|യാത്ര|பயணம்|ప్రయాణం/.test(ql);
   const isHaircutQuery = /haircut|hair\s*cut|shave|groom|nail|kshaur|barber|salon|ಕೂದಲು|ಕ್ಷೌರ|बाल|मुंडन|ക്ഷൗരം|முடி|క్షౌరం/.test(ql);

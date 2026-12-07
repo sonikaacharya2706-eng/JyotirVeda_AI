@@ -148,13 +148,12 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     // Prefetch intentionally disabled to preserve free-tier TTS quota
   }, [isOpen, response, language]);
 
+  const wantsExtendedCalendar = /next month|upcoming months?|ಮುಂದಿನ ತಿಂಗಳು|अगले महीने|അടുത്ത മാസം|அடுத்த மாதம்|తర్వాతి నెల|अग्रिममास/.test(
+    query.toLowerCase()
+  );
+
   const monthlyPanchangSummary = useMemo(() => {
     if (!isOpen) return [];
-    const daysToCompute = /next month|upcoming months?|ಮುಂದಿನ ತಿಂಗಳು|अगले महीने|അടുത്ത മാസം|அடுத்த மாதம்|తర్వాతి నెల|अग्रिममास/.test(
-      query.toLowerCase()
-    )
-      ? 60
-      : 30;
     return buildMonthlyPanchangSummary(
       new Date(),
       {
@@ -163,9 +162,9 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         longitude: profile.longitude || 77.5946,
         tzOffsetHours: profile.tzOffsetHours,
       },
-      daysToCompute
+      wantsExtendedCalendar ? 60 : 30
     );
-  }, [isOpen, profile.location, profile.latitude, profile.longitude, profile.tzOffsetHours, query]);
+  }, [isOpen, profile.location, profile.latitude, profile.longitude, profile.tzOffsetHours, wantsExtendedCalendar]);
 
   if (!isOpen) return null;
 
@@ -439,44 +438,98 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       const roomDb = AppRoomDatabase.getInstance();
       const learnedSummary = await roomDb.userOpinionDao.getLearnedPreferenceSummary();
 
+      const needsMonthlyCalendar =
+        hasAudio ||
+        /\b(when|date|dates|which day|this month|next month|upcoming|calendar|saturday|sunday|monday|tuesday|wednesday|thursday|friday|somavara|mangalavara|budhavara|guruvara|shukravara|shanivara|ravivara|ekadashi|purnima|amavasya|pradosh|pradosham|chaturthi|sankashti|muhurta|homa|homam|puja|pooja|vrata|haircut|kshaur|travel|griha|wedding|marriage)\b/i.test(
+          q
+        ) ||
+        /ದಿನಾಂಕ|ತಿಂಗಳು|ಮುಹೂರ್ತ|ಹೋಮ|ಪೂಜೆ|शनि|सोम|तिथि|मुहूर्त|होम|पूजा|एकादशी|पूर्णिमा|अमावस्या|నెల|ముహూర్తం|హోమం|பூஜை|முகூர்த்தம்|മാസം|മുഹൂർത്തം|तिथिः|मुഹूर्तः/.test(
+          q
+        );
+
+      const compactUserProfile = {
+        janmaRashi: profile.rashi || '',
+        janmaNakshatra: profile.nakshatra || '',
+        pada: profile.pada,
+        occupation: activeOccupation,
+        currentLivingCity: profile.location || 'Bengaluru Urban, Karnataka',
+        currentLivingState: profile.state || '',
+        regionalTradition: regionalTradition.badgeLabel,
+      };
+
+      const compactTodayPanchang = enrichedPanchang
+        ? {
+            dateStr: enrichedPanchang.dateStr,
+            vara: enrichedPanchang.vara,
+            sunrise: enrichedPanchang.sunrise,
+            sunset: enrichedPanchang.sunset,
+            tithi: {
+              name: enrichedPanchang.tithi.name,
+              paksha: enrichedPanchang.tithi.paksha,
+              endTime: enrichedPanchang.tithi.endTime,
+            },
+            nakshatra: {
+              name: enrichedPanchang.nakshatra.name,
+              pada: enrichedPanchang.nakshatra.pada,
+              endTime: enrichedPanchang.nakshatra.endTime,
+            },
+            moonSign: enrichedPanchang.moonSign,
+            yoga: { name: enrichedPanchang.yoga.name },
+            karana: { name: enrichedPanchang.karana?.name || '' },
+            abhijitMuhurta: enrichedPanchang.shubhaTimings?.abhijit || '',
+            rahuKalam: enrichedPanchang.ashubhaTimings?.rahuKalam || '',
+            yamagandam: enrichedPanchang.ashubhaTimings?.yamaganda || '',
+            gulikaKalam: enrichedPanchang.ashubhaTimings?.gulikaKalam || '',
+            dishaShoola: enrichedPanchang.dishaShoola || '',
+            agniVasa: enrichedPanchang.agniVasa || '',
+            taraBala: todayTaraBala
+              ? { name: todayTaraBala.name, nature: todayTaraBala.nature }
+              : null,
+            chandraBala: todayChandraBala
+              ? {
+                  houseNumber: todayChandraBala.houseNumber,
+                  nature: todayChandraBala.nature,
+                  isChandrashtama: todayChandraBala.isChandrashtama,
+                }
+              : null,
+          }
+        : null;
+
+      const compactMonthlyText = needsMonthlyCalendar
+        ? monthlyPanchangSummary
+            .slice(0, 30)
+            .map((item) => {
+              const cleanTithi = `${item.paksha || ''} ${item.tithi || ''}`
+                .replace(/^(Shukla|Krishna)\s+(Shukla|Krishna)\b/i, '$1')
+                .trim();
+              const events =
+                Array.isArray(item.specialEvents) && item.specialEvents.length > 0
+                  ? ` | ${item.specialEvents.join(', ')}`
+                  : '';
+              return `${item.date} (${item.vara}): ${cleanTithi}, ${item.nakshatra} | Abhijit ${item.abhijitMuhurta} | Rahu ${item.rahuKalam}${events}`;
+            })
+            .join('\n')
+        : undefined;
+
       const { timeOfDay, localTimeStr } = getClientTimeContext();
       const res = await fetch('/api/gemini/agentic-rag-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: q,
-          audioBase64: voicePayload?.audioBase64,
-          audioMimeType: voicePayload?.audioMimeType,
-          userProfile: {
-            ...profile,
-            janmaRashi: profile.rashi || '',
-            janmaNakshatra: profile.nakshatra || '',
-            pada: profile.pada,
-            occupation: activeOccupation,
-            role: activeOccupation,
-            currentLivingCity: profile.location || 'Bengaluru Urban, Karnataka',
-            currentLivingState: profile.state || '',
-            regionalTradition: regionalTradition.badgeLabel,
-            livingTradition: regionalTradition.badgeLabel,
-          },
-          panchangData: enrichedPanchang
+          ...(voicePayload?.audioBase64
             ? {
-                ...enrichedPanchang,
-                gulikaKalam: enrichedPanchang.ashubhaTimings?.gulikaKalam,
-                yamagandam: enrichedPanchang.ashubhaTimings?.yamaganda,
-                rahuKalam: enrichedPanchang.ashubhaTimings?.rahuKalam,
-                abhijitMuhurta: enrichedPanchang.shubhaTimings?.abhijit,
-                taraBala: todayTaraBala,
-                chandraBala: todayChandraBala,
+                audioBase64: voicePayload.audioBase64,
+                audioMimeType: voicePayload.audioMimeType,
               }
-            : null,
-          udupiExtras,
-          monthlyPanchangSummary,
-          userLearnedPreferences: learnedSummary,
+            : {}),
           language,
           timeOfDay,
           localTimeStr,
-          systemInstruction,
+          userProfile: compactUserProfile,
+          todayPanchang: compactTodayPanchang,
+          ...(compactMonthlyText ? { monthlyPanchangSummary: compactMonthlyText } : {}),
+          ...(learnedSummary ? { userLearnedPreferences: learnedSummary } : {}),
         }),
       });
 

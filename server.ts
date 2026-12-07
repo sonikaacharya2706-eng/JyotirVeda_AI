@@ -12,6 +12,7 @@ dotenv.config({ quiet: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.basename(__dirname) === 'dist' ? path.resolve(__dirname, '..') : __dirname;
 
 const app = express();
 app.set('trust proxy', 1);
@@ -218,7 +219,7 @@ Rules:
 Hint: Interface language is ${langName}, but always transcribe in the exact language and native script actually spoken.`;
 }
 
-// Resilient AI generator: tries gemini-2.5-flash, then gemini-2.5-flash-lite, then gemini-2.0-flash with 15s timeout
+// Resilient AI generator: tries gemini-2.5-flash, then gemini-2.5-flash-lite, then gemini-2.0-flash
 async function generateWithModelFallback(params: {
   contents: any;
   config?: any;
@@ -235,16 +236,22 @@ async function generateWithModelFallback(params: {
   let lastErr: unknown = null;
   for (const model of candidateModels) {
     try {
+      const modelConfig = params.config ? { ...params.config } : undefined;
+      if (modelConfig && !model.startsWith('gemini-2.5') && 'thinkingConfig' in modelConfig) {
+        delete modelConfig.thinkingConfig;
+      }
+
       let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
       const timeoutPromise = new Promise<never>((_resolve, reject) => {
         timeoutHandle = setTimeout(() => {
-          reject(new Error(`Gemini model ${model} timed out after 15000ms`));
-        }, 15000);
+          reject(new Error(`Gemini model ${model} timed out after 12000ms`));
+        }, 12000);
       });
       try {
         const result = await Promise.race([
           ai.models.generateContent({
-            ...params,
+            contents: params.contents,
+            ...(modelConfig ? { config: modelConfig } : {}),
             model,
           }),
           timeoutPromise,
@@ -564,7 +571,7 @@ const TTS_CACHE_VERSION = 'v12-gemini-aoede-all-langs';
 // Verify uploaded reference WAV samples exist on disk
 function hasUploadedReferenceSample(relPath: string): boolean {
   try {
-    return fs.existsSync(path.resolve(__dirname, relPath));
+    return fs.existsSync(path.resolve(PROJECT_ROOT, relPath));
   } catch {
     return false;
   }
@@ -878,7 +885,7 @@ function loadReferenceSamplePcm16Base64(relPath: string): string | null {
     return referencePcm16Cache.get(relPath) || null;
   }
   try {
-    const absPath = path.resolve(__dirname, relPath);
+    const absPath = path.resolve(PROJECT_ROOT, relPath);
     if (!fs.existsSync(absPath)) return null;
     const wav = fs.readFileSync(absPath);
     if (wav.length <= 44 || wav.subarray(0, 4).toString('ascii') !== 'RIFF') return null;
@@ -1854,6 +1861,7 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
       audioBase64,
       audioMimeType,
       userProfile,
+      todayPanchang,
       panchangData,
       udupiExtras,
       monthlyPanchangSummary,
@@ -1869,25 +1877,14 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
       return res.status(400).json({ error: 'Please ask a question by voice or text.' });
     }
 
+    const activePanchang = todayPanchang || panchangData || null;
     const ragRetrieval = retrieveVedicRAGContext(
       cleanQuery || 'ganahoma satyanarayana puja rahu kalam tithi nakshatra muhurta'
     );
     const langName = resolveLanguageName(language || userProfile?.language || 'en', cleanQuery);
     const timeInfo = getTimeAwareGreeting(timeOfDay, langName, localTimeStr);
-    const extras = udupiExtras || panchangData || {};
+    const extras = udupiExtras || activePanchang || {};
     const occupationHint = getOccupationGuidanceHint(userProfile?.occupation || userProfile?.role);
-    const gowriDaySummary = Array.isArray(extras.gowriDay)
-      ? extras.gowriDay.map((g: { label: string; time: string }) => `${g.label} (${g.time})`).join(', ')
-      : '';
-    const gowriNightSummary = Array.isArray(extras.gowriNight)
-      ? extras.gowriNight.map((g: { label: string; time: string }) => `${g.label} (${g.time})`).join(', ')
-      : '';
-    const horaSummary = Array.isArray(extras.horaSchedule)
-      ? extras.horaSchedule
-          .map((h: { period: string; hourIndex: number; planet: string; time: string }) => `${h.period} ${h.hourIndex}: ${h.planet} (${h.time})`)
-          .join('; ')
-      : '';
-
     const janmaRashi = userProfile?.janmaRashi || userProfile?.rashi || 'Not provided';
     const janmaNakshatra = userProfile?.janmaNakshatra || userProfile?.nakshatra || 'Not provided';
     const pada = userProfile?.pada;
@@ -1896,22 +1893,13 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
     const activeTradition = userProfile?.regionalTradition || userProfile?.livingTradition || 'Standard Indian Nirayana';
     const activeOcc = userProfile?.occupation || userProfile?.role || 'general';
 
-    const choghadiyaList = Array.isArray(panchangData?.choghadiya)
-      ? panchangData.choghadiya.map((c: { name: string; nature: string; startTime: string; endTime: string }) => ({
-          name: c.name,
-          nature: c.nature,
-          window: `${c.startTime}-${c.endTime}`,
-        }))
-      : [];
-
-    const taraBalaVal = extras.taraBala || panchangData?.taraBala || null;
-    const chandraBalaVal = extras.chandraBala || panchangData?.chandraBala || null;
+    const taraBalaVal = extras.taraBala || activePanchang?.taraBala || null;
+    const chandraBalaVal = extras.chandraBala || activePanchang?.chandraBala || null;
 
     const userProfileJson = {
       janmaRashi,
       janmaNakshatra,
       pada: pada ?? null,
-      rulingPlanet: userProfile?.rulingPlanet || null,
       occupation: activeOcc,
       occupationGuidanceHint: occupationHint,
       currentLivingCity: activeCity,
@@ -1921,85 +1909,63 @@ app.post('/api/gemini/agentic-rag-assistant', async (req, res) => {
       localTimePeriod: timeInfo.period,
       localTimeLabel: timeInfo.localTimeLabel || null,
       appropriateTimeGreeting: timeInfo.greeting,
-      learnedDevoteePreferences: userLearnedPreferences || 'Standard devotee profile',
+      ...(userLearnedPreferences ? { learnedDevoteePreferences: userLearnedPreferences } : {}),
     };
 
-    const todayPanchangJson = {
-      dateStr: panchangData?.dateStr || 'Today',
-      vara: panchangData?.vara || '',
-      sunrise: panchangData?.sunrise || '',
-      sunset: panchangData?.sunset || '',
-      tithi: formatTithiWithPakshaServer(panchangData?.tithi?.name, panchangData?.tithi?.paksha),
-      tithiEndTime: panchangData?.tithi?.endTime || '',
-      nakshatra: panchangData?.nakshatra?.name || '',
-      nakshatraPada: panchangData?.nakshatra?.pada ?? null,
-      nakshatraEndTime: panchangData?.nakshatra?.endTime || '',
-      moonSign: panchangData?.moonSign || '',
-      yoga: panchangData?.yoga?.name || '',
-      karana: panchangData?.karana?.name || '',
-      abhijitMuhurta: panchangData?.abhijitMuhurta || panchangData?.shubhaTimings?.abhijit || '',
-      rahuKalam: panchangData?.rahuKalam || panchangData?.ashubhaTimings?.rahuKalam || '',
-      yamagandam: panchangData?.yamagandam || panchangData?.ashubhaTimings?.yamaganda || '',
-      gulikaKalam: panchangData?.gulikaKalam || panchangData?.ashubhaTimings?.gulikaKalam || '',
-      durMuhurta: Array.isArray(extras.durMuhurtas) ? extras.durMuhurtas : panchangData?.ashubhaTimings?.durMuhurta || '',
-      taraBala: taraBalaVal,
-      chandraBala: chandraBalaVal,
-      choghadiya: choghadiyaList,
-      agniVasa: extras.agniVasa || null,
-      chandraVasa: extras.chandraVasa || null,
-      dishaShoola: extras.dishaShoola || null,
-      rahukalaVasa: extras.rahukalaVasa || null,
-      chandrashtamaRashi: extras.chandrashtamaRashi || null,
-      hasSarvarthaSiddhi: Boolean(extras.hasSarvarthaSiddhi),
-      dravidaSolarDay: extras.dravidaSolarDay ?? null,
-      gowriDay: gowriDaySummary || null,
-      gowriNight: gowriNightSummary || null,
-      horaSchedule: horaSummary || null,
-    };
+    const todayPanchangJson = activePanchang
+      ? {
+          dateStr: activePanchang.dateStr || 'Today',
+          vara: activePanchang.vara || '',
+          sunrise: activePanchang.sunrise || '',
+          sunset: activePanchang.sunset || '',
+          tithi: formatTithiWithPakshaServer(activePanchang.tithi?.name, activePanchang.tithi?.paksha),
+          tithiEndTime: activePanchang.tithi?.endTime || '',
+          nakshatra: activePanchang.nakshatra?.name || '',
+          nakshatraPada: activePanchang.nakshatra?.pada ?? null,
+          moonSign: activePanchang.moonSign || '',
+          yoga: activePanchang.yoga?.name || '',
+          karana: activePanchang.karana?.name || '',
+          abhijitMuhurta: activePanchang.abhijitMuhurta || activePanchang.shubhaTimings?.abhijit || '',
+          rahuKalam: activePanchang.rahuKalam || activePanchang.ashubhaTimings?.rahuKalam || '',
+          yamagandam: activePanchang.yamagandam || activePanchang.ashubhaTimings?.yamaganda || '',
+          gulikaKalam: activePanchang.gulikaKalam || activePanchang.ashubhaTimings?.gulikaKalam || '',
+          taraBala: taraBalaVal,
+          chandraBala: chandraBalaVal,
+          agniVasa: extras.agniVasa || null,
+          dishaShoola: extras.dishaShoola || null,
+        }
+      : null;
 
-    const monthlyPanchangSummaryJson = Array.isArray(monthlyPanchangSummary)
-      ? monthlyPanchangSummary.slice(0, 62).map((item: Record<string, unknown>) => ({
-          date: item.date,
-          vara: item.vara,
-          tithi: formatTithiWithPakshaServer(item.tithi, item.paksha),
-          tithiEndTime: item.tithiEndTime,
-          nakshatra: item.nakshatra,
-          nakshatraEndTime: item.nakshatraEndTime,
-          moonSign: item.moonSign || null,
-          yoga: item.yoga,
-          karana: item.karana,
-          sunrise: item.sunrise,
-          abhijitMuhurta: item.abhijitMuhurta,
-          rahuKalam: item.rahuKalam,
-          gulikaKalam: item.gulikaKalam || null,
-          agniVasa: item.agniVasa || null,
-          sarvarthaSiddhi: Boolean(item.sarvarthaSiddhi),
-          amritaSiddhi: Boolean(item.amritaSiddhi),
-          specialEvents: Array.isArray(item.specialEvents) ? item.specialEvents : [],
-        }))
-      : [];
+    const monthlySectionText =
+      typeof monthlyPanchangSummary === 'string' && monthlyPanchangSummary.trim()
+        ? monthlyPanchangSummary.trim()
+        : Array.isArray(monthlyPanchangSummary) && monthlyPanchangSummary.length > 0
+          ? monthlyPanchangSummary
+              .slice(0, 30)
+              .map((item: Record<string, unknown>) => {
+                const cleanTithi = formatTithiWithPakshaServer(item.tithi, item.paksha);
+                const events = Array.isArray(item.specialEvents) && item.specialEvents.length > 0 ? ` | ${item.specialEvents.join(', ')}` : '';
+                return `${item.date} (${item.vara}): ${cleanTithi}, ${item.nakshatra} | Abhijit ${item.abhijitMuhurta} | Rahu ${item.rahuKalam}${events}`;
+              })
+              .join('\n')
+          : '';
 
     const prompt = `USER QUERY:
-${cleanQuery ? `"${cleanQuery}"` : '[Spoken voice audio attached — transcribe the exact question verbatim into "userTranscript" in the spoken language, then answer the Panchanga/Muhurta question directly in 100% that target language.]'}
+${cleanQuery ? `"${cleanQuery}"` : '[Spoken voice audio attached — transcribe the exact question verbatim into "userTranscript" in the spoken language, then answer the question directly in 100% that target language.]'}
 
 === userProfile JSON ===
-${JSON.stringify(userProfileJson, null, 2)}
+${JSON.stringify(userProfileJson)}
 
 === todayPanchang JSON ===
-${JSON.stringify(todayPanchangJson, null, 2)}
+${JSON.stringify(todayPanchangJson)}${monthlySectionText ? `\n\n=== monthlyPanchangSummary (dd/mm/yyyy) ===\n${monthlySectionText}` : ''}
 
-=== monthlyPanchangSummary JSON (dd/mm/yyyy) ===
-${JSON.stringify(monthlyPanchangSummaryJson)}
-
-=== AUTHENTIC RETRIEVED VEDIC SHASTRA PASSAGES (RAG) ===
+=== RETRIEVED VEDIC SHASTRA PASSAGES (RAG) ===
 ${ragRetrieval.passages.join('\n\n')}
 
 TASK GUIDELINES:
 - First verify scope: if unrelated to Vedic Panchanga, Muhurta, Jyotisha, Naamkaran (Rashi/Nakshatra baby names & Aksharas), Vratas, Homas/Pujas, Tara Bala, Chandra Bala, Choghadiya, astrology compatibility, or occupation-tailored daily timing, politely decline in 1 sentence and invite a Vedic Panchanga, Muhurta, or Jyotisha question.
 - For Naamkaran / Baby Name queries (e.g., for a given Rashi, Nakshatra, and/or starting letter): explain the traditional Nakshatra Pada Aksharas accurately (e.g., Dhanishta Padas 3 & 4 in Kumbha Rashi correspond to "Gu" and "Ge", while Padas 1 & 2 in Makara Rashi correspond to "Ga" and "Gi") AND give meaningful Sanskrit/Indian baby names starting with the exact requested letter (such as "S") as well as optional traditional Pada syllable options, with clear meanings.
-- Ground every Panchanga date, Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, and Chandra Bala exclusively in userProfile, todayPanchang, and monthlyPanchangSummary above.
-- If the user asks about specific weekdays (e.g., Saturday/Shani Puja), specific Vratas/Tithis (Pradosham, Ekadashi, Chaturthi, Purnima, Amavasya), travel/Disha Shoola, haircut/Kshaurakarma, medical timing (remind never to delay urgent/emergency care), or contracts/studies, evaluate all matching entries across monthlyPanchangSummary and give exact dd/mm/yyyy dates and auspicious time windows while explicitly excluding Rahu Kalam.
-- Personalize Panchanga guidance for ${janmaRashi} Rashi, ${janmaNakshatra} Nakshatra, occupation "${activeOcc}", and "${activeCity}". Never mention any Kuladevata.
+- Ground every Panchanga date, Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, and Chandra Bala exclusively in userProfile, todayPanchang, and monthlyPanchangSummary (if supplied).
 - Produce strictly 2 to 3 concrete actionPoints, warm spoken voiceNarrationScript (55-115 words, zero markdown), and target language ${langName} across all fields.`;
 
     const cleanAudioMime =
@@ -2027,6 +1993,8 @@ TASK GUIDELINES:
       config: {
         systemInstruction: buildAiGuruStrictSystemInstruction(langName),
         responseMimeType: 'application/json',
+        thinkingConfig: { thinkingBudget: 0 },
+        maxOutputTokens: 800,
         temperature: 0.2,
       },
     });
@@ -2796,7 +2764,11 @@ app.post('/api/auth/google/logout', (req, res) => {
 
 // Vite Middleware or Static Production Serving
 async function startServer() {
-  const isProd = process.env.NODE_ENV === 'production';
+  const distIndexPath = path.resolve(PROJECT_ROOT, 'dist', 'index.html');
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    path.basename(__dirname) === 'dist' ||
+    (Boolean(process.env.RENDER) && fs.existsSync(distIndexPath));
 
   // Parse command line arguments for port and host
   let port = 3000;
@@ -2886,9 +2858,9 @@ async function startServer() {
         .catch(next);
     });
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
+    app.use(express.static(path.resolve(PROJECT_ROOT, 'dist')));
     app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+      res.sendFile(path.resolve(PROJECT_ROOT, 'dist', 'index.html'));
     });
   }
 
