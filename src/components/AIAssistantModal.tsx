@@ -7,12 +7,10 @@ import {
   VolumeX,
   ThumbsUp,
   ThumbsDown,
-  BookOpen,
   Compass,
   CheckCircle2,
   Loader2,
   ShieldCheck,
-  ExternalLink,
   Mic,
   Square,
 } from 'lucide-react';
@@ -25,16 +23,14 @@ import {
 } from '../utils/audioNarration';
 import { AppRoomDatabase } from '../db/room/AppDatabase';
 import { parseJsonResponse } from '../utils/safeApiJson';
-import { buildJyotirVedaSystemInstruction } from '../utils/aiVoicePersona';
 import {
   generateDailyPanchanga,
   buildMonthlyPanchangSummary,
   generateLocalPanchangaAnswer,
   getRegionalTradition,
-  formatDateDDMMYYYY,
+  sortSuggestionsChronologically,
 } from '../utils/panchangaEngine';
 import { calculateTaraBala, calculateChandraBala } from '../utils/personalizedRecommendations';
-import { getLocalizedOccupationTitle } from '../utils/translations';
 import { getClientTimeContext, getLocalizedTimeOfDayGreeting } from '../utils/timeOfDayGreeting';
 
 interface AIAssistantModalProps {
@@ -51,14 +47,20 @@ interface AssistantResponse {
   verdict?: string;
   title: string;
   answer: string;
-  citations: string[];
+  suggestions?: string[];
   actionPoints: string[];
   voiceNarrationScript?: string;
   suggestedQuestions?: string[];
-  webLinks?: { title: string; uri: string }[];
   source?: 'gemini-live' | 'local-fallback';
-  modelUsed?: string;
-  debugReason?: string;
+}
+
+interface ChatTurn {
+  id: string;
+  question: string;
+  isVoice?: boolean;
+  isPending?: boolean;
+  response?: AssistantResponse;
+  feedbackGiven?: 'liked' | 'disliked' | null;
 }
 
 export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
@@ -70,16 +72,13 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [response, setResponse] = useState<AssistantResponse | null>(null);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [feedbackGiven, setFeedbackGiven] = useState<'liked' | 'disliked' | null>(null);
-  const [useSearchGrounding, setUseSearchGrounding] = useState(false);
+  const [conversation, setConversation] = useState<ChatTurn[]>([]);
+  const [activePlayingTurnId, setActivePlayingTurnId] = useState<string | null>(null);
 
   // Hybrid MediaRecorder + Gemini Multimodal Audio Voice Input + VAD Silence Detection
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [isTranscribingVoice, setIsTranscribingVoice] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [spokenTranscript, setSpokenTranscript] = useState<string | null>(null);
   const [voiceWaveform, setVoiceWaveform] = useState<number[]>([0.25, 0.45, 0.3, 0.55, 0.35, 0.4, 0.25]);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -93,6 +92,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   const recognitionRef = useRef<any>(null);
   const liveVoiceTextRef = useRef<string>('');
   const audioLockRef = useRef<boolean>(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const stopDictationResources = () => {
     if (vadRafRef.current !== null) {
@@ -136,7 +136,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       stopDictationResources();
       audioLockRef.current = false;
       stopUnifiedNarration();
-      setIsPlayingAudio(false);
+      setActivePlayingTurnId(null);
     }
     return () => {
       stopDictationResources();
@@ -144,9 +144,9 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || !response) return;
-    // Prefetch intentionally disabled to preserve free-tier TTS quota
-  }, [isOpen, response, language]);
+    if (!isOpen) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [isOpen, conversation, isLoading]);
 
   const wantsExtendedCalendar = /next month|upcoming months?|ಮುಂದಿನ ತಿಂಗಳು|अगले महीने|അടുത്ത മാസം|அடுத்த மாதம்|తర్వాతి నెల|अग्रिममास/.test(
     query.toLowerCase()
@@ -233,21 +233,18 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
   const quickPrompts = getQuickPrompts();
 
-  const activeLanguageName =
-    LANGUAGE_OPTIONS.find((l) => l.code === language)?.name || 'English';
-
-  const speakResponse = (resp: AssistantResponse) => {
+  const speakResponse = (turnId: string, resp: AssistantResponse) => {
     const rawSpeech = resp.voiceNarrationScript || `${resp.title}. ${resp.answer}`;
     audioLockRef.current = true;
-    setIsPlayingAudio(true);
+    setActivePlayingTurnId(turnId);
     playUnifiedNarration(rawSpeech, language, {
       onEnd: () => {
         audioLockRef.current = false;
-        setIsPlayingAudio(false);
+        setActivePlayingTurnId(null);
       },
       onError: () => {
         audioLockRef.current = false;
-        setIsPlayingAudio(false);
+        setActivePlayingTurnId(null);
       },
     });
   };
@@ -261,18 +258,27 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     const hasAudio = Boolean(voicePayload?.audioBase64);
     if (!q && !hasAudio) return;
 
-    audioNarration.unlock();
+    const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    // Immediately clear input box and append user bubble into scrollable conversation history
+    setQuery('');
     setVoiceError(null);
-    setSpokenTranscript(null);
+    setConversation((prev) => [
+      ...prev,
+      {
+        id: turnId,
+        question: q || '🎤 Voice Panchanga Question',
+        isVoice: hasAudio,
+        isPending: true,
+      },
+    ]);
+
+    audioNarration.unlock();
     setIsLoading(true);
-    setResponse(null);
-    setFeedbackGiven(null);
     audioNarration.stop();
-    setIsPlayingAudio(false);
+    setActivePlayingTurnId(null);
 
     const activeOccupation = profile.occupation || profile.role || 'other';
     const regionalTradition = getRegionalTradition(profile.location, profile.state, profile.district);
-    const systemInstruction = buildJyotirVedaSystemInstruction(activeLanguageName);
     const enrichedPanchang: PanchangaDay | null = (() => {
       if (todayPanchang) {
         if (todayPanchang.gowriDay && todayPanchang.horaSchedule && todayPanchang.agniVasa) {
@@ -319,30 +325,11 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       ? calculateChandraBala(profile.rashi, enrichedPanchang.moonSign)
       : null;
 
-    const udupiExtras = enrichedPanchang
-      ? {
-          durMuhurtas: enrichedPanchang.durMuhurtas,
-          gowriDay: enrichedPanchang.gowriDay,
-          gowriNight: enrichedPanchang.gowriNight,
-          horaSchedule: enrichedPanchang.horaSchedule,
-          agniVasa: enrichedPanchang.agniVasa,
-          chandraVasa: enrichedPanchang.chandraVasa,
-          dishaShoola: enrichedPanchang.dishaShoola,
-          rahukalaVasa: enrichedPanchang.rahukalaVasa,
-          chandrashtamaRashi: enrichedPanchang.chandrashtamaRashi,
-          chandrashtamaPadas: enrichedPanchang.chandrashtamaPadas,
-          hasSarvarthaSiddhi: enrichedPanchang.hasSarvarthaSiddhi,
-          dravidaSolarDay: enrichedPanchang.dravidaSolarDay,
-          taraBala: todayTaraBala,
-          chandraBala: todayChandraBala,
-        }
-      : undefined;
-
-    const buildOfflineLocalResponse = (debugReason?: string): AssistantResponse => {
+    const buildOfflineLocalResponse = (): AssistantResponse => {
       const timeCtx = getClientTimeContext();
       const offlineGreeting = getLocalizedTimeOfDayGreeting(language);
       const localResult = generateLocalPanchangaAnswer({
-        query: q,
+        query: q || "Today's Panchanga and Muhurta guidance",
         todayPanchang: enrichedPanchang,
         monthlySummary: monthlyPanchangSummary,
         profile: {
@@ -359,79 +346,46 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         timeOfDay: timeCtx.timeOfDay,
         quickSuggestions: quickPrompts.map((item) => item.text),
       });
+      const sortedSuggestions = sortSuggestionsChronologically(
+        localResult.suggestions || localResult.actionPoints || []
+      );
       return {
         ...localResult,
         badge: localResult.verdict,
+        suggestions: sortedSuggestions,
+        actionPoints: sortedSuggestions,
         source: 'local-fallback',
-        debugReason,
       };
+    };
+
+    const resolveTurn = (resolvedResp: AssistantResponse, transcriptOverride?: string) => {
+      setConversation((prev) =>
+        prev.map((turn) =>
+          turn.id === turnId
+            ? {
+                ...turn,
+                question: transcriptOverride || turn.question,
+                isPending: false,
+                response: resolvedResp,
+              }
+            : turn
+        )
+      );
     };
 
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
     if (!isOnline) {
-      if (hasAudio) {
+      if (hasAudio && !q) {
+        setConversation((prev) => prev.filter((turn) => turn.id !== turnId));
         setVoiceError('You are offline. Voice audio needs an internet connection; type your question to use the local offline calculator.');
         setIsLoading(false);
         return;
       }
-      const localResp = buildOfflineLocalResponse('Device is offline (navigator.onLine === false)');
-      setResponse(localResp);
-      if (autoSpeak) speakResponse(localResp);
+      const localResp = buildOfflineLocalResponse();
+      resolveTurn(localResp);
+      if (autoSpeak) speakResponse(turnId, localResp);
       setIsLoading(false);
       return;
-    }
-
-    if (useSearchGrounding && !hasAudio) {
-      try {
-        const { timeOfDay, localTimeStr } = getClientTimeContext();
-        const res = await fetch('/api/gemini/grounded-search-panchang', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            query: q,
-            dateStr: enrichedPanchang?.dateStr || 'Today',
-            location: profile.location || 'India',
-            language,
-            timeOfDay,
-            localTimeStr,
-            panchangData: enrichedPanchang,
-            udupiExtras,
-            monthlyPanchangSummary,
-            systemInstruction,
-          }),
-        });
-        const data = await parseJsonResponse<{
-          text?: string;
-          voiceNarrationScript?: string;
-          source?: 'gemini-live' | 'local-fallback';
-          webLinks?: { title: string; uri: string }[];
-        }>(res);
-        if (res.ok && data && data.text && data.source === 'gemini-live') {
-            const speechScript = audioNarration.formatForSpeech(
-              data.voiceNarrationScript || data.text
-            ).slice(0, 900);
-            const groundedResp: AssistantResponse = {
-              badge: 'VERIFIED ONLINE',
-              verdict: 'Verified Online',
-              title: 'Google Search Grounded Result',
-              answer: audioNarration.formatForSpeech(data.text),
-              citations: ['Google Search Live Web', 'Nirayana Astronomical Ephemeris'],
-              actionPoints: [
-                'Verified live with Google Search and JyotirVeda Panchanga data',
-                'Cross-check regional sunrise and sunset timings before starting your puja',
-              ],
-              webLinks: Array.isArray(data.webLinks) ? data.webLinks : [],
-              voiceNarrationScript: speechScript,
-              source: 'gemini-live',
-            };
-            setResponse(groundedResp);
-            if (autoSpeak) speakResponse(groundedResp);
-            setIsLoading(false);
-            return;
-          }
-      } catch (_err) {
-        // Fall through cleanly to /api/gemini/agentic-rag-assistant
-      }
     }
 
     try {
@@ -534,39 +488,47 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
       });
 
       const data = await parseJsonResponse<AssistantResponse & { error?: string }>(res);
-      if (!res.ok || !data || data.error) {
-        const errMsg = data?.error || `AI Guru could not complete your request (Status ${res.status}). Please try again.`;
-        throw new Error(errMsg);
+      if (!res.ok || !data || (!data.answer && !data.title)) {
+        throw new Error('Fallback to local Panchanga solver');
       }
 
-      if (hasAudio && data.userTranscript && data.userTranscript.trim()) {
-        const transcriptClean = data.userTranscript.trim();
-        setSpokenTranscript(transcriptClean);
-        setQuery(transcriptClean);
-      }
+      const transcriptOverride =
+        hasAudio && data.userTranscript && data.userTranscript.trim()
+          ? data.userTranscript.trim()
+          : undefined;
 
       const resolvedBadge = (data.badge || data.verdict || 'VEDIC PANCHANGA').trim();
+      const rawSuggestions = Array.isArray(data.suggestions)
+        ? data.suggestions
+        : Array.isArray(data.actionPoints)
+          ? data.actionPoints
+          : [];
+      const sortedSuggestions = sortSuggestionsChronologically(
+        rawSuggestions.map((item) => audioNarration.formatForSpeech(item)).filter(Boolean)
+      );
+
       const speechSafeResp: AssistantResponse = {
         ...data,
         badge: resolvedBadge,
         verdict: resolvedBadge,
+        suggestions: sortedSuggestions,
+        actionPoints: sortedSuggestions,
         source: data.source || 'gemini-live',
         answer: audioNarration.formatForSpeech(data.answer || ''),
         voiceNarrationScript: audioNarration.formatForSpeech(
           data.voiceNarrationScript || data.answer || ''
         ),
       };
-      setResponse(speechSafeResp);
-      if (autoSpeak) speakResponse(speechSafeResp);
-    } catch (err) {
-      const debugReason = err instanceof Error ? err.message : 'Unable to reach Gemini API right now.';
-      if (q || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-        const fallbackResp = buildOfflineLocalResponse(debugReason);
-        setResponse(fallbackResp);
-        if (autoSpeak) speakResponse(fallbackResp);
-      } else {
-        setVoiceError(debugReason);
-      }
+      resolveTurn(speechSafeResp, transcriptOverride);
+      if (autoSpeak) speakResponse(turnId, speechSafeResp);
+    } catch (_err) {
+      // Silently use local Panchanga solver on any network/server failure — never display 502 error text
+      const fallbackResp = buildOfflineLocalResponse();
+      resolveTurn(
+        fallbackResp,
+        hasAudio && !q ? 'Voice Panchanga Question' : undefined
+      );
+      if (autoSpeak) speakResponse(turnId, fallbackResp);
     } finally {
       setIsLoading(false);
       setIsTranscribingVoice(false);
@@ -590,10 +552,9 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     }
 
     setVoiceError(null);
-    setSpokenTranscript(null);
     liveVoiceTextRef.current = '';
     audioNarration.stop();
-    setIsPlayingAudio(false);
+    setActivePlayingTurnId(null);
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setVoiceError('Voice input requires an internet connection. Please type or tap a quick question below for instant offline Vedic answers.');
@@ -836,19 +797,20 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     }
   };
 
-  const handleToggleAudio = () => {
-    if (audioLockRef.current || isPlayingAudio) {
+  const handleToggleAudio = (turnId: string, resp: AssistantResponse) => {
+    if (activePlayingTurnId === turnId && (audioLockRef.current || activePlayingTurnId !== null)) {
       audioLockRef.current = false;
       stopUnifiedNarration();
-      setIsPlayingAudio(false);
-    } else if (response) {
-      speakResponse(response);
+      setActivePlayingTurnId(null);
+    } else {
+      speakResponse(turnId, resp);
     }
   };
 
-  const handleSendFeedback = async (type: 'liked' | 'disliked') => {
-    if (!response) return;
-    setFeedbackGiven(type);
+  const handleSendFeedback = async (turnId: string, resp: AssistantResponse, turnQuery: string, type: 'liked' | 'disliked') => {
+    setConversation((prev) =>
+      prev.map((turn) => (turn.id === turnId ? { ...turn, feedbackGiven: type } : turn))
+    );
 
     try {
       const roomDb = AppRoomDatabase.getInstance();
@@ -856,7 +818,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
         id: `op_${Date.now()}`,
         category: 'ai_assistant',
         sentiment: type === 'liked' ? 'positive' : 'negative',
-        featureContext: `${response.title}: ${query.slice(0, 40)}`,
+        featureContext: `${resp.title}: ${turnQuery.slice(0, 40)}`,
         comment: type === 'liked' ? 'Devotee found advice clear and helpful' : 'Devotee desired different timing or approach',
         rating: type === 'liked' ? 5 : 2,
         learnedContextTag: type === 'liked' ? 'prefers_concise_vedic_guidance' : 'desires_alternate_muhurta',
@@ -920,10 +882,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           {quickPrompts.map((p, idx) => (
             <button
               key={idx}
-              onClick={() => {
-                setQuery(p.text);
-                handleAsk(p.text);
-              }}
+              onClick={() => handleAsk(p.text)}
               disabled={isLoading || isTranscribingVoice || isRecordingVoice}
               className="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-white hover:bg-amber-100 text-amber-950 border border-amber-200/80 shadow-2xs hover:border-amber-300 transition-all flex items-center gap-1.5 disabled:opacity-50 shrink-0 cursor-pointer"
             >
@@ -932,43 +891,9 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           ))}
         </div>
 
-        {/* Response Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-          {spokenTranscript && (
-            <div className="flex justify-end animate-in fade-in">
-              <div className="max-w-[85%] rounded-2xl rounded-br-md bg-amber-600 text-white px-4 py-2.5 text-xs sm:text-sm shadow-xs">
-                <div className="text-[10px] uppercase tracking-wider text-amber-100 font-bold mb-0.5 flex items-center gap-1">
-                  <Mic className="w-3 h-3" />
-                  <span>Spoken Question</span>
-                </div>
-                <p className="font-medium leading-relaxed">{spokenTranscript}</p>
-              </div>
-            </div>
-          )}
-
-          {(isLoading || isTranscribingVoice) && (
-            <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
-              <Loader2 className="w-8 h-8 text-amber-600 animate-spin" />
-              <div className="text-xs font-bold text-slate-700">
-                {isTranscribingVoice ? 'Listening to your voice & consulting Shastras...' : t('consultingShastras')}
-              </div>
-              <p className="text-[11px] text-stone-500 max-w-xs">
-                {language === 'kn'
-                  ? 'ತಿಥಿ, ನಕ್ಷತ್ರ, ತಾರಾಬಲ ಹಾಗೂ ಧರ್ಮಶಾಸ್ತ್ರಗಳ ಸೂತ್ರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.'
-                  : language === 'hi'
-                  ? 'तिथि, नक्षत्र, ताराबल एवं धर्मशास्त्र के सूत्रों का विश्लेषण किया जा रहा है।'
-                  : language === 'ta'
-                  ? 'திதி, நட்சத்திரம், தாராபலம் மற்றும் சாஸ்திர விதிகள் ஆராயப்படுகின்றன.'
-                  : language === 'te'
-                  ? 'తిథి, నక్షత్రం, తారాబలం మరియు ధర్మశాస్త్ర సూత్రాలను విశ్లేషిస్తున్నారు.'
-                  : language === 'ml'
-                  ? 'തിഥി, നക്ഷത്രം, താരാബലം, ധർമ്മശാസ്ത്ര സൂത്രങ്ങൾ എന്നിവ പരിശോധിക്കുന്നു.'
-                  : 'Analyzing Tithi, Nakshatra, Tara Bala, and canonical shastras for your profile.'}
-              </p>
-            </div>
-          )}
-
-          {!isLoading && !isTranscribingVoice && !response && (
+        {/* Scrollable Chat History Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {conversation.length === 0 && !isTranscribingVoice && (
             <div className="py-10 text-center space-y-3 max-w-sm mx-auto">
               <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto">
                 <Compass className="w-6 h-6 animate-pulse" />
@@ -992,212 +917,181 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
             </div>
           )}
 
-          {!isLoading && !isTranscribingVoice && response && (
-            <div className="space-y-4 animate-in fade-in">
-              {/* Verdict Header */}
-              <div className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span
-                      className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                        (response.badge || response.verdict || '').toLowerCase().includes('auspicious') ||
-                        (response.badge || response.verdict || '').toLowerCase().includes('favorable') ||
-                        (response.badge || response.verdict || '').toLowerCase().includes('muhurta') ||
-                        (response.badge || response.verdict || '').includes('ಶುಭ')
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : (response.badge || response.verdict || '').toLowerCase().includes('out of scope')
-                          ? 'bg-stone-200 text-stone-700 border border-stone-300'
-                          : 'bg-amber-100 text-amber-800 border border-amber-300'
-                      }`}
-                    >
-                      {response.badge || response.verdict || 'VEDIC PANCHANGA'}
-                    </span>
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${
-                        response.source === 'gemini-live'
-                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                          : 'bg-stone-100 text-stone-600 border-stone-300'
-                      }`}
-                      title={
-                        response.source === 'gemini-live'
-                          ? `Powered live by ${response.modelUsed || 'gemini-2.5-flash'}`
-                          : response.debugReason || 'Computed by local Panchanga engine'
-                      }
-                    >
-                      {response.source === 'gemini-live' ? 'Gemini AI Guru' : 'Offline Panchanga Engine'}
-                    </span>
-                  </div>
-                  <h3 className="font-bold text-slate-900 text-sm sm:text-base mt-1">
-                    {response.title}
-                  </h3>
-                  {response.source === 'local-fallback' && response.debugReason && (
-                    <p className="text-[10px] text-amber-700/90 mt-0.5">
-                      Fallback reason: {response.debugReason}
-                    </p>
-                  )}
-                </div>
-
-                {/* Audio Button */}
-                <button
-                  onClick={handleToggleAudio}
-                  onPointerEnter={() => {
-                    const text = response.voiceNarrationScript || response.answer;
-                    const speechCode = LANGUAGE_OPTIONS.find((l) => l.code === language)?.speechCode || 'en-IN';
-                    audioNarration.prefetch(text, speechCode);
-                  }}
-                  className={`p-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                    isPlayingAudio
-                      ? 'bg-amber-600 text-white border-amber-600 shadow-md'
-                      : 'bg-white hover:bg-amber-50 text-amber-900 border-amber-300'
-                  }`}
-                  title={isPlayingAudio ? 'Stop Speech' : 'Listen with Multilingual Audio'}
-                >
-                  {isPlayingAudio ? (
-                    <VolumeX className="w-4 h-4 animate-pulse text-white" />
-                  ) : (
-                    <Volume2 className="w-4 h-4 text-amber-700" />
-                  )}
-                  <span className="text-xs font-bold">
-                    {isPlayingAudio ? 'Stop' : t('listenAudio')}
-                  </span>
-                </button>
-              </div>
-
-              {/* Direct Concise Answer */}
-              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">
-                {response.answer}
-              </div>
-
-              {/* Actionable Points */}
-              {response.actionPoints && response.actionPoints.length > 0 && (
-                <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
-                  <div className="text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-2">
-                    {t('actionPoints')}
-                  </div>
-                  <ul className="space-y-1.5 text-xs text-slate-700">
-                    {response.actionPoints.map((pt, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        <span>{pt}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Shastric RAG Citations */}
-              {response.citations && response.citations.length > 0 && (
-                <div className="px-3 py-2 rounded-xl bg-amber-100/50 border border-amber-200/80 flex items-center gap-2 text-[11px] text-amber-950 font-medium">
-                  <BookOpen className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                  <span className="text-amber-800 font-bold">{t('ragCitations')}</span>
-                  <span className="truncate">{response.citations.join(' · ')}</span>
-                </div>
-              )}
-
-              {/* Verified Web Grounding Sources */}
-              {useSearchGrounding && response.source === 'gemini-live' && response.webLinks && response.webLinks.length > 0 && (
-                <div className="space-y-2 p-3 rounded-2xl bg-blue-50/70 border border-blue-200">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-blue-900 flex items-center justify-between">
-                    <span>🌐 Verified Google Search Sources ({response.webLinks.length})</span>
-                    <span className="text-[9px] bg-blue-200 text-blue-900 px-1.5 py-0.5 rounded font-semibold">Live Search</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {response.webLinks.map((wl, idx) => (
-                      <a
-                        key={idx}
-                        href={wl.uri}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-2 rounded-xl bg-white border border-blue-200 hover:border-blue-400 text-[11px] text-blue-900 font-semibold flex items-center justify-between gap-1.5 shadow-2xs hover:bg-blue-50 transition-colors group"
-                      >
-                        <span className="truncate">{wl.title || wl.uri}</span>
-                        <ExternalLink className="w-3 h-3 text-blue-600 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Train AI from User Opinion Buttons */}
-              <div className="flex items-center justify-between pt-2 border-t border-stone-200 text-xs">
-                <span className="text-stone-500 text-[11px]">
-                  {feedbackGiven ? (
-                    <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {t('aiFeedbackLearned')}
-                    </span>
-                  ) : (
-                    t('trainAiOpinion')
-                  )}
-                </span>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => handleSendFeedback('liked')}
-                    disabled={Boolean(feedbackGiven)}
-                    className={`p-1.5 px-2.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
-                      feedbackGiven === 'liked'
-                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold'
-                        : 'bg-white hover:bg-stone-100 text-stone-600 border-stone-200'
-                    }`}
-                    title="Helpful advice"
-                  >
-                    <ThumbsUp className="w-3.5 h-3.5 text-emerald-600" />
-                    <span className="text-[11px]">
-                      {language === 'kn' ? 'ಉಪಯುಕ್ತ' : language === 'hi' ? 'उपयोगी' : language === 'ta' ? 'பயனுள்ளது' : language === 'te' ? 'ఉపయోగకరం' : language === 'ml' ? 'ഉപയോഗപ്രദം' : language === 'sa' ? 'उपयुक्तम्' : 'Helpful'}
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => handleSendFeedback('disliked')}
-                    disabled={Boolean(feedbackGiven)}
-                    className={`p-1.5 px-2.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
-                      feedbackGiven === 'disliked'
-                        ? 'bg-rose-100 text-rose-800 border-rose-300 font-bold'
-                        : 'bg-white hover:bg-stone-100 text-stone-600 border-stone-200'
-                    }`}
-                    title="Unhelpful"
-                  >
-                    <ThumbsDown className="w-3.5 h-3.5 text-rose-600" />
-                    <span className="text-[11px]">
-                      {language === 'kn' ? 'ಅನುಪಯುಕ್ತ' : language === 'hi' ? 'अनुपयोगी' : language === 'ta' ? 'பயனற்றது' : language === 'te' ? 'అనుపయోగకరం' : language === 'ml' ? 'ഉപയോഗശൂന്യം' : language === 'sa' ? 'अनुपयुक्तम्' : 'Unhelpful'}
-                    </span>
-                  </button>
-                </div>
+          {isTranscribingVoice && conversation.every((turn) => !turn.isPending) && (
+            <div className="py-8 flex flex-col items-center justify-center text-center space-y-2.5">
+              <Loader2 className="w-7 h-7 text-amber-600 animate-spin" />
+              <div className="text-xs font-bold text-slate-700">
+                Listening to your voice & consulting Shastras...
               </div>
             </div>
           )}
+
+          {conversation.map((turn) => {
+            const turnSuggestions = turn.response?.suggestions || turn.response?.actionPoints || [];
+            const isTurnPlaying = activePlayingTurnId === turn.id;
+            return (
+              <div key={turn.id} className="space-y-3 animate-in fade-in">
+                {/* Right-Aligned User Chat Bubble */}
+                <div className="flex justify-end">
+                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-amber-600 text-white px-4 py-2.5 text-xs sm:text-sm shadow-xs">
+                    {turn.isVoice && (
+                      <div className="text-[10px] uppercase tracking-wider text-amber-100 font-bold mb-0.5 flex items-center gap-1">
+                        <Mic className="w-3 h-3" />
+                        <span>Voice Question</span>
+                      </div>
+                    )}
+                    <p className="font-medium leading-relaxed">{turn.question}</p>
+                  </div>
+                </div>
+
+                {/* Loading Indicator for Pending Turn */}
+                {turn.isPending && (
+                  <div className="py-6 flex flex-col items-center justify-center text-center space-y-2.5">
+                    <Loader2 className="w-7 h-7 text-amber-600 animate-spin" />
+                    <div className="text-xs font-bold text-slate-700">
+                      {t('consultingShastras')}
+                    </div>
+                    <p className="text-[11px] text-stone-500 max-w-xs">
+                      {language === 'kn'
+                        ? 'ತಿಥಿ, ನಕ್ಷತ್ರ, ತಾರಾಬಲ ಹಾಗೂ ಧರ್ಮಶಾಸ್ತ್ರಗಳ ಸೂತ್ರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.'
+                        : language === 'hi'
+                        ? 'तिथि, नक्षत्र, ताराबल एवं धर्मशास्त्र के सूत्रों का विश्लेषण किया जा रहा है।'
+                        : language === 'ta'
+                        ? 'திதி, நட்சத்திரம், தாராபலம் மற்றும் சாஸ்திர விதிகள் ஆராயப்படுகின்றன.'
+                        : language === 'te'
+                        ? 'తిథి, నಕ್ಷత్రం, తారాబలం మరియు ధర్మశాస్త్ర సూత్రాలను విశ్లేషిస్తున్నారు.'
+                        : language === 'ml'
+                        ? 'തിഥി, നക്ഷത്രം, താരാബലം, ധർമ്മശാസ്ത്ര സൂത്രങ്ങൾ എന്നിവ പരിശോധിക്കുന്നു.'
+                        : 'Analyzing Tithi, Nakshatra, Tara Bala, and canonical shastras for your profile.'}
+                    </p>
+                  </div>
+                )}
+
+                {/* AI Guru Answer Card */}
+                {!turn.isPending && turn.response && (
+                  <div className="space-y-3 animate-in fade-in">
+                    {/* Header Card (Category pill + Localized Title + Audio Button) */}
+                    <div className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                              (turn.response.badge || turn.response.verdict || '').toLowerCase().includes('auspicious') ||
+                              (turn.response.badge || turn.response.verdict || '').toLowerCase().includes('favorable') ||
+                              (turn.response.badge || turn.response.verdict || '').toLowerCase().includes('muhurta') ||
+                              (turn.response.badge || turn.response.verdict || '').includes('ಶುಭ')
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : (turn.response.badge || turn.response.verdict || '').toLowerCase().includes('out of scope')
+                                ? 'bg-stone-200 text-stone-700 border border-stone-300'
+                                : 'bg-amber-100 text-amber-800 border border-amber-300'
+                            }`}
+                          >
+                            {turn.response.badge || turn.response.verdict || 'VEDIC PANCHANGA'}
+                          </span>
+                        </div>
+                        <h3 className="font-bold text-slate-900 text-sm sm:text-base mt-1">
+                          {turn.response.title}
+                        </h3>
+                      </div>
+
+                      <button
+                        onClick={() => handleToggleAudio(turn.id, turn.response!)}
+                        className={`p-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                          isTurnPlaying
+                            ? 'bg-amber-600 text-white border-amber-600 shadow-md'
+                            : 'bg-white hover:bg-amber-50 text-amber-900 border-amber-300'
+                        }`}
+                        title={isTurnPlaying ? 'Stop Speech' : 'Listen with Multilingual Audio'}
+                      >
+                        {isTurnPlaying ? (
+                          <VolumeX className="w-4 h-4 animate-pulse text-white" />
+                        ) : (
+                          <Volume2 className="w-4 h-4 text-amber-700" />
+                        )}
+                        <span className="text-xs font-bold">
+                          {isTurnPlaying ? 'Stop' : t('listenAudio')}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Direct Concise Answer */}
+                    <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">
+                      {turn.response.answer}
+                    </div>
+
+                    {/* SUGGESTIONS (chronologically sorted dd/mm/yyyy dates) */}
+                    {turnSuggestions.length > 0 && (
+                      <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
+                        <div className="text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-2">
+                          {t('actionPoints')}
+                        </div>
+                        <ul className="space-y-1.5 text-xs text-slate-700">
+                          {turnSuggestions.map((pt, i) => (
+                            <li key={i} className="flex items-start gap-2">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                              <span>{pt}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Train AI from User Opinion Buttons */}
+                    <div className="flex items-center justify-between pt-2 border-t border-stone-200 text-xs">
+                      <span className="text-stone-500 text-[11px]">
+                        {turn.feedbackGiven ? (
+                          <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {t('aiFeedbackLearned')}
+                          </span>
+                        ) : (
+                          t('trainAiOpinion')
+                        )}
+                      </span>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleSendFeedback(turn.id, turn.response!, turn.question, 'liked')}
+                          disabled={Boolean(turn.feedbackGiven)}
+                          className={`p-1.5 px-2.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
+                            turn.feedbackGiven === 'liked'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold'
+                              : 'bg-white hover:bg-stone-100 text-stone-600 border-stone-200'
+                          }`}
+                          title="Helpful advice"
+                        >
+                          <ThumbsUp className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="text-[11px]">
+                            {language === 'kn' ? 'ಉಪಯುಕ್ತ' : language === 'hi' ? 'उपयोगी' : language === 'ta' ? 'பயனுள்ளது' : language === 'te' ? 'ఉపయోగకరం' : language === 'ml' ? 'ഉപയോഗപ്രദം' : language === 'sa' ? 'उपयुक्तम्' : 'Helpful'}
+                          </span>
+                        </button>
+                        <button
+                          onClick={() => handleSendFeedback(turn.id, turn.response!, turn.question, 'disliked')}
+                          disabled={Boolean(turn.feedbackGiven)}
+                          className={`p-1.5 px-2.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
+                            turn.feedbackGiven === 'disliked'
+                              ? 'bg-rose-100 text-rose-800 border-rose-300 font-bold'
+                              : 'bg-white hover:bg-stone-100 text-stone-600 border-stone-200'
+                          }`}
+                          title="Unhelpful"
+                        >
+                          <ThumbsDown className="w-3.5 h-3.5 text-rose-600" />
+                          <span className="text-[11px]">
+                            {language === 'kn' ? 'ಅನುಪಯುಕ್ತ' : language === 'hi' ? 'अनुपयोगी' : language === 'ta' ? 'பயனற்றது' : language === 'te' ? 'అనుపయోగకరం' : language === 'ml' ? 'ഉപയോഗശൂന്യം' : language === 'sa' ? 'अनुपयुक्तम्' : 'Unhelpful'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <div ref={messagesEndRef} />
         </div>
 
-        {/* Unified Gemini-Style Input Bar (Mic Voice Input + Text Input) */}
+        {/* Clean Input Bar (Mic Voice Input + Text Input) */}
         <div className="p-3 sm:p-4 bg-stone-50 border-t border-stone-200 space-y-2">
-          {/* Grounding Mode Switch */}
-          <div className="flex items-center justify-between text-xs gap-2">
-            <button
-              type="button"
-              onClick={() => setUseSearchGrounding(!useSearchGrounding)}
-              className={`px-2.5 py-1 rounded-xl font-bold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer ${
-                useSearchGrounding
-                  ? 'bg-blue-600 text-white shadow-2xs border border-blue-700'
-                  : 'bg-white text-stone-600 border border-stone-300 hover:bg-stone-100'
-              }`}
-            >
-              <span>🌐 Google Search Grounding</span>
-              <span
-                className={`text-[9px] px-1 py-0.2 rounded font-mono ${
-                  useSearchGrounding ? 'bg-blue-800 text-white' : 'bg-stone-200 text-stone-700'
-                }`}
-              >
-                {useSearchGrounding ? 'ON' : 'OFF'}
-              </span>
-            </button>
-            <span className="text-[10px] text-stone-400">
-              {isRecordingVoice
-                ? 'Listening... tap mic again to send'
-                : useSearchGrounding
-                ? 'Live verified web search'
-                : 'Mic or text · Canonical Shastras RAG'}
-            </span>
-          </div>
 
           {isRecordingVoice && (
             <div className="px-3.5 py-2 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 animate-in fade-in">

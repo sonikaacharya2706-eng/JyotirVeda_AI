@@ -2790,6 +2790,40 @@ function detectTithiVrataFilter(qLower: string): TithiVrataFilterSpec | null {
   return null;
 }
 
+export function parseDDMMYYYYKey(text: string): number | null {
+  const match = String(text || '').match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  if (!day || !month || !year) return null;
+  return year * 10000 + month * 100 + day;
+}
+
+/**
+ * Sorts suggestion items containing dd/mm/yyyy dates strictly in ascending chronological order
+ * while preserving the positions of non-date tip lines.
+ */
+export function sortSuggestionsChronologically(items: string[]): string[] {
+  if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? items : [];
+  const indexed = items.map((text, idx) => ({
+    text: String(text || '').trim(),
+    idx,
+    dateKey: parseDDMMYYYYKey(String(text || '')),
+  }));
+  const dateItems = indexed
+    .filter((item) => item.dateKey !== null)
+    .sort((a, b) => (a.dateKey as number) - (b.dateKey as number));
+  let dateCursor = 0;
+  return indexed.map((item) => {
+    if (item.dateKey !== null) {
+      const next = dateItems[dateCursor++];
+      return next ? next.text : item.text;
+    }
+    return item.text;
+  });
+}
+
 /**
  * Deterministic 30-day Panchanga Shuddhi & Personal Compatibility scanner covering
  * weekday/deity filters (Saturday/Shani, Monday/Shiva, etc.), Tithi/Vrata filters,
@@ -3068,12 +3102,17 @@ export function findAuspiciousDatesInMonth(
   });
 
   scored.sort((a, b) => b.score - a.score);
+  const topChronological = scored.slice(0, limit).sort((a, b) => {
+    const keyA = parseDDMMYYYYKey(a.entry.date) ?? Number.MAX_SAFE_INTEGER;
+    const keyB = parseDDMMYYYYKey(b.entry.date) ?? Number.MAX_SAFE_INTEGER;
+    return keyA - keyB;
+  });
   return {
     ritualLabel,
     isHoma,
     weekdayFilter,
     tithiFilter,
-    matches: scored.slice(0, limit),
+    matches: topChronological,
   };
 }
 
@@ -3083,6 +3122,7 @@ export interface LocalPanchangaAssistantOutput {
   answer: string;
   citations: string[];
   actionPoints: string[];
+  suggestions?: string[];
   voiceNarrationScript: string;
   suggestedQuestions: string[];
 }
@@ -3093,6 +3133,33 @@ export interface LocalPanchangaAssistantOutput {
  * daily Choghadiya/Hora/timings, and 30-day Panchanga Shuddhi for any user question.
  */
 export function generateLocalPanchangaAnswer(params: {
+  query: string;
+  todayPanchang: PanchangaDay | null;
+  monthlySummary: MonthlyPanchangSummaryEntry[];
+  profile: {
+    janmaRashi?: string;
+    janmaNakshatra?: string;
+    pada?: number;
+    occupation?: OccupationType | '';
+    currentLivingCity?: string;
+    currentLivingState?: string;
+    regionalTradition?: string;
+  };
+  language: SupportedLanguage;
+  timeGreeting: string;
+  timeOfDay: string;
+  quickSuggestions: string[];
+}): LocalPanchangaAssistantOutput {
+  const raw = computeLocalPanchangaAnswer(params);
+  const sorted = sortSuggestionsChronologically(raw.actionPoints || []);
+  return {
+    ...raw,
+    actionPoints: sorted,
+    suggestions: sorted,
+  };
+}
+
+function computeLocalPanchangaAnswer(params: {
   query: string;
   todayPanchang: PanchangaDay | null;
   monthlySummary: MonthlyPanchangSummaryEntry[];

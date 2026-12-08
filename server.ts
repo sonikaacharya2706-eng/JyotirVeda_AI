@@ -7,12 +7,29 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import WebSocket from 'ws';
 import * as Astronomy from 'astronomy-engine';
+import {
+  generateDailyPanchanga,
+  buildMonthlyPanchangSummary,
+  generateLocalPanchangaAnswer,
+  sortSuggestionsChronologically,
+} from './src/utils/panchangaEngine';
+import type { SupportedLanguage } from './src/utils/translations';
+
+process.on('uncaughtException', (err) => {
+  console.error('[Process uncaughtException]:', err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Process unhandledRejection]:', reason);
+});
 
 dotenv.config({ quiet: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PROJECT_ROOT = path.basename(__dirname) === 'dist' ? path.resolve(__dirname, '..') : __dirname;
+const IS_COMPILED_SERVER =
+  path.basename(__dirname) === 'dist' || path.basename(__dirname) === 'dist-server';
+const PROJECT_ROOT = IS_COMPILED_SERVER ? path.resolve(__dirname, '..') : __dirname;
 
 const app = express();
 app.set('trust proxy', 1);
@@ -233,11 +250,10 @@ async function generateWithModelFallback(params: {
 
   const ai = new GoogleGenAI({ apiKey });
   const candidateModels = [
+    'gemini-2.5-flash',
     'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
-    'gemini-4-hydrogen',
-    'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
   ];
   const modelErrors: string[] = [];
 
@@ -1877,8 +1893,8 @@ Respond ONLY with a single valid JSON object (no markdown fences) containing the
 {
   "badge": "Short uppercase category label (e.g., NAAMKARAN & JYOTISHA, SHANI PUJA MUHURTA, PERSONAL TARA BALA, MONTHLY PANCHANGA, OUT OF SCOPE)",
   "title": "Concise localized heading in target language under 10 words, no markdown",
-  "answer": "Specific, directly helpful, Shastra-grounded answer in target language tailored to the exact question (with baby names + meanings if asked, or exact dd/mm/yyyy dates & windows if Panchanga/Muhurta), no markdown",
-  "actionPoints": ["2 to 3 concrete bullet takeaways (e.g., Nakshatra/Pada syllables or exact timings, Tara/Chandra Bala note, practical/occupation tip), no markdown"],
+  "answer": "Specific, directly helpful, Shastra-grounded answer in target language tailored to the exact question (with baby names + meanings if asked, or exact dd/mm/yyyy dates & windows in ascending chronological order if Panchanga/Muhurta), no markdown",
+  "suggestions": ["2 to 4 concrete bullet suggestions; whenever dates (dd/mm/yyyy) are included, sort them strictly in ascending chronological order (earliest dd/mm/yyyy date first, e.g., 12/12/2026 before 16/12/2026 before 02/01/2027), no markdown"],
   "userTranscript": "Cleaned verbatim transcript of what the user asked in their spoken/original language (or cleaned query if typed)",
   "voiceNarrationScript": "Natural, warm conversational summary in target language ready for speech synthesis, 55-115 words, zero markdown"
 }`;
@@ -1996,8 +2012,8 @@ ${ragRetrieval.passages.join('\n\n')}
 TASK GUIDELINES:
 - First verify scope: if unrelated to Vedic Panchanga, Muhurta, Jyotisha, Naamkaran (Rashi/Nakshatra baby names & Aksharas), Vratas, Homas/Pujas, Tara Bala, Chandra Bala, Choghadiya, astrology compatibility, or occupation-tailored daily timing, politely decline in 1 sentence and invite a Vedic Panchanga, Muhurta, or Jyotisha question.
 - For Naamkaran / Baby Name queries (e.g., for a given Rashi, Nakshatra, and/or starting letter): explain the traditional Nakshatra Pada Aksharas accurately (e.g., Dhanishta Padas 3 & 4 in Kumbha Rashi correspond to "Gu" and "Ge", while Padas 1 & 2 in Makara Rashi correspond to "Ga" and "Gi") AND give meaningful Sanskrit/Indian baby names starting with the exact requested letter (such as "S") as well as optional traditional Pada syllable options, with clear meanings.
-- Ground every Panchanga date, Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, and Chandra Bala exclusively in userProfile, todayPanchang, and monthlyPanchangSummary (if supplied).
-- Produce strictly 2 to 3 concrete actionPoints, warm spoken voiceNarrationScript (55-115 words, zero markdown), and target language ${langName} across all fields.`;
+- Ground every Panchanga date, Tithi, Nakshatra, Vara, Rahu Kalam, Abhijit Muhurta, Tara Bala, and Chandra Bala exclusively in userProfile, todayPanchang, and monthlyPanchangSummary (if supplied), sorting all dd/mm/yyyy dates strictly in ascending chronological order (earliest date first).
+- Produce strictly 2 to 4 concrete suggestions sorted chronologically when dd/mm/yyyy dates appear, warm spoken voiceNarrationScript (55-115 words, zero markdown), and target language ${langName} across all fields.`;
 
     const cleanAudioMime =
       typeof audioMimeType === 'string' && audioMimeType.includes('/')
@@ -2062,14 +2078,19 @@ TASK GUIDELINES:
     } else if (parsed.answer) {
       parsed.voiceNarrationScript = parsed.answer;
     }
-    if (Array.isArray(parsed.actionPoints)) {
-      parsed.actionPoints = parsed.actionPoints
+    const rawSuggestions = Array.isArray(parsed.suggestions)
+      ? parsed.suggestions
+      : Array.isArray(parsed.actionPoints)
+        ? parsed.actionPoints
+        : [];
+    const cleanedSuggestions = sortSuggestionsChronologically(
+      rawSuggestions
         .map((pt: unknown) => stripMarkdownForSpeech(String(pt || '')))
         .filter((pt: string) => pt.length > 0)
-        .slice(0, 3);
-    } else {
-      parsed.actionPoints = [];
-    }
+        .slice(0, 5)
+    );
+    parsed.suggestions = cleanedSuggestions;
+    parsed.actionPoints = cleanedSuggestions;
     if (!parsed.citations || parsed.citations.length === 0) {
       parsed.citations = ragRetrieval.sources;
     }
@@ -2080,16 +2101,69 @@ TASK GUIDELINES:
     console.error('[AI Guru Gemini Error]:', err);
     const exactMessage = err instanceof Error ? err.message : 'Unable to consult AI Guru right now.';
     const reqBody = req.body || {};
-    console.error('[AI Guru] Request failed:', {
+    console.error('[AI Guru] Request falling back to local solver (HTTP 200):', {
       exactMessage,
       hasAudio: Boolean(reqBody.audioBase64),
       audioMimeType: reqBody.audioMimeType,
-      audioBase64Length: typeof reqBody.audioBase64 === 'string' ? reqBody.audioBase64.length : 0,
       hasGeminiKey: Boolean(getGeminiApiKey()),
-      err,
     });
-    res.status(502).json({
-      error: `AI Guru service error: ${exactMessage}`,
+
+    const fallbackLangRaw = String(reqBody.language || reqBody.userProfile?.language || 'en')
+      .toLowerCase()
+      .slice(0, 2);
+    const validLangs: SupportedLanguage[] = ['en', 'kn', 'hi', 'te', 'ta', 'ml', 'sa'];
+    const fallbackLang: SupportedLanguage = validLangs.includes(fallbackLangRaw as SupportedLanguage)
+      ? (fallbackLangRaw as SupportedLanguage)
+      : 'en';
+    const fallbackCity =
+      String(reqBody.userProfile?.currentLivingCity || reqBody.userProfile?.location || 'Bengaluru Urban, Karnataka');
+    const lat = Number(reqBody.userProfile?.latitude) || 12.9716;
+    const lng = Number(reqBody.userProfile?.longitude) || 77.5946;
+    const tzOffset = typeof reqBody.userProfile?.tzOffsetHours === 'number' ? reqBody.userProfile.tzOffsetHours : 5.5;
+    const todayCal = generateDailyPanchanga(new Date(), fallbackCity, lat, lng, tzOffset);
+    const monthlyCal = buildMonthlyPanchangSummary(
+      new Date(),
+      { location: fallbackCity, latitude: lat, longitude: lng, tzOffsetHours: tzOffset },
+      30
+    );
+    const fallbackTime = getTimeAwareGreeting(reqBody.timeOfDay, resolveLanguageName(fallbackLang), reqBody.localTimeStr);
+    const fallbackQuery = typeof reqBody.query === 'string' && reqBody.query.trim()
+      ? reqBody.query.trim()
+      : 'Today auspicious Muhurta and Tara Bala guidance';
+
+    const localOutput = generateLocalPanchangaAnswer({
+      query: fallbackQuery,
+      todayPanchang: todayCal,
+      monthlySummary: monthlyCal,
+      profile: {
+        janmaRashi: reqBody.userProfile?.janmaRashi || reqBody.userProfile?.rashi || '',
+        janmaNakshatra: reqBody.userProfile?.janmaNakshatra || reqBody.userProfile?.nakshatra || '',
+        pada: reqBody.userProfile?.pada,
+        occupation: reqBody.userProfile?.occupation || '',
+        currentLivingCity: fallbackCity,
+        currentLivingState: reqBody.userProfile?.currentLivingState || '',
+        regionalTradition: reqBody.userProfile?.regionalTradition || '',
+      },
+      language: fallbackLang,
+      timeGreeting: fallbackTime.greeting,
+      timeOfDay: fallbackTime.period,
+      quickSuggestions: [],
+    });
+
+    const sortedSuggestions = sortSuggestionsChronologically(
+      localOutput.suggestions || localOutput.actionPoints || []
+    );
+
+    res.status(200).json({
+      badge: localOutput.verdict,
+      verdict: localOutput.verdict,
+      title: localOutput.title,
+      answer: localOutput.answer,
+      suggestions: sortedSuggestions,
+      actionPoints: sortedSuggestions,
+      voiceNarrationScript: localOutput.voiceNarrationScript,
+      suggestedQuestions: localOutput.suggestedQuestions,
+      userTranscript: fallbackQuery,
       source: 'local-fallback',
       debugReason: exactMessage,
     });
@@ -2797,7 +2871,7 @@ async function startServer() {
   const distIndexPath = path.resolve(PROJECT_ROOT, 'dist', 'index.html');
   const isProd =
     process.env.NODE_ENV === 'production' ||
-    path.basename(__dirname) === 'dist' ||
+    IS_COMPILED_SERVER ||
     (Boolean(process.env.RENDER) && fs.existsSync(distIndexPath));
 
   // Parse command line arguments for port and host
