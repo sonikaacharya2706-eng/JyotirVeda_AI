@@ -2098,7 +2098,7 @@ TASK GUIDELINES:
     parsed.modelUsed = (response as any)?._modelUsed || 'gemini-2.5-flash';
     res.json(parsed);
   } catch (err: unknown) {
-    console.error('[AI Guru Gemini Error]:', err);
+    console.error('[AI Guru Gemini Fallback]:', err);
     const exactMessage = err instanceof Error ? err.message : 'Unable to consult AI Guru right now.';
     const reqBody = req.body || {};
     console.error('[AI Guru] Request falling back to local solver (HTTP 200):', {

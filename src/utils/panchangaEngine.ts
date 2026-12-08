@@ -2657,13 +2657,13 @@ function detectWeekdayPujaFilter(qLower: string): WeekdayPujaFilterSpec | null {
   if (/\b(?:saturday|sat|shanivara|shaniwara|shani|shaneeswara|shanaischara)\b|ಶನಿವಾರ|ಶನಿ|शनिवार|शनि|சனி|శనివారం|శని|ശനി/.test(qLower)) {
     return {
       weekday: 'Saturday',
-      ritualLabel: 'Shani Bhagavan Pooja (Shanivara)',
+      ritualLabel: 'Shani Puja Muhurta',
       templeTimings: 'Morning 06:30 AM – 08:30 AM or Evening Pradosha / Sandhya Kaala 06:00 PM – 08:00 PM',
       ritualTip: 'Light a sesame oil (Til Taila) lamp and offer black sesame / blue flowers at Navagraha or Shani shrine.',
       rahuNote: 'Strictly avoid Saturday Rahu Kalam (09:00 AM – 10:30 AM).',
     };
   }
-  if (/\b(?:monday|mon|somavara|soma|shiva|mahadev|bholenath)\b|ಸೋಮವಾರ|ಶಿವ|सोमवार|शिव|திங்கள்|சிவன்|సోమవారం|శివ|തിങ്കൾ|ശിവൻ/.test(qLower) && !/shivaratri|pradosh/.test(qLower)) {
+  if (/\b(?:monday|mon|somavara|soma|shiva|mahadev|bholenath)\b|ಸೋಮವಾರ|ಶಿವ|सोमवार|शिव|திங்கள்|சிவன்|సోమవారం|శివ|തിങ്കൾ|ശിവൻ/.test(qLower) && !/shivaratri|pradosh|sath?yanarayana|satya\s*narayana|sathya\s*narayana/.test(qLower)) {
     return {
       weekday: 'Monday',
       ritualLabel: 'Lord Shiva Temple Pooja (Somavara)',
@@ -2681,7 +2681,7 @@ function detectWeekdayPujaFilter(qLower: string): WeekdayPujaFilterSpec | null {
       rahuNote: 'Avoid Tuesday Rahu Kalam (03:00 PM – 04:30 PM).',
     };
   }
-  if (/\b(?:wednesday|wed|budhavara|budha|ganesha|ganapathi|ganapati|vishnu|krishna|venkateshwara|vitthala)\b|ಬುಧವಾರ|ಗಣಪತಿ|ವಿಷ್ಣು|बुधवार|गणेश|विष्णु|புதன்|விநாயகர்|బుధవారం|వినాయక|బుధ|ബുധൻ/.test(qLower) && !/ganahoma|chaturthi|sankashti/.test(qLower)) {
+  if (/\b(?:wednesday|wed|budhavara|budha|ganesha|ganapathi|ganapati|vishnu|krishna|venkateshwara|vitthala)\b|ಬುಧವಾರ|ಗಣಪತಿ|ವಿಷ್ಣು|बुधवार|गणेश|विष्णु|புதன்|விநாயகர்|బుధవారం|వినాయక|బుధ|ബുധൻ/.test(qLower) && !/ganahoma|gana\s*homa|gonnahoma|ganapati|ganapathi|ganesh|chaturthi|sankashti|sath?yanarayana/.test(qLower)) {
     return {
       weekday: 'Wednesday',
       ritualLabel: 'Ganesha / Vishnu Temple Pooja (Budhavara)',
@@ -2690,7 +2690,7 @@ function detectWeekdayPujaFilter(qLower: string): WeekdayPujaFilterSpec | null {
       rahuNote: 'Avoid Wednesday Rahu Kalam (12:00 PM – 01:30 PM).',
     };
   }
-  if (/\b(?:thursday|thu|guruvara|brihaspati|sai\s*baba|dattatreya|raghavendra|dakshinamurthy)\b|ಗುರುವಾರ|ಗುರು|ಸಾಯಿ|ರಾಘವೇಂದ್ರ|गुरुवार|बृहस्पति|साईं|வியாழன்|గురువారం|సాయి|വ്യാഴം/.test(qLower)) {
+  if (/\b(?:thursday|thu|guruvara|brihaspati|sai\s*baba|dattatreya|raghavendra|dakshinamurthy)\b|ಗುರುವಾರ|ಗುರು|ಸಾಯಿ|ರಾಘವೇಂದ್ರ|गुरुवार|बृहस्पति|साईं|வியாழன்|గురువారం|సాయి|വ്യാഴം/.test(qLower) && !/sath?yanarayana/.test(qLower)) {
     return {
       weekday: 'Thursday',
       ritualLabel: 'Guru / Sai / Dattatreya / Raghavendra Pooja (Guruvara)',
@@ -2699,7 +2699,7 @@ function detectWeekdayPujaFilter(qLower: string): WeekdayPujaFilterSpec | null {
       rahuNote: 'Avoid Thursday Rahu Kalam (01:30 PM – 03:00 PM).',
     };
   }
-  if (/\b(?:friday|fri|shukravara|shukra|lakshmi|devi|lalita|amman|chamundeshwari|mookambika)\b|ಶುಕ್ರವಾರ|ಲಕ್ಷ್ಮೀ|ದೇವಿ|शुक्रवार|लक्ष्मी|देवी|வெள்ளி|அம்மன்|லக்ஷ்மி|శుక్రవారం|లక్ష్మి|దేవి|വെള്ളി/.test(qLower)) {
+  if (/\b(?:friday|fri|shukravara|shukra|lakshmi|devi|lalita|amman|chamundeshwari|mookambika)\b|ಶುಕ್ರವಾರ|ಲಕ್ಷ್ಮೀ|ದೇವಿ|शुक्रवार|लक्ष्मी|देवी|வெள்ளி|அம்மன்|லக்ஷ்மி|శుక్రవారం|లక్ష్మి|దేవి|വെള്ളി/.test(qLower) && !/sath?yanarayana/.test(qLower)) {
     return {
       weekday: 'Friday',
       ritualLabel: 'Devi / Maha Lakshmi Temple Pooja (Shukravara)',
@@ -2755,10 +2755,10 @@ function detectTithiVrataFilter(qLower: string): TithiVrataFilterSpec | null {
         : 'Morning (06:30 AM – 09:00 AM) or Abhijit Muhurta (avoiding Rahu Kalam)',
     };
   }
-  if (/purnima|pournami|satyanarayana|full\s*moon|ಹುಣ್ಣಿಮೆ|ಪೌರ್ಣಮಿ|ಸತ್ಯನಾರಾಯಣ|पूर्णिमा|सत्यनारायण|பௌர்ணமி|పౌర్ణమి|పూర్ణిమ|പൗർണ്ണമി/.test(qLower)) {
+  if (/purnima|pournami|full\s*moon|ಹುಣ್ಣಿಮೆ|ಪೌರ್ಣಮಿ|पूर्णिमा|பௌர்ணமி|పౌర్ణమి|పూర్ణిమ|പൗർണ്ണമി/.test(qLower) && !/sath?yanarayana|satya\s*narayana|sathya\s*narayana/.test(qLower)) {
     return {
       id: 'purnima',
-      label: 'Purnima / Satyanarayana Pooja',
+      label: 'Purnima / Satyanarayana Puja Muhurta',
       matchTithi: (t) => t.includes('purnima'),
       pujaTiming: 'Morning Shubha Window / Abhijit or Evening Godhuli Sandhya (05:45 PM – 08:00 PM)',
     };
@@ -2846,13 +2846,23 @@ export function findAuspiciousDatesInMonth(
   const weekdayFilter = detectWeekdayPujaFilter(q);
   const tithiFilter = detectTithiVrataFilter(q);
 
-  const isGanahoma = /ganahoma|ganapati|ganapathi|ganesh|sankashti|vinayaka|ಗಣಹೋಮ|ಗಣಪತಿ|गणहोम|गणपति|ഗണഹോമ|கணஹோம|గణహోమ/.test(q);
-  const isSatyanarayana = /satyanarayana|purnima|full\s*moon|ಸತ್ಯನಾರಾಯಣ|ಪೌರ್ಣಮಿ|सत्यनारायण|पूर्णिमा|സത്യനാരായണ|പൗർണ്ണമി|சத்யநாராயண|பௌர்ணமி|సత్యనారాయణ|పౌర్ణమి/.test(q);
+  // Specific rituals, deities, and observances checked FIRST before any generic location words ("at my home")
+  const isSatyanarayana = /sath?yanarayana|satya\s*narayana|sathya\s*narayana|ಸತ್ಯನಾರಾಯಣ|सत्यनारायण|സത്യനാരായണ|சத்யநாராயண|సత్యనారాయణ/.test(q);
+  const isGanahoma = /ganahoma|gana\s*homa|gonnahoma|ganapati|ganapathi|ganesh|sankashti|vinayaka|ಗಣಹೋಮ|ಗಣಪತಿ|गणहोम|गणपति|ഗണഹോമ|கணஹோம|గణహోమ/.test(q);
+  const isPurnimaQuery = /purnima|pournami|full\s*moon|ಹುಣ್ಣಿಮೆ|ಪೌರ್ಣಮಿ|पूर्णिमा|പൗർണ്ണമി|பௌர்ணமி|పౌర్ణమి|పూర్ణిమ/.test(q);
   const isRudra = /rudra|mrityunjaya|pradosh|shiva|ರುದ್ರ|ಮೃತ್ಯುಂಜಯ|ಪ್ರದೋಷ|रुद्र|महामृत्युंजय|प्रदोष|രുദ്ര|പ്രദോഷം|ருத்ர|பிரதோஷம்|రుద్ర|ప్రదోషం/.test(q);
   const isEkadashi = /ekadashi|ekadasi|fast|vrata|vrath|ಉಪವಾಸ|ಏಕಾದಶಿ|ವ್ರತ|एकादशी|व्रत|उपवास|ഏകാദശി|വ്രതം|ஏகாதசி|விரதம்|ఏకాదశి|వ్రతం/.test(q);
   const isAmavasya = /amavasya|new\s*moon|pitru|tarpana|ಅಮಾವಾಸ್ಯೆ|अमावस्या|അമാവാസി|அமாவாசை|అమావాస్య/.test(q);
   const isChaturthi = /chaturthi|sankashti|ಚತುರ್ಥಿ|ಸಂಕಷ್ಟಿ|चतुर्थी|संकष्टी|ചതുർത്ഥി|சதுர்த்தி|చతుర్థి/.test(q);
-  const isGriha = /griha|house|vastu|home|ಗೃಹ|मकान|गृह|ഗൃഹ|புதுமனை|గృహ/.test(q);
+  const isHoma =
+    isGanahoma ||
+    isRudra ||
+    /homa|homam|havan|yajna|ayushya|navagraha|chandi|durga|sudarshana|dhanvantari|ಹೋಮ|होम|हवन|ഹോമം|ஹோமம்|హోమం/.test(q);
+  // Only match explicit housewarming/new-home entry phrases — never match "at my home" or "in our home"
+  const isGriha =
+    !isSatyanarayana &&
+    !isGanahoma &&
+    (/\b(?:griha\s*pravesh(?:a|am)?|house\s*warming|housewarming|new\s*house|new\s*home|entering\s+(?:a\s+|our\s+|my\s+)?new\s*(?:house|home)|vastu\s*(?:puja|pooja|shanti|homa))\b|ಗೃಹಪ್ರವೇಶ|ಗೃಹ\s*ಪ್ರವೇಶ|गृहप्रवेश|गृह\s*प्रवेश|ഗൃഹപ്രവേശം|പുതുമന|புதுமனை|கிரகப்பிரவேசம்|గృహప్రవేశం/.test(q));
   const isTravel = /travel|journey|trip|fly|train|drive|tour|disha|yatra|ಪ್ರಯಾಣ|यात्रा|യാത്ര|பயணம்|ప్రయాణం/.test(q);
   const isHaircut = /haircut|hair\s*cut|shave|groom|nail|kshaur|barber|salon|ಕೂದಲು|ಕ್ಷೌರ|बाल|मुंडन|ക്ഷൗരം|முடி|క్షౌరం/.test(q);
   const isFinanceOrContract = /contract|sign|agreement|invest|gold|silver|share|stock|shop|business|launch|trade|property|land|buy|purchase|ಒಪ್ಪಂದ|ಹೂಡಿಕೆ|ವ್ಯಾಪಾರ|अनुबंध|निवेश|व्यापार|सोना|കരാർ|വ്യാപാരം|ஒப்பந்தம்|முதலீடு|ఒప్పందం|వ్యాపారం/.test(q);
@@ -2860,46 +2870,62 @@ export function findAuspiciousDatesInMonth(
   const isMedical = /medical|surgery|operation|doctor|hospital|treatment|medicine|health|ಶಸ್ತ್ರಚಿಕಿತ್ಸೆ|ಆರೋಗ್ಯ|चिकित्सा|सर्जरी|स्वास्थ्य|ചികിത്സ|അടിയന്തിര|மருத்துவம்|அறுவை|వైద్యం|శస్త్రచికిత్స/.test(q);
   const isVehicle = /vehicle|car|bike|vahana|ವಾಹನ|गाड़ी|वाहन|വാഹനം|வாகனம்|వాహనం/.test(q);
   const isSamskara = /upanayana|annaprashana|vidyarambha|aksharabhyasa|namakarana|naming|thread|marriage|wedding|vivaha|ಉಪನಯನ|ನಾಮಕರಣ|ವಿವಾಹ|अन्नप्राशन|उपनयन|विद्यारंभ|विवाह/.test(q);
-  const isHoma =
-    isGanahoma ||
-    isRudra ||
-    /homa|homam|havan|yajna|ayushya|navagraha|chandi|durga|sudarshana|dhanvantari|ಹೋಮ|होम|हवन|ഹോമം|ஹோமம்|హోమం/.test(q);
 
-  const asksSpecificObservance = Boolean(tithiFilter) || isChaturthi || isEkadashi || isAmavasya || isSatyanarayana || isRudra;
+  const asksSpecificObservance = Boolean(tithiFilter) || isChaturthi || isEkadashi || isAmavasya || isSatyanarayana || isPurnimaQuery || isRudra;
 
-  const ritualLabel = weekdayFilter
-    ? weekdayFilter.ritualLabel
-    : tithiFilter
-      ? tithiFilter.label
-      : isGanahoma
-        ? 'Maha Ganapati Homa (Ganahoma)'
-        : isSatyanarayana
-          ? 'Satyanarayana Puja / Purnima'
-          : isRudra
-            ? 'Rudrabhishekam / Pradosham'
-            : isEkadashi
-              ? 'Ekadashi & Vrata Observances'
-              : isAmavasya
-                ? 'Amavasya / Pitru Tarpana'
-                : isGriha
-                  ? 'Griha Pravesha'
-                  : isVehicle
-                    ? 'Vehicle Purchase (Vahana Muhurta)'
-                    : isTravel
-                      ? 'Travel & Yatra Muhurta'
-                      : isHaircut
-                        ? 'Kshaurakarma (Haircut & Grooming)'
-                        : isFinanceOrContract
-                          ? 'Contracts, Business & Investment Muhurta'
-                          : isStudyOrExam
-                            ? 'Studies, Vidyarambha & Career'
-                            : isMedical
-                              ? 'Elective Medical & Wellness Timing'
-                              : isSamskara
-                                ? 'Vedic Samskara / Ceremony'
-                                : isHoma
-                                  ? 'Vedic Homa'
-                                  : 'Shubha Muhurta';
+  const deriveGenericTopicHeading = (rawQ: string): string => {
+    const cleaned = String(rawQ || '')
+      .replace(/\b(which|what|when|is|are|the|best|good|day|days|date|dates|time|timing|timings|to|do|perform|for|at|in|my|our|home|house|temple|please|tell|me|this|month)\b/gi, ' ')
+      .replace(/[^a-zA-Z\u0900-\u0DFF\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned || cleaned.length < 3 || cleaned.split(' ').length > 4) {
+      return 'Shubha Muhurta';
+    }
+    const titled = cleaned
+      .split(' ')
+      .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
+      .join(' ');
+    return /muhurta|puja|pooja|homa/i.test(titled) ? titled : `${titled} Muhurta`;
+  };
+
+  const ritualLabel = isSatyanarayana
+    ? 'Satyanarayana Puja Muhurta'
+    : isGanahoma
+      ? 'Ganahoma Muhurta'
+      : weekdayFilter?.weekday === 'Saturday'
+        ? 'Shani Puja Muhurta'
+        : isGriha
+          ? 'Griha Pravesha Muhurta'
+          : weekdayFilter
+            ? weekdayFilter.ritualLabel
+            : tithiFilter
+              ? tithiFilter.label
+              : isRudra
+                ? 'Rudrabhishekam / Pradosham'
+                : isEkadashi
+                  ? 'Ekadashi & Vrata Observances'
+                  : isAmavasya
+                    ? 'Amavasya / Pitru Tarpana'
+                    : isPurnimaQuery
+                      ? 'Purnima Muhurta'
+                      : isVehicle
+                        ? 'Vehicle Purchase (Vahana Muhurta)'
+                        : isTravel
+                          ? 'Travel & Yatra Muhurta'
+                          : isHaircut
+                            ? 'Kshaurakarma (Haircut & Grooming)'
+                            : isFinanceOrContract
+                              ? 'Contracts, Business & Investment Muhurta'
+                              : isStudyOrExam
+                                ? 'Studies, Vidyarambha & Career'
+                                : isMedical
+                                  ? 'Elective Medical & Wellness Timing'
+                                  : isSamskara
+                                    ? 'Vedic Samskara / Ceremony'
+                                    : isHoma
+                                      ? 'Vedic Homa Muhurta'
+                                      : deriveGenericTopicHeading(query);
 
   // Strict pre-filtering when user specifies a weekday or specific Tithi / Vrata
   let filteredEntries = entries.map((e) => ({
@@ -2985,15 +3011,37 @@ export function findAuspiciousDatesInMonth(
       score -= 2;
     }
 
-    // Topic-specific scoring
-    if (isGanahoma || isChaturthi) {
+    // Topic-specific scoring (specific rituals evaluated before generic home/day rules)
+    if (isSatyanarayana) {
+      if (tithiL.includes('purnima')) {
+        score += 12;
+        reasons.push(e.tithi);
+      } else if (tithiL.includes('ekadashi')) {
+        score += 10;
+        reasons.push(e.tithi);
+      } else if (tithiL.includes('shukla') && /\b(panchami|dashami|dwadashi)\b/.test(tithiL)) {
+        score += 8;
+        reasons.push(e.tithi);
+      } else if (/\b(panchami|dashami|dwadashi)\b/.test(tithiL)) {
+        score += 4;
+      }
+      if (varaMatches(e.vara, 'Monday') || varaMatches(e.vara, 'Thursday') || varaMatches(e.vara, 'Friday')) {
+        score += 4;
+        reasons.push(e.vara);
+      }
+    } else if (isGanahoma || isChaturthi) {
       if (tithiL.includes('chaturthi')) {
-        score += 9;
+        score += 11;
         reasons.push(e.tithi);
       } else if (tithiL.includes('panchami') || tithiL.includes('ekadashi') || tithiL.includes('dwitiya') || tithiL.includes('tritiya')) {
         score += 4;
       }
-      if (varaMatches(e.vara, 'Wednesday') || varaMatches(e.vara, 'Friday') || varaMatches(e.vara, 'Thursday')) score += 2;
+      if (varaMatches(e.vara, 'Wednesday')) {
+        score += 5;
+        reasons.push('Budhavara');
+      } else if (varaMatches(e.vara, 'Friday') || varaMatches(e.vara, 'Thursday')) {
+        score += 2;
+      }
     } else if (isEkadashi) {
       if (tithiL.includes('ekadashi')) {
         score += 14;
@@ -3004,14 +3052,11 @@ export function findAuspiciousDatesInMonth(
         score += 14;
         reasons.push('Amavasya Tithi');
       }
-    } else if (isSatyanarayana) {
-      if (tithiL.includes('purnima') || tithiL.includes('ekadashi')) {
-        score += 10;
+    } else if (isPurnimaQuery) {
+      if (tithiL.includes('purnima')) {
+        score += 14;
         reasons.push(e.tithi);
-      } else if (tithiL.includes('dwitiya') || tithiL.includes('panchami') || tithiL.includes('dashami')) {
-        score += 4;
       }
-      if (varaMatches(e.vara, 'Thursday') || varaMatches(e.vara, 'Monday')) score += 2;
     } else if (isRudra) {
       if (tithiL.includes('trayodashi')) {
         score += 10;
@@ -3081,17 +3126,19 @@ export function findAuspiciousDatesInMonth(
       }
     }
 
-    const recommendedWindow = weekdayFilter
-      ? `${weekdayFilter.templeTimings} (Avoid Rahu Kalam ${e.rahuKalam})`
-      : tithiFilter
-        ? `${tithiFilter.pujaTiming} (Avoid Rahu Kalam ${e.rahuKalam})`
-        : isSatyanarayana
-          ? `${e.abhijitMuhurta} or Evening Sandhya (${e.sunset})`
-          : isRudra && tithiL.includes('trayodashi')
-            ? `Pradosha Evening around ${e.sunset} or Morning (Avoid Rahu Kalam ${e.rahuKalam})`
-            : isHoma
-              ? `Morning after Sunrise (${e.sunrise}) / Abhijit ${e.abhijitMuhurta} (Avoid Rahu Kalam ${e.rahuKalam})`
-              : `Abhijit Muhurta ${e.abhijitMuhurta} (Avoid Rahu Kalam ${e.rahuKalam})`;
+    const recommendedWindow = isSatyanarayana
+      ? `Morning after Sunrise (${e.sunrise}) / Abhijit ${e.abhijitMuhurta} or Evening Sandhya (${e.sunset}) (Avoid Rahu Kalam ${e.rahuKalam})`
+      : isGanahoma
+        ? `Morning Brahma / Post-Sunrise (${e.sunrise}) or Abhijit ${e.abhijitMuhurta} (Avoid Rahu Kalam ${e.rahuKalam})`
+        : weekdayFilter
+          ? `${weekdayFilter.templeTimings} (Avoid Rahu Kalam ${e.rahuKalam})`
+          : tithiFilter
+            ? `${tithiFilter.pujaTiming} (Avoid Rahu Kalam ${e.rahuKalam})`
+            : isRudra && tithiL.includes('trayodashi')
+              ? `Pradosha Evening around ${e.sunset} or Morning (Avoid Rahu Kalam ${e.rahuKalam})`
+              : isHoma
+                ? `Morning after Sunrise (${e.sunrise}) / Abhijit ${e.abhijitMuhurta} (Avoid Rahu Kalam ${e.rahuKalam})`
+                : `Abhijit Muhurta ${e.abhijitMuhurta} (Avoid Rahu Kalam ${e.rahuKalam})`;
 
     return {
       entry: e,

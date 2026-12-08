@@ -394,7 +394,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
       const needsMonthlyCalendar =
         hasAudio ||
-        /\b(when|date|dates|which day|this month|next month|upcoming|calendar|saturday|sunday|monday|tuesday|wednesday|thursday|friday|somavara|mangalavara|budhavara|guruvara|shukravara|shanivara|ravivara|ekadashi|purnima|amavasya|pradosh|pradosham|chaturthi|sankashti|muhurta|homa|homam|puja|pooja|vrata|haircut|kshaur|travel|griha|wedding|marriage)\b/i.test(
+        /\b(when|date|dates|which day|this month|next month|upcoming|calendar|saturday|sunday|monday|tuesday|wednesday|thursday|friday|somavara|mangalavara|budhavara|guruvara|shukravara|shanivara|ravivara|shani|ekadashi|purnima|amavasya|pradosh|pradosham|chaturthi|sankashti|muhurta|homa|homam|ganahoma|gonnahoma|satyanarayana|sathyanarayana|puja|pooja|vrata|haircut|kshaur|travel|griha|wedding|marriage)\b/i.test(
           q
         ) ||
         /ದಿನಾಂಕ|ತಿಂಗಳು|ಮುಹೂರ್ತ|ಹೋಮ|ಪೂಜೆ|शनि|सोम|तिथि|मुहूर्त|होम|पूजा|एकादशी|पूर्णिमा|अमावस्या|నెల|ముహూర్తం|హోమం|பூஜை|முகூர்த்தம்|മാസം|മുഹൂർത്തം|तिथिः|मुഹूर्तः/.test(
